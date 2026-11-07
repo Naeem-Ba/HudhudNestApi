@@ -15,6 +15,7 @@ Configure values in protected GitHub environments; never commit values.
 | `BACKUP_S3_KMS_KEY_ID` | Required when SSE mode is `aws:kms` |
 | `BACKUP_S3_SSE` | GitHub environment variable; `AES256` (default) or `aws:kms` |
 | `RECOVERY_ALERT_WEBHOOK_URL` | Optional secure notification webhook |
+| `HEALTHCHECKS_PING_URL` | `production-recovery` secret: ping URL of the healthchecks.io check `hudhudnest-db-backup` (period 1 day, grace 4 h, e-mail alert). `database-backup.yml` sends start/success/fail heartbeats via `scripts/database/ping-heartbeat.sh`; a missed day alerts even if GitHub Actions itself stops running |
 | `RENDER_API_KEY` | Render token permitted to read deploys and trigger rollback for one service |
 | `RENDER_SERVICE_ID` | Production `srv-...` identifier |
 | `PRODUCTION_BASE_URL` | HTTPS API base used for post-rollback checks |
@@ -48,6 +49,6 @@ Rule: one encrypted copy of every secret above and of `BACKUP_ENCRYPTION_KEY`, o
 
 | Item | Holder 1 | Holder 2 | Last restore check |
 |---|---|---|---|
-| Recovery vault (all names above + `BACKUP_ENCRYPTION_KEY`) | owner | _to be named_ | _never_ |
+| Recovery vault (all names above + `BACKUP_ENCRYPTION_KEY`) | Naeem-Ba (owner) | _to be named — OPEN: until a second person holds a copy the vault is a single point of failure_ | _never_ |
 
 A backup whose encryption key exists only in GitHub is not a backup: the first check is to decrypt the newest stored archive with the vault copy of the key.
