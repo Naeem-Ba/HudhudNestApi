@@ -44,9 +44,9 @@ groups:
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestpasswordbreachscreeningdown
 
       # QA Phase 22 (D07): errors the web and mobile app catch in their own code (POST /api/client-telemetry/errors).
-      # The threshold is deliberately low while traffic is small; raise it once the baseline is known.
+      # The threshold is deliberately low while traffic is small; raise it once the baseline is known. Stale-chunk loads (kind="chunk") are excluded: they follow every deploy and the app reloads itself.
       - alert: HudhudNestClientErrorsElevated
-        expr: sum(increase(hudhudnest_client_errors_total[30m])) > 10
+        expr: sum(increase(hudhudnest_client_errors_total{kind!="chunk"}[30m])) > 10
         for: 0m
         labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
         annotations:
