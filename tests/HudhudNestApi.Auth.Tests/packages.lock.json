@@ -468,7 +468,7 @@
           "Microsoft.Extensions.Caching.StackExchangeRedis": "[10.0.14, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
           "System.IdentityModel.Tokens.Jwt": "[8.23.0, )",
-          "Twilio": "[8.1.0, )"
+          "Twilio": "[8.2.0, )"
         }
       },
       "CloudinaryDotNet": {
@@ -614,9 +614,9 @@
       },
       "Twilio": {
         "type": "CentralTransitive",
-        "requested": "[8.1.0, )",
-        "resolved": "8.1.0",
-        "contentHash": "imSc7yGrsolNJ6JMySrwW5XVURWzPagktGjmk1dGAGL1K/je0dVNhyRWMp+dXMJ4EpC/QVv0sZW72nyVVmQfQQ==",
+        "requested": "[8.2.0, )",
+        "resolved": "8.2.0",
+        "contentHash": "yyz37Egd0zxerb490LghNjmClv7KPJCFJ2w8H7zsu1Gn71PXYlKZz2J7nFMNWGqJLP5u99XEGtURGKL3SGa+fQ==",
         "dependencies": {
           "Microsoft.IdentityModel.Tokens": "8.3.1",
           "Newtonsoft.Json": "13.0.1",
