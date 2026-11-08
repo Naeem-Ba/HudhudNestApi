@@ -416,7 +416,7 @@ public sealed class CICDPipelineTests
             Path.Combine(repoRoot, "scripts", "verify-redis-recovery.sh"),
             Path.Combine(repoRoot, ".github", "workflows", "redis-ha-failover.yml"),
             Path.Combine(repoRoot, "observability", "dashboards", "hudhudnest-redis.json"),
-            Path.Combine(repoRoot, "observability", "alerts", "hudhudnest-redis-alerts.yml")
+            Path.Combine(repoRoot, "observability", "prometheus", "rules", "hudhudnest-redis-alerts.yml")
         };
 
         foreach (var file in requiredFiles)

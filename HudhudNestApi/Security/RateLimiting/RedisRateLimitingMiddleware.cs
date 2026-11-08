@@ -1,3 +1,4 @@
+using HudhudNestApi.Application.Common.Observability;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -192,6 +193,7 @@ return current
         if (policy.FallbackWhenUnavailable == true)
         {
             LogFallbackOnce(policyName);
+            ApplicationTelemetry.RecordRedisFeatureDegraded("rate_limit_fallback");
 
             var nowMs = now.ToUnixTimeMilliseconds();
             var localCount = _serviceProvider.GetRequiredService<InProcessFixedWindowCounter>()
@@ -207,6 +209,7 @@ return current
             return;
         }
 
+        ApplicationTelemetry.RecordRateLimiterFailClosed();
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await context.Response.WriteAsJsonAsync(new
         {

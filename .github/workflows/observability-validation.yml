@@ -28,6 +28,13 @@ jobs:
           docker run --rm -v "$PWD/observability/otel-collector:/config:ro" \
             otel/opentelemetry-collector-contrib:0.132.0 \
             validate --config=/config/config.yaml
+      - name: Validate Alertmanager configuration
+        run: |
+          docker run --rm --entrypoint sh \
+            -e ALERT_EMAIL_TO=owner@example.com -e ALERT_SMTP_HOST=smtp.example.com:587 \
+            -e ALERT_SMTP_USER=user -e ALERT_SMTP_PASSWORD=secret -e ALERT_EMAIL_FROM=alerts@example.com \
+            -v "$PWD/observability/alertmanager:/src:ro" prom/alertmanager:v0.28.1 \
+            -c 'sh /src/render-config.sh /tmp/alertmanager.yml && amtool check-config /tmp/alertmanager.yml'
       - name: Validate Prometheus and alert rules
         run: |
           docker run --rm -v "$PWD/observability/prometheus:/etc/prometheus:ro" \

@@ -1,0 +1,31 @@
+groups:
+  - name: hudhudnest-redis
+    rules:
+      # Only alerts whose metric the API really emits live here (QA Phase 21, P21-D03). Earlier versions also
+      # listed redis_timeouts_total, redis_reconnects_total, redis_replica_lag_seconds and
+      # redis_primary_role_changes_total: nothing in the code or the collector produces them (they need a
+      # redis_exporter that is not deployed), so those rules could never fire and were removed rather than kept as
+      # false comfort. See docs/operations/redis-failure-and-failover-runbook.md for how to detect them by hand.
+      - alert: HudhudNestApiRedisFeatureDegraded
+        expr: increase(hudhudnest_redis_feature_degraded_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: ticket
+          service: hudhudnest
+          owner: hudhudnest-admin
+        annotations:
+          summary: A Redis-dependent feature is degraded.
+          description: Write rate limits are being counted in process memory because Redis cannot be reached (label feature says which path).
+          runbook_url: docs/operations/redis-failure-and-failover-runbook.md
+
+      - alert: HudhudNestApiRateLimiterFailClosed
+        expr: increase(hudhudnest_rate_limiter_fail_closed_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: page
+          service: hudhudnest
+          owner: hudhudnest-admin
+        annotations:
+          summary: Security-sensitive rate limiting failed closed.
+          description: Sign-in and OTP requests are answered 503 because Redis-backed abuse protection is unavailable.
+          runbook_url: docs/operations/redis-failure-and-failover-runbook.md

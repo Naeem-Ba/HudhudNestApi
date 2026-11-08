@@ -44,3 +44,53 @@ for the bounded `failure_reason_category`: `RateLimited`/`NetworkError` are
 transient, `InvalidContent`/`PermissionDenied` need a person (content rule, bot
 removed from the channel). Pause the platform by deactivating its channel if the
 failures embarrass the brand; see `docs/social-distribution/RUNBOOK-AR.md`.
+
+## Who gets these alerts
+
+Every alert carries `owner` (today `hudhudnest-admin`, the project owner) and a `runbook_url`; a test
+(`AlertRuleHygieneTests`) fails the build for a rule without them or for a rules file Prometheus would not load.
+Delivery goes through Alertmanager (`observability/alertmanager`, `docs/observability/alert-delivery.md`).
+
+## HudhudNestApiRedisFeatureDegraded / HudhudNestApiRateLimiterFailClosed
+
+See `docs/operations/redis-failure-and-failover-runbook.md`. FeatureDegraded means write rate limits are counted in
+process memory (safe, abuse still bounded). FailClosed means sign-in and OTP answer 503 until Redis is back: page.
+
+## HudhudNestOtpProviderFailing
+
+Severity page. More than three codes in 15 minutes could not be delivered (`provider_unavailable` or
+`channel_unavailable`). New registrations and password resets by phone are blocked. Check the SMS/WhatsApp
+provider status page and credentials (never paste them anywhere), switch channel with `SmsProvider__*` settings if a
+second one is configured, then watch `auth_otp_send_total{outcome="sent"}` recover.
+
+## HudhudNestSmsDailyCapReached
+
+Severity page. `SmsProvider:DailySendLimit` codes for new numbers were sent in 24 hours and registrations are refused
+(`OTP_DAILY_LIMIT_REACHED`). Decide at once: real growth (raise the limit) or SMS pumping (look at the
+`country_rejected` series and the sign-up sources, keep the cap). Every extra code costs money.
+
+## HudhudNestSmsCountryProbing
+
+Severity ticket. More than 20 registrations in 15 minutes were refused for a phone prefix outside
+`SmsProvider:AllowedCountryCodes`. Usually a bot probing; check whether a legitimate market needs adding.
+
+## HudhudNestEmailSendFailing
+
+Severity ticket. More than three emails failed in 15 minutes. Read the `Resend rejected the message` log lines (status
+and Resend's reason: domain not verified, revoked key, quota). Password reset and verification mail depend on it.
+
+## HudhudNestPasswordBreachScreeningDown
+
+Severity ticket. The breached-password check is failing open (`unavailable` or `circuit_open`), so weak passwords are
+being accepted unchecked. Check outbound access to the screening service; no user impact otherwise.
+
+## HudhudNestApiTelemetryMissing
+
+Severity ticket. No request metrics reached Prometheus for 30 minutes. Either the API is down/asleep, or export is
+broken: check `Observability__Otlp__Endpoint`/`Headers` on Render, the collector's health and
+`docs/observability/telemetry-export-failure-runbook.md`.
+
+## HudhudNestApiLatencySloFastBurn / HudhudNestApiAuthSloFastBurn
+
+Severity ticket. More than 72 % of requests slower than 500 ms (budget 5 % x 14.4), or more than 14.4 % of valid
+sign-in attempts failing (budget 1 % x 14.4), for ten minutes with real traffic. Follow `slo-response-runbook.md`.

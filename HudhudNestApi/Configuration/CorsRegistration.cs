@@ -31,6 +31,13 @@ public static class CorsRegistration
         {
             options.AddPolicy("DefaultCors", policy =>
             {
+                // Without this a browser script on another origin cannot read the request id of a failed call,
+                // so the app can never show it to a user or to support (QA Phase 21, P21-D08). Retry-After is
+                // what the 429/503 answers tell the client to wait.
+                policy.WithExposedHeaders(
+                    configuration.GetValue("Observability:CorrelationHeaderName", "X-Correlation-ID")!,
+                    "Retry-After");
+
                 // RELEASE-BLOCKERS-AR.md B-13: the refresh-token cookie needs a credentialed CORS
                 // policy to ever reach the browser — AllowAnyOrigin() and AllowCredentials() are
                 // mutually exclusive by the CORS spec itself (browsers reject the combination

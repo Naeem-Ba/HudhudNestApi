@@ -189,6 +189,12 @@ builder.Services.AddReferenceDataSeeding(builder.Configuration, builder.Environm
 
 var app = builder.Build();
 
+// QA Phase 21, P21-D02: warns when Production would export no telemetry (see the validator).
+HudhudNestApi.Observability.HudhudNestApiObservabilityValidator.WarnWhenProductionExportsNothing(
+    app.Environment.IsProduction(),
+    app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HudhudNestApi.Observability.HudhudNestApiObservabilityOptions>>().Value,
+    app.Logger);
+
 // useRedisRateLimiting above only decides what to register. Which limiter runs is decided from the
 // built host's configuration, the same options the Redis middleware reads per request -- see
 // IsRedisRateLimitingActive for how the two disagreeing left a host with no rate limiting at all.

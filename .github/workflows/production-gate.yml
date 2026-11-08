@@ -244,6 +244,18 @@ jobs:
             --collect:"XPlat Code Coverage" \
             --logger "trx;LogFileName=infrastructure-tests.trx"
 
+      # Observability code (startup validator, alert hygiene) is only exercised by this project. Without
+      # coverage here the changed-code gate counted its branches as missing (PR #405: 33% branches although
+      # the tests exist). The separate observability job below still runs the full validation.
+      - name: Run observability tests with coverage
+        run: |
+          dotnet test \
+            tests/HudhudNestApi.Observability.Tests/HudhudNestApi.Observability.Tests.csproj \
+            --configuration Release \
+            --no-build \
+            --collect:"XPlat Code Coverage" \
+            --logger "trx;LogFileName=observability-tests.trx"
+
       - name: Validate test result files
         shell: pwsh
         run: |
