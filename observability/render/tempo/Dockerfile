@@ -4,7 +4,10 @@
 # multiplexes by path. No Persistent Disk: /var/tempo is ephemeral, which is fine since this
 # instance only needs to hold traces for the lifetime of scripts/verify-observability.sh's own
 # run, not durable history across restarts.
-FROM grafana/tempo:3.1.1 AS tempo-bin
+# Pinned to 2.8.1 on purpose: tempo.yml uses the 2.x `ingester`/`compactor` blocks, which Tempo 3.x removed, so a 3.x
+# image exits at start-up ("field ingester not found in type app.Config") and Staging/Production Tempo never came up.
+# Same version as observability/docker-compose.observability.yml. Port tempo.yml to the 3.x schema before bumping.
+FROM grafana/tempo:2.8.1 AS tempo-bin
 
 FROM nginx:1.31-alpine
 
