@@ -2,7 +2,9 @@
 # Writes the Alertmanager configuration to $1 from environment variables (Alertmanager has no env expansion).
 # Required: ALERT_EMAIL_TO. For e-mail delivery also ALERT_SMTP_HOST (host:port), ALERT_SMTP_USER,
 # ALERT_SMTP_PASSWORD, ALERT_EMAIL_FROM. Resend works as the SMTP relay:
-#   ALERT_SMTP_HOST=smtp.resend.com:587  ALERT_SMTP_USER=resend  ALERT_SMTP_PASSWORD=<a Resend API key>
+#   ALERT_SMTP_HOST=smtp.resend.com:2587  ALERT_SMTP_USER=resend  ALERT_SMTP_PASSWORD=<a Resend API key>
+# Use port 2587 (STARTTLS), not 587: Render's Free plan blocks outbound 25/465/587, so a 587 send hangs and the
+# notification never leaves (the Resend key shows "No activity" and Alertmanager logs nothing useful).
 # Values are placed inside single quotes, so a value must not itself contain a single quote.
 # QA Phase 21, P21-D01: before this existed no alert reached anybody.
 set -eu

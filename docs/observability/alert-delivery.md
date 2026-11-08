@@ -19,12 +19,39 @@ this change no Alertmanager existed, so the 16 alerts were visible only to someb
 
 1. In Render create a Web Service from `observability/render/alertmanager/Dockerfile` (root directory = repo, Free plan).
 2. Set its environment: `ALERT_EMAIL_TO` (your address), `ALERT_EMAIL_FROM` (a Resend-verified sender), and the relay:
-   `ALERT_SMTP_HOST=smtp.resend.com:587`, `ALERT_SMTP_USER=resend`, `ALERT_SMTP_PASSWORD=<a Resend API key>`. Use a
-   separate key from the API's one so it can be revoked on its own.
+   `ALERT_SMTP_HOST=smtp.resend.com:2587`, `ALERT_SMTP_USER=resend`, `ALERT_SMTP_PASSWORD=<a Resend API key>`. Use a
+   separate key from the API's one so it can be revoked on its own. **Use port 2587, not 587**: Render's Free plan
+   blocks outbound SMTP on ports 25, 465 and 587 (changelog "free web services will no longer allow outbound traffic to
+   SMTP ports"), so a 587 send never leaves the instance and fails silently.
 3. On the Prometheus service set `ALERTMANAGER_HOST=<the alertmanager service host, without https://>` and redeploy.
-4. Prove it: run `scripts/verify-observability.sh` (it fires the controlled alert, which is routed to nobody on purpose) and
-   then stop the API's telemetry for 35 minutes or lower a threshold temporarily; an e-mail with `HudhudNestApiTelemetryMissing`
-   or the lowered rule must arrive. Until you have received one, treat alert delivery as unproven.
+   Check `GET <prometheus>/api/v1/alertmanagers`: the Alertmanager URL must be listed under `activeAlertmanagers`.
+4. Prove it: post a real alert straight to Alertmanager (do **not** use `severity="test"`, that route goes to nobody):
+   `curl -X POST https://<alertmanager-host>/api/v2/alerts -H 'Content-Type: application/json' -d '[{"labels":{"alertname":"DeliveryProof","severity":"warning","owner":"platform"},"annotations":{"summary":"delivery proof"},"startsAt":"<now UTC>","endsAt":"<now + 10 min UTC>"}]'`.
+   Within about 30 seconds (`group_wait`) an e-mail `[FIRING:1] DeliveryProof` must arrive; the Resend log (Emails) shows
+   it as Delivered, and the alert's expiry sends `[RESOLVED]`. Then confirm with a rule-driven alert (for example
+   `HudhudNestApiTelemetryMissing` after the API's telemetry stops for 35 minutes). Until you have received one,
+   treat alert delivery as unproven.
+
+## Deployed state and evidence (2026-11-08)
+
+Both environments run the same four services on Render (Docker Web Services, Free plan, Virginia). Services:
+`hudhudnest-<env>-alertmanager`, `-prometheus`, `-otel-collector`, `-tempo` with `<env>` = `staging` or `production`.
+Wiring: API -> `Observability__Otlp__Endpoint` (collector, with `Observability__Otlp__Protocol=http/protobuf`) -> collector
+`PROMETHEUS_REMOTE_WRITE_URL` / `TEMPO_PUBLIC_URL` -> Prometheus `ALERTMANAGER_HOST` -> Alertmanager -> Resend SMTP.
+
+- **Staging**: Alertmanager live; Prometheus lists it as active; `[FIRING:1] DeliveryProof` and a rule-driven
+  `[FIRING:1] HudhudNestApiTelemetryMissing` were Delivered to the owner, with `[RESOLVED]` mails after.
+- **Production**: Alertmanager, Prometheus and collector live; the Production API now exports to its own collector
+  (before this change `Observability__Otlp__Endpoint` held a 32-character hex value, not a URL, so nothing was exported).
+  Prometheus holds the API's series labelled `deployment_environment_name="Production"` and loads all 18 alert rules.
+  `[FIRING:1] ProductionDeliveryProof (production platform warning)` was Delivered to the owner.
+- **Tempo is not running in either environment**: `grafana/tempo:3.1.1` rejects `observability/render/tempo/tempo.yml`
+  (`field ingester not found`, `field compactor not found`: both blocks were removed in Tempo 3). Alerts do not depend
+  on traces, but trace export fails until `tempo.yml` is ported to the Tempo 3 schema or the image is pinned back to a
+  2.x release.
+- Deploying a changed environment variable to the Production API once failed with Supabase `EMAXCONNSESSION` (the old and
+  new instance together exceeded the session pooler's client limit); the previous instance kept serving and a retry
+  succeeded. Expect this on Free-plan overlapping deploys.
 
 ## Limits stated plainly
 
