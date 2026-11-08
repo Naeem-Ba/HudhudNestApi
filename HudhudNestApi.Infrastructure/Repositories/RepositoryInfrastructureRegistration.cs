@@ -115,6 +115,20 @@ internal static class RepositoryInfrastructureRegistration
         services.AddHostedService<HudhudNestApi.Infrastructure.Growth.UserActivityRollupHostedService>();
         // Growth engine P8: map points and clusters.
         services.AddScoped<HudhudNestApi.Application.Listings.Map.IPropertyMapReader, HudhudNestApi.Infrastructure.Listings.PropertyMapReader>();
+        // Electronic payments (off by default: Payments:Enabled=false). Section "Payments"; provider secrets only via environment variables.
+        services.AddOptions<HudhudNestApi.Application.Payments.PaymentOptions>()
+            .Bind(configuration.GetSection(HudhudNestApi.Application.Payments.PaymentOptions.SectionName));
+        services.AddScoped<HudhudNestApi.Application.Payments.IPaymentStore, HudhudNestApi.Infrastructure.Payments.PaymentStore>();
+        services.AddScoped<HudhudNestApi.Application.Payments.IPaymentAdminQueries, HudhudNestApi.Infrastructure.Payments.PaymentAdminQueries>();
+        services.AddSingleton<HudhudNestApi.Infrastructure.Payments.Providers.TestPaymentProvider>();
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProvider>(sp => sp.GetRequiredService<HudhudNestApi.Infrastructure.Payments.Providers.TestPaymentProvider>());
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProvider, HudhudNestApi.Infrastructure.Payments.Providers.StripeProviderStub>();
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProvider, HudhudNestApi.Infrastructure.Payments.Providers.MollieProviderStub>();
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProvider, HudhudNestApi.Infrastructure.Payments.Providers.PayTabsProviderStub>();
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProvider, HudhudNestApi.Infrastructure.Payments.Providers.EcashProviderStub>();
+        services.AddSingleton<HudhudNestApi.Application.Payments.Providers.IPaymentProviderRegistry, HudhudNestApi.Infrastructure.Payments.Providers.PaymentProviderRegistry>();
+        services.AddScoped<HudhudNestApi.Application.Payments.Providers.ISandboxPaymentSimulator, HudhudNestApi.Infrastructure.Payments.SandboxPaymentSimulator>();
+        services.AddHostedService<HudhudNestApi.Infrastructure.Payments.PaymentProcessingHostedService>();
         services.AddScoped<IListingFeeRepository, ListingFeeRepository>();
         services.AddScoped<IAgencyRepository, AgencyRepository>();
         services.AddScoped<IAgencyInvitationRepository, AgencyInvitationRepository>();

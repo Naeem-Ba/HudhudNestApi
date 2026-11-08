@@ -13,4 +13,7 @@ public enum PlanActivationSource
 
     /// <summary>An admin activated/extended this plan manually — no payment involved.</summary>
     AdminGrant = 1,
+
+    /// <summary>Activated or renewed by a payment the provider confirmed (the payment engine).</summary>
+    Payment = 2,
 }

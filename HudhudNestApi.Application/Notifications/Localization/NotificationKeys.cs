@@ -62,6 +62,16 @@ public static class NotificationKeys
     public const string ListingFeeRejectedWithReason = "msg.listing_fee_rejected_reason";
     public const string PlanExpiringSoon = "msg.plan_expiring_soon";
     public const string PlanExpired = "msg.plan_expired";
+    // Online payments.
+    public const string PaymentSucceeded = "msg.payment_succeeded";
+    public const string PaymentFailed = "msg.payment_failed";
+    public const string PaymentPending = "msg.payment_pending";
+    public const string PaymentRefunded = "msg.payment_refunded";
+    public const string SubscriptionRenewed = "msg.subscription_renewed";
+    public const string SubscriptionRenewalFailed = "msg.subscription_renewal_failed";
+    public const string SubscriptionCancelled = "msg.subscription_cancelled";
+    public const string PaymentDeliveryFailed = "msg.payment_delivery_failed";
+    public const string SubscriptionRenewalNeedsApproval = "msg.subscription_renewal_needs_approval";
     public const string FeeKindExtension = "generic.fee_extension";
     public const string FeeKindFeatured = "generic.fee_featured";
 

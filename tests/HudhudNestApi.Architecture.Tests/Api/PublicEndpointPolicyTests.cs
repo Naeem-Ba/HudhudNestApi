@@ -66,6 +66,11 @@ public sealed class PublicEndpointPolicyTests
             // ("client-telemetry"), body capped at 16 KB, five reports per request, reduced to whitelisted text, nothing stored.
             "ClientTelemetryController.ReportErrors",
 
+            // Payment provider notifications: anonymous because the provider's SIGNATURE is the credential, verified by the
+            // provider's adapter before anything is stored or acted on. Rate limited ("payment-webhooks"), body read raw and
+            // capped at 64 KB, answers never say why a verification failed, an unknown provider is a 404.
+            "PaymentWebhooksController.Receive",
+
             // Public catalogue: the listings a visitor browses before signing up.
             "PropertiesController.GetAll",
             "PropertiesController.SearchNearby",

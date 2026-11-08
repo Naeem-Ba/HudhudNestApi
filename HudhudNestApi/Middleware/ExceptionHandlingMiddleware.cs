@@ -236,6 +236,21 @@ public sealed class ExceptionHandlingMiddleware
                 message = ex.Message
             });
         }
+        catch (HudhudNestApi.Application.Payments.PaymentUnavailableException ex)
+        {
+            // 503 with a stable code: payments are switched off, or the provider could not take the request. The client
+            // shows "payments are not available right now" — never a failed or a paid state, because nothing was decided.
+            _logger.LogWarning("Payments unavailable: {Code}", ex.Code);
+
+            context.Response.Headers.RetryAfter = "60";
+            await WriteJson(context, StatusCodes.Status503ServiceUnavailable, new
+            {
+                title = "Payments Unavailable",
+                status = StatusCodes.Status503ServiceUnavailable,
+                message = ex.Message,
+                code = ex.Code
+            });
+        }
         catch (UnauthorizedAccessException ex)
         {
             // 403 — ownership check failed in handler

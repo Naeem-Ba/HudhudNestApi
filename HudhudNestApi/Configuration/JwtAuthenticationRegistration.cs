@@ -159,6 +159,10 @@ public static class JwtAuthenticationRegistration
 
             options.AddPolicy(RoleNames.Agent, policy =>
                 policy.RequireRole(RoleNames.Agent));
+
+            // Payment back office. Admin only today; see PaymentPolicies for how a finance / read-only role would be added.
+            options.AddPolicy(HudhudNestApi.Security.PaymentPolicies.Read, policy => policy.RequireRole(RoleNames.Admin));
+            options.AddPolicy(HudhudNestApi.Security.PaymentPolicies.Manage, policy => policy.RequireRole(RoleNames.Admin));
         });
 
         return services;

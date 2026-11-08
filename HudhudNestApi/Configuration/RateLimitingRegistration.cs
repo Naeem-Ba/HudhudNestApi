@@ -483,6 +483,33 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Electronic payments. Creating / cancelling an order, asking for a refund, changing a subscription: a person
+            // does this a few times, never in a burst. Per signed-in user (or client when the key falls back).
+            options.AddPolicy("payments-write", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(10),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
+            // Provider webhooks: anonymous by nature (the signature is the credential). A real provider sends from a few
+            // addresses and retries in bursts, so the ceiling is generous; it exists to bound a flood of forged calls
+            // before the HMAC check, not to throttle providers.
+            options.AddPolicy("payment-webhooks", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 300,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             options.AddPolicy("user-write", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: GetClientRateLimitPartitionKey(httpContext),

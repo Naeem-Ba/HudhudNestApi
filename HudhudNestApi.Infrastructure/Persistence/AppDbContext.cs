@@ -20,6 +20,7 @@ using HudhudNestApi.Domain.Bookings.Entities;
 using HudhudNestApi.Domain.Reviews.Entities;
 using HudhudNestApi.Domain.Lookups.Entities;
 using HudhudNestApi.Domain.Transactions.Entities;
+using HudhudNestApi.Domain.Payments.Entities;
 using HudhudNestApi.Domain.Search.Entities;
 using HudhudNestApi.Domain.Services.Entities;
 using HudhudNestApi.Infrastructure.Identity.Entities;
@@ -172,6 +173,19 @@ public sealed class AppDbContext
     public DbSet<ValuationOfficeInvitation> ValuationOfficeInvitations => Set<ValuationOfficeInvitation>();
     public DbSet<ValuationOfficeResponse> ValuationOfficeResponses => Set<ValuationOfficeResponse>();
     public DbSet<ValuationContactConsent> ValuationContactConsents => Set<ValuationContactConsent>();
+
+    // Electronic payments (orders, provider ledger, webhooks, outbox, entitlements, subscriptions, invoices, audit).
+    public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
+    public DbSet<PaymentWebhookEvent> PaymentWebhookEvents => Set<PaymentWebhookEvent>();
+    public DbSet<PaymentOutboxMessage> PaymentOutbox => Set<PaymentOutboxMessage>();
+    public DbSet<PaymentEntitlement> PaymentEntitlements => Set<PaymentEntitlement>();
+    public DbSet<PaymentSubscription> PaymentSubscriptions => Set<PaymentSubscription>();
+    public DbSet<PaymentInvoice> PaymentInvoices => Set<PaymentInvoice>();
+    public DbSet<PaymentAuditLog> PaymentAuditLogs => Set<PaymentAuditLog>();
+    public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
+    public DbSet<HudhudNestApi.Infrastructure.Payments.PaymentNumberCounter> PaymentNumberCounters => Set<HudhudNestApi.Infrastructure.Payments.PaymentNumberCounter>();
 
     // -- Model Configuration -------------------------------------
     protected override void OnModelCreating(ModelBuilder builder)

@@ -58,6 +58,24 @@ public static class DependencyInjection
         services.AddScoped<Contact.Services.ContactMessageNotifier>();
         services.AddScoped<Plans.Services.BillingNotifier>();
         services.AddScoped<Moderation.ListingReportAdminDetailBuilder>();
+
+        // Electronic payments. Switched OFF by default (Payments:Enabled=false); providers are registered by Infrastructure.
+        services.AddScoped<Payments.Services.PaymentAuditWriter>();
+        services.AddScoped<Payments.Services.IPaymentOptionsAccessor, Payments.Services.PaymentOptionsAccessor>();
+        services.AddScoped<Payments.Services.IPaymentPricingService, Payments.Services.PaymentPricingService>();
+        services.AddScoped<Payments.Services.IPaymentProviderCatalog, Payments.Services.PaymentProviderCatalog>();
+        services.AddScoped<Payments.Services.IPaymentOrderService, Payments.Services.PaymentOrderService>();
+        services.AddScoped<Payments.Services.IPaymentInvoiceService, Payments.Services.PaymentInvoiceService>();
+        services.AddScoped<Payments.Services.IPaymentSettlementService, Payments.Services.PaymentSettlementService>();
+        services.AddScoped<Payments.Services.IPaymentFulfilmentService, Payments.Services.PaymentFulfilmentService>();
+        services.AddScoped<Payments.Services.PaymentSubscriptionService>();
+        services.AddScoped<Payments.Services.IPaymentSubscriptionEngine>(sp => sp.GetRequiredService<Payments.Services.PaymentSubscriptionService>());
+        services.AddScoped<Payments.Services.IPaymentSubscriptionService>(sp => sp.GetRequiredService<Payments.Services.PaymentSubscriptionService>());
+        services.AddScoped<Payments.Services.IPaymentRefundService, Payments.Services.PaymentRefundService>();
+        services.AddScoped<Payments.Services.IPaymentWebhookProcessor, Payments.Services.PaymentWebhookProcessor>();
+        services.AddScoped<Payments.Services.IPaymentLifecycleService, Payments.Services.PaymentLifecycleService>();
+        services.AddScoped<Payments.Services.IPaymentAdminService, Payments.Services.PaymentAdminService>();
+        services.AddOptions<Payments.PaymentOptions>();
         // Bound to the "ListingReports" section in AddRepositoryInfrastructure; the defaults apply without it.
         services.AddOptions<Moderation.ListingReportOptions>();
         services.AddScoped<IAuthenticationSessionIssuer, AuthenticationSessionIssuer>();
