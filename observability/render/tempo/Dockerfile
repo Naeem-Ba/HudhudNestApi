@@ -7,7 +7,7 @@
 # Pinned to 2.8.1 on purpose: tempo.yml uses the 2.x `ingester`/`compactor` blocks, which Tempo 3.x removed, so a 3.x
 # image exits at start-up ("field ingester not found in type app.Config") and Staging/Production Tempo never came up.
 # Same version as observability/docker-compose.observability.yml. Port tempo.yml to the 3.x schema before bumping.
-FROM grafana/tempo:2.8.1 AS tempo-bin
+FROM grafana/tempo:2.10.10 AS tempo-bin
 
 FROM nginx:1.31-alpine
 
