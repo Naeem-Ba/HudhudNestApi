@@ -32,9 +32,13 @@ public sealed class LoginPhoneProtectionTests : IClassFixture<PhoneAuthWebApplic
     private static (string Phone, string Access)? _owner;
 
     private readonly HttpClient _client;
+    private readonly PhoneAuthWebApplicationFactory _factory;
 
     public LoginPhoneProtectionTests(PhoneAuthWebApplicationFactory factory)
-        => _client = factory.CreateClient();
+    {
+        _factory = factory;
+        _client = factory.CreateClient();
+    }
 
     [Fact(DisplayName = "A confirmed login phone cannot be replaced from the profile, so the takeover chain is cut at its first step")]
     [Trait("Category", "Security")]
@@ -188,6 +192,7 @@ public sealed class LoginPhoneProtectionTests : IClassFixture<PhoneAuthWebApplic
             consentSource = "Web"
         });
         await AssertStatusAsync(HttpStatusCode.Created, registration);
+        await _factory.ConfirmEmailAsync(email);
 
         var login = await _client.PostAsJsonAsync("/api/auth/login", new { email, password = EmailAccountPassword });
         await AssertStatusAsync(HttpStatusCode.OK, login);
