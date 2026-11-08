@@ -100,6 +100,19 @@ public sealed class ResendEmailSenderTests
     }
 
     [Fact]
+    public async Task SendEmailAsync_RethrowsCancellation_WithoutCountingItAsAProviderFailure()
+    {
+        var context = CreateSender(HttpStatusCode.OK, """{"id":"x"}""");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            context.Sender.SendEmailAsync(
+                new EmailMessage("someone@example.com", "Subject", "<p>x</p>"),
+                cancelled.Token));
+    }
+
+    [Fact]
     public async Task SendEmailAsync_Throws_WhenTheApiKeyIsMissing()
     {
         var context = CreateSender(

@@ -83,6 +83,42 @@ public sealed class ProductionConfigurationTests
         Assert.Equal(expected, HudhudNestApiObservabilityValidator.HasExporter(options));
     }
 
+    [Theory]
+    [InlineData(true, "", true)]
+    [InlineData(true, "https://collector:4317", false)]
+    [InlineData(false, "", false)]
+    public void Production_without_an_exporter_warns_at_startup(bool isProduction, string endpoint, bool expectedWarning)
+    {
+        var options = ValidOptions();
+        options.Otlp.Endpoint = endpoint;
+        var logger = new CapturingLogger();
+
+        var warned = HudhudNestApiObservabilityValidator.WarnWhenProductionExportsNothing(isProduction, options, logger);
+
+        Assert.Equal(expectedWarning, warned);
+        Assert.Equal(expectedWarning ? 1 : 0, logger.Warnings.Count);
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+                Warnings.Add(formatter(state, exception));
+        }
+    }
+
     private static HudhudNestApiObservabilityOptions ValidOptions() => new()
     {
         Enabled = true,

@@ -35,7 +35,7 @@ public static class CorsRegistration
                 // so the app can never show it to a user or to support (QA Phase 21, P21-D08). Retry-After is
                 // what the 429/503 answers tell the client to wait.
                 policy.WithExposedHeaders(
-                    configuration["Observability:CorrelationHeaderName"] ?? "X-Correlation-ID",
+                    configuration.GetValue("Observability:CorrelationHeaderName", "X-Correlation-ID")!,
                     "Retry-After");
 
                 // RELEASE-BLOCKERS-AR.md B-13: the refresh-token cookie needs a credentialed CORS
