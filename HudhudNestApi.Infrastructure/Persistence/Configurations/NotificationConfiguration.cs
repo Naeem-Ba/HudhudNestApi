@@ -24,6 +24,10 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
         builder.Property(notification => notification.Priority)
             .HasDefaultValue(HudhudNestApi.Domain.Notifications.Enums.NotificationPriority.Normal)
+            // Low is the CLR default (0), so without a sentinel EF treats Low as "not set" and the database default
+            // (Normal) silently replaced every Low notification on insert. Normal is the value the default would
+            // produce anyway, so it is the one EF may leave out; Low and High are always written.
+            .HasSentinel(HudhudNestApi.Domain.Notifications.Enums.NotificationPriority.Normal)
             .IsRequired();
 
         builder.Property(notification => notification.DedupeKey)
