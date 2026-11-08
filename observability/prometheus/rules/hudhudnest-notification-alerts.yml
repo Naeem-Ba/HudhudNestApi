@@ -42,3 +42,13 @@ groups:
         annotations:
           summary: Password breach screening is failing open
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestpasswordbreachscreeningdown
+
+      # QA Phase 22 (D07): errors the web and mobile app catch in their own code (POST /api/client-telemetry/errors).
+      # The threshold is deliberately low while traffic is small; raise it once the baseline is known.
+      - alert: HudhudNestClientErrorsElevated
+        expr: sum(increase(hudhudnest_client_errors_total[30m])) > 10
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: The app is reporting many unhandled errors
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestclienterrorselevated

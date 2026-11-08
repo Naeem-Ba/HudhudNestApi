@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Interfaces;
@@ -45,6 +46,9 @@ public sealed class TrackPropertyShareEventCommandHandler
 
         _shareEvents.Add(shareEvent);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        ApplicationTelemetry.RecordProductEvent(
+            ApplicationTelemetry.ProductEvents.ListingShared,
+            request.Platform.ToString().ToLowerInvariant());
 
         return shareEvent.Id;
     }

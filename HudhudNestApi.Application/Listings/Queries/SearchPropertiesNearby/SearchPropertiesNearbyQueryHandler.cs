@@ -1,4 +1,5 @@
 ﻿using MediatR;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Properties.DTOs;
@@ -15,11 +16,13 @@ public sealed class SearchPropertiesNearbyQueryHandler
         _repository = repository;
     }
 
-    public Task<PagedResult<GeoPropertySearchResultDto>> Handle(
+    public async Task<PagedResult<GeoPropertySearchResultDto>> Handle(
         SearchPropertiesNearbyQuery request,
         CancellationToken cancellationToken)
     {
-        return _repository.SearchNearbyAsync(request.Filter, cancellationToken);
+        var result = await _repository.SearchNearbyAsync(request.Filter, cancellationToken);
+        ApplicationTelemetry.RecordProductEvent(ApplicationTelemetry.ProductEvents.ListingSearch, "nearby");
+        return result;
     }
 }
 

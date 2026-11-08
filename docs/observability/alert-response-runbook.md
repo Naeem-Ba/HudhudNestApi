@@ -84,6 +84,15 @@ and Resend's reason: domain not verified, revoked key, quota). Password reset an
 Severity ticket. The breached-password check is failing open (`unavailable` or `circuit_open`), so weak passwords are
 being accepted unchecked. Check outbound access to the screening service; no user impact otherwise.
 
+## HudhudNestClientErrorsElevated
+
+Severity ticket. More than ten unhandled errors were reported by the web or mobile app in 30 minutes
+(`hudhudnest_client_errors_total`, labelled by `kind` and `platform`). Read the matching `Client error` log lines: they
+carry the app version, the route (ids replaced by `:id`), the error name and message and the first stack frames, with
+e-mail addresses, numbers and tokens already removed. A spike on one `appVersion` right after a release means roll the
+release back or hotfix; a spike of `chunk` errors usually means users hold an old build after a deploy. Details of what
+is and is not collected: `docs/privacy/analytics-inventory.md`.
+
 ## HudhudNestApiTelemetryMissing
 
 Severity ticket. No request metrics reached Prometheus for 30 minutes. Either the API is down/asleep, or export is
