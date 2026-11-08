@@ -114,3 +114,8 @@ updates:
       # bumped only ci/Dockerfile.database-recovery to 17-3.6 (Debian trixie,
       # no awscli) and broke the backup image (launch audit A8-001).
       - dependency-name: "postgis/postgis"
+      # observability/render/tempo/tempo.yml is written for the Tempo 2.x schema; 3.x removed `ingester` and
+      # `compactor` and the container exits at start-up (#355 bumped to 3.1.1 and broke the Render Tempo).
+      # Lift together with a tempo.yml ported to 3.x and tested.
+      - dependency-name: "grafana/tempo"
+        update-types: ["version-update:semver-major"]
