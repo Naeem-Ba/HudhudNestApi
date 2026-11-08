@@ -258,4 +258,7 @@ public enum NotificationType
 
     /// <summary>Growth engine P5: someone the recipient invited did the qualifying activity.</summary>
     ReferralQualified = 69,
+
+    /// <summary>QA Phase 25 (P25-D07): a project the recipient follows (watchlist) posted an update. RelatedEntityId is the project id.</summary>
+    InvestmentProjectUpdated = 70,
 }

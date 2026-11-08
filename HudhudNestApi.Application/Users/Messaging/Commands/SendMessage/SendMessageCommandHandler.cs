@@ -231,6 +231,14 @@ public sealed class SendMessageCommandHandler
             sender?.DisplayName
             ?? "مستخدم";
 
+        // P25-D02: an open conversation page refreshes even when the push below is coalesced.
+        await _notifications.PushMessageReceivedAsync(
+            receiverId,
+            senderId,
+            message.Id,
+            property.Id,
+            cancellationToken);
+
         /*
          * Notification delivery is non-critical:
          * message persistence has already succeeded.

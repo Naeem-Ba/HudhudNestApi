@@ -175,7 +175,8 @@ public sealed class LoginCommandHandlerTests
                     NullLogger<AuthenticationSessionIssuer>.Instance),
                 NullLogger<LoginCommandHandler>
                     .Instance,
-                securityAlerts.Object);
+                securityAlerts.Object,
+                Mock.Of<MediatR.ISender>());
 
         // Act
         var result =
@@ -327,7 +328,8 @@ public sealed class LoginCommandHandlerTests
                     NullLogger<AuthenticationSessionIssuer>.Instance),
                 NullLogger<LoginCommandHandler>
                     .Instance,
-                securityAlerts.Object);
+                securityAlerts.Object,
+                Mock.Of<MediatR.ISender>());
 
         // Act
         var result =

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Security;
+using HudhudNestApi.Infrastructure.Caching;
 
 namespace HudhudNestApi.Infrastructure.Identity.Services;
 
@@ -12,6 +13,7 @@ public sealed class CachedSecurityStampValidator : IUserSecurityStampValidator
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    private readonly CacheCircuitBreaker _circuit;
     private readonly IDistributedCache _cache;
     private readonly IUserSecurityStampReader _reader;
     private readonly ILogger<CachedSecurityStampValidator> _logger;
@@ -19,8 +21,10 @@ public sealed class CachedSecurityStampValidator : IUserSecurityStampValidator
     public CachedSecurityStampValidator(
         IDistributedCache cache,
         IUserSecurityStampReader reader,
-        ILogger<CachedSecurityStampValidator> logger)
+        ILogger<CachedSecurityStampValidator> logger,
+        CacheCircuitBreaker circuit)
     {
+        _circuit = circuit;
         _cache = cache;
         _reader = reader;
         _logger = logger;
@@ -74,25 +78,16 @@ public sealed class CachedSecurityStampValidator : IUserSecurityStampValidator
         string cacheKey,
         CancellationToken cancellationToken)
     {
-        string? cachedPayload;
-
-        try
-        {
-            cachedPayload = await _cache.GetStringAsync(
-                cacheKey,
-                cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
+        var (succeeded, cachedPayload) = await _circuit.TryAsync(
+            ct => _cache.GetStringAsync(cacheKey, ct),
+            ex => _logger.LogWarning(
                 ex,
                 "Security stamp distributed cache is unavailable while reading {CacheKey}. Falling back to DB.",
-                cacheKey);
+                cacheKey),
+            cancellationToken);
 
+        if (!succeeded)
+        {
             return null;
         }
 
@@ -142,34 +137,33 @@ public sealed class CachedSecurityStampValidator : IUserSecurityStampValidator
         SecurityStampSnapshot snapshot,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var serializedSnapshot = JsonSerializer.Serialize(
-                snapshot,
-                JsonOptions);
+        var serializedSnapshot = JsonSerializer.Serialize(
+            snapshot,
+            JsonOptions);
 
-            await _cache.SetStringAsync(
-                cacheKey,
-                serializedSnapshot,
-                new DistributedCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = CacheDuration
-                },
-                cancellationToken);
-
-            _logger.LogDebug(
-                "Security stamp snapshot cached for {CacheKey}.",
-                cacheKey);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
+        var (succeeded, _) = await _circuit.TryAsync<bool>(
+            async ct =>
+            {
+                await _cache.SetStringAsync(
+                    cacheKey,
+                    serializedSnapshot,
+                    new DistributedCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = CacheDuration
+                    },
+                    ct);
+                return true;
+            },
+            ex => _logger.LogWarning(
                 ex,
                 "Security stamp distributed cache is unavailable while writing {CacheKey}. Continuing without cache.",
+                cacheKey),
+            cancellationToken);
+
+        if (succeeded)
+        {
+            _logger.LogDebug(
+                "Security stamp snapshot cached for {CacheKey}.",
                 cacheKey);
         }
     }

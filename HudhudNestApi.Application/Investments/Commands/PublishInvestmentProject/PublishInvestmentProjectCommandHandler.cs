@@ -81,6 +81,12 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
                 $"لا يمكن نشر المشروع — العناصر التالية ناقصة: {string.Join(" | ", missing)}.");
         }
 
+        // QA Phase 25 (P25-D07): publishing an Approved project goes straight through. Scheduling with no date was
+        // a separate manual step whose only effect was to say "publish later"; asking to publish now already says so.
+        // Done after the readiness checks, so a project that is not ready stays Approved.
+        if (project.Status == InvestmentProjectStatus.Approved)
+            project.Schedule(null);
+
         project.Publish();
         await _uow.SaveChangesAsync(ct);
     }

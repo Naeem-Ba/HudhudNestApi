@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -100,6 +100,7 @@ public sealed class AuthController : ControllerBase
     [EnableRateLimiting("auth-login")]
     [ProducesResponseType(typeof(LoginResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(LoginResponseDto), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(LoginResponseDto), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<LoginResponseDto>> Login(
         [FromBody] LoginRequest dto,
         CancellationToken ct)
@@ -121,7 +122,16 @@ public sealed class AuthController : ControllerBase
             var result = await _sender.Send(new LoginCommand(
                 Email: dto.Email,
                 Password: dto.Password,
-                IpAddress: ipAddress), ct);
+                IpAddress: ipAddress,
+                Language: dto.Language), ct);
+
+            if (result.EmailNotConfirmed)
+            {
+                // Only reachable after the right password (see LoginCommandHandler).
+                return StatusCode(
+                    StatusCodes.Status403Forbidden,
+                    LoginResponseDto.EmailNotConfirmed());
+            }
 
             if (result.Success)
             {
@@ -470,7 +480,8 @@ public sealed record RegisterRequest(
 
 public sealed record LoginRequest(
     string Email,
-    string Password);
+    string Password,
+    string? Language = null);
 
 public sealed record GoogleLoginRequest(
     string IdToken);

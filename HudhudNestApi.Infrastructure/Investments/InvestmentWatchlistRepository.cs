@@ -22,6 +22,14 @@ public sealed class InvestmentWatchlistRepository : IInvestmentWatchlistReposito
     public Task<bool> ProjectExistsAndPublishedAsync(Guid investmentProjectId, CancellationToken ct = default) =>
         _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published, ct);
 
+    public async Task<IReadOnlyList<Guid>> ListWatcherIdsAsync(Guid investmentProjectId, int max, CancellationToken ct = default) =>
+        await _db.InvestmentWatchlistItems.AsNoTracking()
+            .Where(w => w.InvestmentProjectId == investmentProjectId)
+            .OrderBy(w => w.CreatedAt)
+            .Select(w => w.UserId)
+            .Take(max)
+            .ToListAsync(ct);
+
     public void Add(InvestmentWatchlistItem item) => _db.InvestmentWatchlistItems.Add(item);
 
     public void Remove(InvestmentWatchlistItem item) => _db.InvestmentWatchlistItems.Remove(item);

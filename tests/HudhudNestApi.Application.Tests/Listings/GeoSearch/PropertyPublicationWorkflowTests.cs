@@ -179,6 +179,61 @@ public sealed class PropertyPublicationWorkflowTests
             CancellationToken.None));
     }
 
+    // QA Phase 8 (P8-D06a): hide without deleting.
+    [Fact]
+    public async Task Owner_CanHideAPublishedListing_AndItKeepsItsExpiry()
+    {
+        var property = CreateProperty();
+        property.Publish();
+        var expiry = DateTime.UtcNow.AddDays(40);
+        property.ExpiresAt = expiry;
+        var repository = RepositoryReturning(property);
+        var unitOfWork = new Mock<IUnitOfWork>();
+        var handler = new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommandHandler(
+            repository.Object, unitOfWork.Object);
+
+        await handler.Handle(
+            new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommand(
+                property.Id, property.OwnerId, IsAdmin: false),
+            CancellationToken.None);
+
+        Assert.False(property.IsPublished);
+        Assert.False(property.IsDeleted);
+        Assert.Equal(expiry, property.ExpiresAt);
+        unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AnotherUser_CannotHideSomeoneElsesListing()
+    {
+        var property = CreateProperty();
+        property.Publish();
+        var handler = new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommandHandler(
+            RepositoryReturning(property).Object, Mock.Of<IUnitOfWork>());
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(
+            new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommand(
+                property.Id, Guid.NewGuid(), IsAdmin: false),
+            CancellationToken.None));
+        Assert.True(property.IsPublished);
+    }
+
+    [Fact]
+    public async Task HidingAnAlreadyHiddenListing_IsANoOp()
+    {
+        var property = CreateProperty(); // created unpublished
+        var unitOfWork = new Mock<IUnitOfWork>();
+        var handler = new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommandHandler(
+            RepositoryReturning(property).Object, unitOfWork.Object);
+
+        await handler.Handle(
+            new HudhudNestApi.Application.Listings.Commands.UnpublishProperty.UnpublishPropertyCommand(
+                property.Id, property.OwnerId, IsAdmin: false),
+            CancellationToken.None);
+
+        unitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private static Property CreateProperty()
         => Property.Create(
             "Test property",

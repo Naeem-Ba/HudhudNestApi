@@ -314,6 +314,12 @@ public static class NotificationCatalog
             "New interest in the investment project '{title}'. Active interested people now: {count}.",
             "Neues Interesse am Investitionsprojekt '{title}'. Aktuell interessierte Personen: {count}."),
 
+        // QA Phase 25 (P25-D07): sent to people who follow the project; the update's own text stays on the project page.
+        ["msg.investment_project_updated"] = new(
+            "تحديث جديد على مشروع الاستثمار '{title}': {update}",
+            "New update on the investment project '{title}': {update}",
+            "Neues Update zum Investitionsprojekt '{title}': {update}"),
+
         // ---- contact form ----
         // Tells the admins a message arrived; the message itself is in the admin contact list.
         ["msg.contact_message_received"] = new(
