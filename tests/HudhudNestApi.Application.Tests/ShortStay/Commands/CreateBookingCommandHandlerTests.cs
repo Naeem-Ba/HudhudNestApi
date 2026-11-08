@@ -230,6 +230,8 @@ public sealed class CreateBookingCommandHandlerTests
 
     private sealed class NoOpNotificationService : INotificationService
     {
+        public Task NotifyInvestmentProjectUpdatedAsync(Guid recipientId, Guid investmentProjectId, string projectTitle, string updateTitle, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
+        public Task PushMessageReceivedAsync(Guid recipientId, Guid senderId, Guid messageId, Guid propertyId, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyNewMessageAsync(Guid recipientId, Guid senderId, string senderName, Guid messageId, Guid propertyId, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyPropertyUpdateAsync(Guid recipientId, Guid propertyId, string propertyTitle, NotificationType type, NotificationText detail, Guid? relatedEntityId = null, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifySearchRequestMatchAsync(Guid recipientId, Guid propertyId, string propertyTitle, Guid searchRequestId, bool proposed, CancellationToken ct = default) => Task.CompletedTask;

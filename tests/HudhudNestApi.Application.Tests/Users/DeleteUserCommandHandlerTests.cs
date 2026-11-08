@@ -440,6 +440,11 @@ public sealed class DeleteUserCommandHandlerTests
             It.IsAny<Guid?>(), AuditActions.AccountDeletionCompleted, It.IsAny<string?>(), It.IsAny<string?>(),
             It.Is<string?>(v => v!.Contains("\"listingsTransferred\":3") && v.Contains(owner.Id.ToString())),
             It.IsAny<CancellationToken>()), Times.Once);
+
+        // Handed to the office owner, so nothing is taken down (owner decision 2026-10-13).
+        mocks.Agencies.Verify(
+            x => x.ExpireListingsOfErasedOwnerAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -459,6 +464,11 @@ public sealed class DeleteUserCommandHandlerTests
         mocks.Agencies.Verify(
             x => x.TransferListingsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
+
+        // QA Phase 25 (P5-D01): their listings leave the public site at execution time.
+        mocks.Agencies.Verify(
+            x => x.ExpireListingsOfErasedOwnerAsync(userId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -482,6 +492,9 @@ public sealed class DeleteUserCommandHandlerTests
         mocks.Agencies.Verify(
             x => x.TransferListingsAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        mocks.Agencies.Verify(
+            x => x.ExpireListingsOfErasedOwnerAsync(ownerId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

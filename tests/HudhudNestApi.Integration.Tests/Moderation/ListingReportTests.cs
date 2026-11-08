@@ -529,6 +529,8 @@ public sealed class ListingReportTests : IAsyncLifetime
 
     private sealed class ThrowingNotificationService : INotificationService
     {
+        public Task NotifyInvestmentProjectUpdatedAsync(Guid recipientId, Guid investmentProjectId, string projectTitle, string updateTitle, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
+        public Task PushMessageReceivedAsync(Guid recipientId, Guid senderId, Guid messageId, Guid propertyId, CancellationToken ct = default) => Task.CompletedTask;
         private static Task Boom() => throw new InvalidOperationException("notification store down");
 
         public Task NotifyListingReportAsync(Guid recipientId, NotificationType type, NotificationText message, Guid reportId, Guid? propertyId, string dedupeKey, CancellationToken ct = default) => Boom();

@@ -95,4 +95,18 @@ public sealed class PhoneAuthWebApplicationFactory
 
         return host;
     }
+
+    /// <summary>
+    /// Confirms an address the way the emailed link would. Sign-in refuses an unconfirmed address
+    /// (QA phase 25, P4-D11), so a test that registers by email and then signs in confirms it first.
+    /// </summary>
+    public async Task ConfirmEmailAsync(string email)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<HudhudNestApi.Infrastructure.Identity.Entities.ApplicationUser>>();
+        var user = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException("No account for " + email);
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        var result = await users.ConfirmEmailAsync(user, token);
+        if (!result.Succeeded) throw new InvalidOperationException("Could not confirm " + email);
+    }
 }

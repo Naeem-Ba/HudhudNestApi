@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Users.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
 
@@ -113,6 +114,23 @@ public sealed class AgencyRepository : IAgencyRepository
         foreach (var listing in listings)
         {
             listing.TransferOwnership(toUserId, utcNow);
+        }
+
+        return listings.Count;
+    }
+
+    public async Task<int> ExpireListingsOfErasedOwnerAsync(
+        Guid ownerId,
+        DateTime utcNow,
+        CancellationToken ct = default)
+    {
+        var listings = await _db.Properties
+            .Where(p => p.OwnerId == ownerId && p.Status != PropertyStatus.Expired)
+            .ToListAsync(ct);
+
+        foreach (var listing in listings)
+        {
+            listing.ExpireBecauseOwnerWasErased(utcNow);
         }
 
         return listings.Count;

@@ -241,6 +241,19 @@ public sealed class LoginResponseDto
         };
     }
 
+    public static LoginResponseDto EmailNotConfirmed()
+    {
+        return new LoginResponseDto
+        {
+            Success = false,
+            StatusCode = 403,
+            Message = "Please confirm your email address to sign in. We sent you a new link.",
+            ErrorCode = LoginErrorCodes.EmailNotConfirmed,
+            ErrorType = LoginErrorType.EmailNotConfirmed,
+            RecommendedAction = "confirm-email"
+        };
+    }
+
     public static LoginResponseDto PasswordChangeRequired(
         string passwordResetUrl,
         int failedAttemptCount)
@@ -299,7 +312,13 @@ public enum LoginErrorType
     /// Server error or other unexpected issue.
     /// Frontend: Show generic error message + contact support.
     /// </summary>
-    ServerError = 6
+    ServerError = 6,
+
+    /// <summary>
+    /// Correct password, address never confirmed. A fresh confirmation link was sent.
+    /// Frontend: show the "confirm your email" message with a resend button.
+    /// </summary>
+    EmailNotConfirmed = 7
 }
 
 /// <summary>
@@ -316,4 +335,5 @@ public static class LoginErrorCodes
     public const string AccountDisabled = "ACCOUNT_DISABLED";
     public const string PasswordChangeRequired = "PASSWORD_CHANGE_REQUIRED";
     public const string ServerError = "SERVER_ERROR";
+    public const string EmailNotConfirmed = "EMAIL_NOT_CONFIRMED";
 }

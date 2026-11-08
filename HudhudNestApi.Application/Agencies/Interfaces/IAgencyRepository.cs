@@ -67,6 +67,13 @@ public interface IAgencyRepository
     Task<int> TransferListingsAsync(Guid fromUserId, Guid toUserId, DateTime utcNow, CancellationToken ct = default);
 
     /// <summary>
+    /// Takes every live listing owned by an erased account off the public site (it becomes
+    /// Expired; the expiry sweep deletes it after the grace period). Used when the owner has no
+    /// agency to hand the listings to (QA Phase 25, P5-D01). Tracked, persisted by the caller.
+    /// </summary>
+    Task<int> ExpireListingsOfErasedOwnerAsync(Guid ownerId, DateTime utcNow, CancellationToken ct = default);
+
+    /// <summary>
     /// Active agencies matching exactly ONE location scope, excluding ids already selected.
     ///
     /// Added for Valuation Stage 4 (Office Matching)'s progressive geographic expansion:

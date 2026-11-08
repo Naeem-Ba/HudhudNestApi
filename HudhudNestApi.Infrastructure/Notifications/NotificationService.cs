@@ -243,6 +243,29 @@ public sealed class NotificationService : INotificationService
             ct);
     }
 
+    public async Task NotifyInvestmentProjectUpdatedAsync(
+        Guid recipientId,
+        Guid investmentProjectId,
+        string projectTitle,
+        string updateTitle,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(investmentProjectId, "Investment project id is required.", nameof(investmentProjectId));
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, NotificationType.InvestmentProjectUpdated,
+                Say(lang, "msg.investment_project_updated",
+                    ("title", NameOr(projectTitle, "generic.property")),
+                    ("update", NameOr(updateTitle, "generic.property"))),
+                relatedEntityId: investmentProjectId,
+                dedupeKey: dedupeKey),
+            ct);
+    }
+
     public async Task NotifyListingDemandAsync(
         Guid recipientId,
         Guid propertyId,
@@ -1020,6 +1043,32 @@ public sealed class NotificationService : INotificationService
                 ex,
                 "Push delivery failed. NotificationId={NotificationId}",
                 notification.Id);
+        }
+    }
+
+    public async Task PushMessageReceivedAsync(
+        Guid recipientId,
+        Guid senderId,
+        Guid messageId,
+        Guid propertyId,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _hub.Clients
+                .Group(NotificationHub.GetGroupName(recipientId))
+                .SendAsync(
+                    NotificationHub.MessageReceivedEvent,
+                    new { propertyId, senderId, messageId },
+                    ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Live message hint failed. RecipientId={RecipientId}, MessageId={MessageId}", recipientId, messageId);
         }
     }
 

@@ -10,6 +10,7 @@ using HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 using HudhudNestApi.Application.Agencies.Commands.UpdateAgency;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
+using HudhudNestApi.Application.Agencies.Services;
 using HudhudNestApi.Application.Agencies.Queries.GetAgencyBySlug;
 using HudhudNestApi.Application.Common.Enums;
 using HudhudNestApi.Application.Common.Exceptions;
@@ -850,6 +851,38 @@ public sealed class AgencyTests
     }
 
     [Fact]
+    public async Task TransferOwnership_ToAMemberWithoutAPaidPlan_IsRefusedAndNothingChanges()
+    {
+        // P25-D03: the agency quota follows the owner's plan, so a plan-less new owner would leave the agency unusable.
+        var ownerId = Guid.NewGuid();
+        var agency = BuildAgency(ownerId);
+        var newOwner = BuildAccount();
+        newOwner.JoinAgency(agency.Id, DateTime.UtcNow);
+
+        var repo = new Mock<IAgencyRepository>();
+        repo.Setup(x => x.GetByIdAsync(agency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(agency);
+        repo.Setup(x => x.GetUserAccountAsync(newOwner.Id, It.IsAny<CancellationToken>())).ReturnsAsync(newOwner);
+
+        var eligibility = new Mock<IAgencyEligibilityPolicy>();
+        eligibility
+            .Setup(x => x.EnsurePaidPlanAsync(newOwner.Id, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ForbiddenException("paid plan required", AgencyEligibilityPolicy.PaidPlanRequiredCode));
+
+        var identity = BuildIdentity();
+        var handler = TransferHandler(repo, identity, eligibility);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(
+            new TransferAgencyOwnershipCommand(agency.Id, newOwner.Id, ownerId, null),
+            CancellationToken.None));
+
+        Assert.Equal(TransferAgencyOwnershipCommandHandler.NewOwnerNeedsPlanCode, ex.Code);
+        Assert.Equal(ownerId, agency.OwnerUserId);
+        identity.Verify(
+            x => x.AssignRoleAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task TransferOwnership_ByNonOwner_IsForbidden()
     {
         var ownerId = Guid.NewGuid();
@@ -1166,9 +1199,11 @@ public sealed class AgencyTests
 
     private static TransferAgencyOwnershipCommandHandler TransferHandler(
         Mock<IAgencyRepository> repo,
-        Mock<IAdminIdentityService> identity)
+        Mock<IAdminIdentityService> identity,
+        Mock<IAgencyEligibilityPolicy>? eligibility = null)
         => new(
             repo.Object,
+            (eligibility ?? EligibleCaller()).Object,
             identity.Object,
             Mock.Of<IUnitOfWork>(),
             NullLogger<TransferAgencyOwnershipCommandHandler>.Instance);

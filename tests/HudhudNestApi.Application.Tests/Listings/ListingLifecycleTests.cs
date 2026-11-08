@@ -41,6 +41,34 @@ public sealed class ListingLifecycleTests
     // ── Domain: expiry transitions ───────────────────────────────
 
     [Fact]
+    public void ExpireBecauseOwnerWasErased_TakesItOffTheSite_AndStartsTheGraceClock()
+    {
+        var property = CreateListing();
+        var now = DateTime.UtcNow;
+        property.ExpiresAt = now.AddDays(60);
+
+        property.ExpireBecauseOwnerWasErased(now);
+
+        Assert.Equal(PropertyStatus.Expired, property.Status);
+        Assert.False(property.IsPublished);
+        // ExpiresAt is what the 30-day grace clock counts from.
+        Assert.Equal(now, property.ExpiresAt);
+    }
+
+    [Fact]
+    public void ExpireBecauseOwnerWasErased_KeepsAnEarlierExpiryAndIgnoresAnAlreadyExpiredListing()
+    {
+        var property = CreateListing();
+        var earlier = DateTime.UtcNow.AddDays(-10);
+        property.ExpiresAt = earlier;
+        property.MarkExpired();
+
+        property.ExpireBecauseOwnerWasErased(DateTime.UtcNow);
+
+        Assert.Equal(earlier, property.ExpiresAt);
+    }
+
+    [Fact]
     public void MarkExpired_WithoutExpiryDate_Throws()
     {
         var property = CreateListing();
