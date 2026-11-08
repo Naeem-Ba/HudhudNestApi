@@ -62,6 +62,9 @@ public sealed class PublicEndpointPolicyTests
             // Browser CSP violation reports (QA phase 17, P17-D05): the browser sends them without credentials. Rate
             // limited ("csp-report"), body capped at 8 KB, only whitelisted fields are logged, nothing is stored.
             "CspReportController.Report",
+            // Error reports from the web and mobile app (QA phase 21, D07): anonymous by nature. Rate limited
+            // ("client-telemetry"), body capped at 16 KB, five reports per request, reduced to whitelisted text, nothing stored.
+            "ClientTelemetryController.ReportErrors",
 
             // Public catalogue: the listings a visitor browses before signing up.
             "PropertiesController.GetAll",

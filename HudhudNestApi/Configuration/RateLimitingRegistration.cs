@@ -130,6 +130,18 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Error reports from the app (QA phase 21, D07): anonymous, a few per page lifetime, bounded by 5 per request.
+            options.AddPolicy("client-telemetry", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             options.AddPolicy("auth-login", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: GetClientRateLimitPartitionKey(httpContext),

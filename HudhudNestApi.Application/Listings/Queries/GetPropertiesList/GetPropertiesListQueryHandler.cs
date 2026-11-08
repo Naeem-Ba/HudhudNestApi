@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Mappers;
@@ -25,6 +26,7 @@ public sealed class GetPropertiesListQueryHandler
         var (pagedProperties, viewCounts) = await _repo.GetPagedWithViewCountsAsync(
             request.Filter,
             cancellationToken);
+        ApplicationTelemetry.RecordProductEvent(ApplicationTelemetry.ProductEvents.ListingSearch, "list");
 
         // One clock reading for the whole page: two listings whose featured windows straddle
         // "now" must not be judged against two different instants within one response.

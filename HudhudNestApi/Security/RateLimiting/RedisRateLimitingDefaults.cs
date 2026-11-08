@@ -21,6 +21,8 @@ internal static class RedisRateLimitingDefaults
             ["marketing-events"] = Policy(60, TimeSpan.FromMinutes(1)),
             // Browser CSP violation reports (QA phase 17, P17-D05).
             ["csp-report"] = Policy(30, TimeSpan.FromMinutes(1)),
+            // App error reports (QA phase 21, D07).
+            ["client-telemetry"] = Policy(20, TimeSpan.FromMinutes(1)),
             ["auth-login"] = FailClosedPolicy(10, TimeSpan.FromMinutes(1)),
             ["auth-register"] = FailClosedPolicy(5, TimeSpan.FromMinutes(10)),
             // Refresh and logout fall back to a per-instance count like ordinary writes (owner's decision of

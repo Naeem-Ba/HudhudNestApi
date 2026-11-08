@@ -167,4 +167,54 @@ public static class ApplicationTelemetry
     /// <summary>Feature is a short fixed name, never a key or a user value.</summary>
     public static void RecordRedisFeatureDegraded(string feature)
         => RedisFeatureDegradedCounter.Add(1, new KeyValuePair<string, object?>("feature", feature));
+
+    /// <summary>Kinds an error report from a client may carry. Anything else is counted as "other".</summary>
+    public static readonly IReadOnlySet<string> ClientErrorKinds =
+        new HashSet<string>(StringComparer.Ordinal) { "js", "promise", "render", "chunk", "http", "native", "other" };
+
+    /// <summary>Client platforms we tell apart. Anything else is counted as "unknown".</summary>
+    public static readonly IReadOnlySet<string> ClientPlatforms =
+        new HashSet<string>(StringComparer.Ordinal) { "web", "android", "ios", "unknown" };
+
+    private static readonly Counter<long> ClientErrorCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.client.errors",
+            description:
+                "Unhandled errors reported by the web and mobile app, by kind and platform. No user, address, URL " +
+                "or message text is ever a label. Prometheus series: hudhudnest_client_errors_total.");
+
+    /// <summary>Both values are checked against fixed sets, so a client cannot widen the label space.</summary>
+    public static void RecordClientError(string kind, string platform)
+        => ClientErrorCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("kind", ClientErrorKinds.Contains(kind) ? kind : "other"),
+            new KeyValuePair<string, object?>("platform", ClientPlatforms.Contains(platform) ? platform : "unknown"));
+
+    /// <summary>Product events counted without any identifier. The names are the only ones that may be recorded.</summary>
+    public static class ProductEvents
+    {
+        public const string ListingSearch = "listing_search";
+        public const string ListingShared = "listing_shared";
+
+        public static readonly IReadOnlySet<string> All =
+            new HashSet<string>(StringComparer.Ordinal) { ListingSearch, ListingShared };
+    }
+
+    private static readonly Counter<long> ProductEventCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.product.events",
+            description:
+                "Aggregate product events with no user, device or address attached (listing searches by kind, " +
+                "listing shares by platform). Registrations, favourites, contacts and publications live in the growth " +
+                "event log. Prometheus series: hudhudnest_product_events_total.");
+
+    /// <summary>Variant is a short fixed word (an enum name), never free text; unknown events are dropped.</summary>
+    public static void RecordProductEvent(string eventName, string variant)
+    {
+        if (!ProductEvents.All.Contains(eventName)) return;
+        ProductEventCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("event", eventName),
+            new KeyValuePair<string, object?>("variant", string.IsNullOrWhiteSpace(variant) ? "none" : variant));
+    }
 }
