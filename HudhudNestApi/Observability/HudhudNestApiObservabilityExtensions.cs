@@ -267,7 +267,11 @@ public static class HudhudNestApiObservabilityExtensions
         }
         else
         {
-            builder.Services.Configure<SimpleConsoleFormatterOptions>(console =>
+            // AddSimpleConsole names the formatter. Configuring SimpleConsoleFormatterOptions alone did nothing:
+            // with no formatter name the console provider copies its own legacy ConsoleLoggerOptions (scopes off,
+            // no timestamp) over the formatter's options, so every Production line lacked TraceId and
+            // CorrelationId (QA Phase 21, P21-D04).
+            builder.Logging.AddSimpleConsole(console =>
             {
                 console.IncludeScopes = true;
                 console.TimestampFormat = "O";

@@ -4,35 +4,35 @@ groups:
       - alert: HudhudNestApiHigh5xxRate
         expr: (sum(rate(http_server_request_duration_seconds_count{service_name="hudhudnest-api",http_response_status_code=~"5.."}[5m])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name="hudhudnest-api"}[5m])), 0.001)) > 0.05
         for: 2m
-        labels: { severity: page }
+        labels: { severity: page, owner: hudhudnest-admin }
         annotations:
           summary: HudhudNestApi 5xx ratio is above 5%
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestapihigh5xxrate
       - alert: HudhudNestApiHighP95Latency
         expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="hudhudnest-api"}[5m]))) > 1
         for: 5m
-        labels: { severity: ticket }
+        labels: { severity: ticket, owner: hudhudnest-admin }
         annotations:
           summary: HudhudNestApi p95 latency is above one second
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestapihighp95latency
       - alert: HudhudNestApiAuthenticationFailures
         expr: sum(rate(hudhudnest_auth_requests_total{outcome!="success"}[5m])) > 1
         for: 5m
-        labels: { severity: ticket }
+        labels: { severity: ticket, owner: hudhudnest-admin }
         annotations:
           summary: Authentication failures are elevated
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestapiauthenticationfailures
       - alert: HudhudNestApiDependencyFailures
         expr: sum(rate(traces_span_metrics_calls_total{service_name="hudhudnest-api",status_code="STATUS_CODE_ERROR",span_kind="SPAN_KIND_CLIENT"}[5m])) > 0.1
         for: 5m
-        labels: { severity: ticket }
+        labels: { severity: ticket, owner: hudhudnest-admin }
         annotations:
           summary: A HudhudNestApi dependency is failing
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestapidependencyfailures
       - alert: OtelCollectorExportFailure
         expr: sum(rate(otelcol_exporter_send_failed_spans[5m])) + sum(rate(otelcol_exporter_send_failed_metric_points[5m])) > 0
         for: 2m
-        labels: { severity: page }
+        labels: { severity: page, owner: hudhudnest-admin }
         annotations:
           summary: OpenTelemetry Collector cannot export telemetry
           runbook_url: docs/observability/telemetry-export-failure-runbook.md
@@ -41,14 +41,36 @@ groups:
       - alert: HudhudNestApiAvailabilityFastBurn
         expr: (1 - hudhudnest:sli_availability:ratio_rate5m) > (14.4 * 0.005)
         for: 5m
-        labels: { severity: page }
+        labels: { severity: page, owner: hudhudnest-admin }
         annotations:
           summary: Availability error budget is burning rapidly
           runbook_url: docs/observability/slo-response-runbook.md
       - alert: HudhudNestApiAvailabilitySlowBurn
         expr: (1 - hudhudnest:sli_availability:ratio_rate5m) > (2 * 0.005)
         for: 1h
-        labels: { severity: ticket }
+        labels: { severity: ticket, owner: hudhudnest-admin }
         annotations:
           summary: Availability error budget is burning persistently
+          runbook_url: docs/observability/slo-response-runbook.md
+      - alert: HudhudNestApiTelemetryMissing
+        expr: absent_over_time(http_server_request_duration_seconds_count{service_name="hudhudnest-api"}[30m])
+        for: 5m
+        labels: { severity: ticket, owner: hudhudnest-admin }
+        annotations:
+          summary: No request metrics from HudhudNestApi for 30 minutes
+          runbook_url: docs/observability/telemetry-export-failure-runbook.md
+      - alert: HudhudNestApiLatencySloFastBurn
+        # The latency SLI is 0 when there is no traffic (0 / clamp_min), so the alert also needs real traffic.
+        expr: ((1 - hudhudnest:sli_latency_500ms:ratio_rate5m) > (14.4 * 0.05)) and (sum(rate(http_server_request_duration_seconds_count{service_name="hudhudnest-api"}[5m])) > 0.05)
+        for: 10m
+        labels: { severity: ticket, owner: hudhudnest-admin }
+        annotations:
+          summary: Latency budget (95% of requests within 500 ms) is burning rapidly
+          runbook_url: docs/observability/slo-response-runbook.md
+      - alert: HudhudNestApiAuthSloFastBurn
+        expr: ((1 - hudhudnest:sli_auth_success:ratio_rate5m) > (14.4 * 0.01)) and (sum(rate(hudhudnest_auth_requests_total[5m])) > 0.05)
+        for: 10m
+        labels: { severity: ticket, owner: hudhudnest-admin }
+        annotations:
+          summary: Authentication success budget is burning rapidly
           runbook_url: docs/observability/slo-response-runbook.md

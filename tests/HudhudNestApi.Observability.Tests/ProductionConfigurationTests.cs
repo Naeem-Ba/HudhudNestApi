@@ -69,6 +69,20 @@ public sealed class ProductionConfigurationTests
             .GetBoolean());
     }
 
+    [Theory]
+    [InlineData(true, "https://collector:4317", true)]
+    [InlineData(true, "", false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "https://collector:4317", false)]
+    public void Exporter_exists_only_when_enabled_and_an_endpoint_is_set(bool enabled, string? endpoint, bool expected)
+    {
+        var options = ValidOptions();
+        options.Enabled = enabled;
+        options.Otlp.Endpoint = endpoint;
+
+        Assert.Equal(expected, HudhudNestApiObservabilityValidator.HasExporter(options));
+    }
+
     private static HudhudNestApiObservabilityOptions ValidOptions() => new()
     {
         Enabled = true,

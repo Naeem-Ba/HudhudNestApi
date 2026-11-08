@@ -1,0 +1,44 @@
+groups:
+  - name: hudhudnest-notifications-and-abuse
+    rules:
+      # QA Phase 21, P21-D05. Series names come from unit-less counters in ApplicationTelemetry, so the Prometheus
+      # name is exactly <counter>_total (auth_otp_send_total, hudhudnest_email_send_total, ...).
+      - alert: HudhudNestOtpProviderFailing
+        expr: sum(increase(auth_otp_send_total{outcome=~"provider_unavailable|channel_unavailable"}[15m])) > 3
+        for: 0m
+        labels: { severity: page, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Verification codes cannot be delivered
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestotpproviderfailing
+
+      - alert: HudhudNestSmsDailyCapReached
+        expr: sum(increase(auth_otp_send_total{outcome="daily_cap"}[15m])) > 0
+        for: 0m
+        labels: { severity: page, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: The daily cap on codes for new numbers was reached
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestsmsdailycapreached
+
+      - alert: HudhudNestSmsCountryProbing
+        expr: sum(increase(auth_otp_send_total{outcome="country_rejected"}[15m])) > 20
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Many registrations from outside the allowed countries
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestsmscountryprobing
+
+      - alert: HudhudNestEmailSendFailing
+        expr: sum(increase(hudhudnest_email_send_total{outcome="failed"}[15m])) > 3
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Emails are failing to send
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestemailsendfailing
+
+      - alert: HudhudNestPasswordBreachScreeningDown
+        expr: sum(increase(auth_password_breach_screening_total{outcome=~"unavailable|circuit_open"}[15m])) > 0
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Password breach screening is failing open
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestpasswordbreachscreeningdown

@@ -189,6 +189,17 @@ builder.Services.AddReferenceDataSeeding(builder.Configuration, builder.Environm
 
 var app = builder.Build();
 
+// QA Phase 21, P21-D02: an empty OTLP endpoint is valid for the options validator, so a Production instance that
+// forgot it boots normally and exports nothing. Say so loudly at startup instead of staying silent.
+if (app.Environment.IsProduction() &&
+    !HudhudNestApi.Observability.HudhudNestApiObservabilityValidator.HasExporter(
+        app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HudhudNestApi.Observability.HudhudNestApiObservabilityOptions>>().Value))
+{
+    app.Logger.LogWarning(
+        "Observability is not exporting: Observability:Enabled is false or Observability:Otlp:Endpoint is empty. " +
+        "Production traces and metrics are dropped and no alert can fire. Set Observability__Otlp__Endpoint (and Headers).");
+}
+
 // useRedisRateLimiting above only decides what to register. Which limiter runs is decided from the
 // built host's configuration, the same options the Redis middleware reads per request -- see
 // IsRedisRateLimitingActive for how the two disagreeing left a host with no rate limiting at all.

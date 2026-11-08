@@ -87,6 +87,7 @@ updates:
       - /ci
       - /observability/render/otel-collector
       - /observability/render/prometheus
+      - /observability/render/alertmanager
       - /observability/render/tempo
     schedule:
       interval: monthly

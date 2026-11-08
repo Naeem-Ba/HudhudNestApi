@@ -75,7 +75,10 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         if (purpose is OtpPurpose.PhoneRegistration or OtpPurpose.PhoneNumberChange &&
             _allowedCountryCodes.Length > 0 &&
             !_allowedCountryCodes.Any(prefix => phone.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            ApplicationTelemetry.RecordOtpSend(channel.ToString(), "country_rejected");
             return Fail("PHONE_COUNTRY_NOT_SUPPORTED");
+        }
 
         // Global daily cap for NEW numbers (QA phase 17, P17-D01): per-IP limits do not stop a botnet that rotates
         // addresses, and every code costs money. Counts registration and number-change challenges of the last 24 hours

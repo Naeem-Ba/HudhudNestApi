@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Models;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Common.Security;
 using IdentityEmailSender = Microsoft.AspNetCore.Identity.UI.Services.IEmailSender;
 
@@ -61,6 +62,28 @@ public sealed class ResendEmailSender
     public async Task SendEmailAsync(
         EmailMessage message,
         CancellationToken ct = default)
+    {
+        // Counted so a provider outage or a revoked key shows up as a rate, not only as log lines
+        // (QA Phase 21, P21-D05). The outcome is the only label; no address ever reaches a metric.
+        try
+        {
+            await SendCoreAsync(message, ct);
+            ApplicationTelemetry.RecordEmailSend("sent");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            ApplicationTelemetry.RecordEmailSend("failed");
+            throw;
+        }
+    }
+
+    private async Task SendCoreAsync(
+        EmailMessage message,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_options.From))
         {

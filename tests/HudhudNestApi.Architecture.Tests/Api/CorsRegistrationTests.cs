@@ -88,6 +88,17 @@ public sealed class CorsRegistrationTests
         Assert.True(policy.AllowAnyOrigin);
     }
 
+    [Fact(DisplayName = "The request id and Retry-After are readable by the browser (QA Phase 21, P21-D08)")]
+    public void Policy_ExposesCorrelationIdAndRetryAfter()
+    {
+        var policy = BuildDefaultPolicy(
+            allowedOrigins: new[] { "https://hudhudnest.com" },
+            allowedOriginPatterns: Array.Empty<string>());
+
+        Assert.Contains("X-Correlation-ID", policy.ExposedHeaders);
+        Assert.Contains("Retry-After", policy.ExposedHeaders);
+    }
+
     private static CorsPolicy BuildDefaultPolicy(
         string[] allowedOrigins,
         string[] allowedOriginPatterns,

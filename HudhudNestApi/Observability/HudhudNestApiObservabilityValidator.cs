@@ -2,6 +2,13 @@ namespace HudhudNestApi.Observability;
 
 public static class HudhudNestApiObservabilityValidator
 {
+    /// <summary>
+    /// True when telemetry is both switched on and has somewhere to go. An empty OTLP endpoint is legal (local
+    /// runs) but in Production it means traces and metrics are collected and then dropped, silently.
+    /// </summary>
+    public static bool HasExporter(HudhudNestApiObservabilityOptions options) =>
+        options.Enabled && !string.IsNullOrWhiteSpace(options.Otlp.Endpoint);
+
     public static bool IsValidProductionConfiguration(HudhudNestApiObservabilityOptions options)
     {
         var hasOtlpEndpoint = !string.IsNullOrWhiteSpace(options.Otlp.Endpoint);

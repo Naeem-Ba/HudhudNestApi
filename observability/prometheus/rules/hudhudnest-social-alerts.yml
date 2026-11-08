@@ -12,14 +12,14 @@ groups:
           (hudhudnest_social_publication_attempts_total{failure_reason_category="InvalidCredentials"}
             unless hudhudnest_social_publication_attempts_total{failure_reason_category="InvalidCredentials"} offset 15m)
         for: 0m
-        labels: { severity: page }
+        labels: { severity: page, owner: hudhudnest-admin }
         annotations:
           summary: A social platform rejected our credential; the account is Expired and posting to it has stopped
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestsocialcredentialrejected
       - alert: HudhudNestSocialPublishFailuresElevated
         expr: sum by (platform) (increase(hudhudnest_social_publication_attempts_total{outcome="failed"}[1h])) >= 3
         for: 5m
-        labels: { severity: ticket }
+        labels: { severity: ticket, owner: hudhudnest-admin }
         annotations:
           summary: Social publications are failing repeatedly on one platform
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestsocialpublishfailureselevated

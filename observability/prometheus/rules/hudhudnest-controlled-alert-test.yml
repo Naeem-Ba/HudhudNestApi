@@ -4,7 +4,7 @@ groups:
       - alert: HudhudNestApiControlledObservabilityTest
         expr: hudhudnest_synthetic_alert_test_state > 0
         for: 0s
-        labels: { severity: test }
+        labels: { severity: test, owner: hudhudnest-admin }
         annotations:
           summary: Controlled observability smoke test alert (expected to fire briefly)
           runbook_url: docs/observability/alert-test-report.md

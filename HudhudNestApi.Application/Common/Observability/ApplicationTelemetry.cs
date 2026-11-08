@@ -69,10 +69,10 @@ public static class ApplicationTelemetry
     private static readonly Counter<long> OtpSendCounter =
         Meter.CreateCounter<long>(
             "auth.otp.send",
-            unit: "sends",
             description:
                 "Phone OTP sends by channel and outcome (sent, unreachable, provider_unavailable, " +
-                "channel_unavailable, rate_limited). Never labelled with a phone number.");
+                "channel_unavailable, rate_limited, daily_cap, country_rejected). Never labelled with a phone number. " +
+                "No unit on purpose: the Prometheus series is exactly auth_otp_send_total (alert rules rely on it).");
 
     private static readonly Counter<long> OtpVerificationCounter =
         Meter.CreateCounter<long>(
@@ -123,7 +123,6 @@ public static class ApplicationTelemetry
     private static readonly Counter<long> BreachScreeningCounter =
         Meter.CreateCounter<long>(
             "auth.password_breach_screening",
-            unit: "checks",
             description:
                 "Password breach-screening attempts by outcome. Screening fails open, so " +
                 "'unavailable' and 'circuit_open' mean passwords were accepted without " +
@@ -136,4 +135,36 @@ public static class ApplicationTelemetry
         => BreachScreeningCounter.Add(
             1,
             new KeyValuePair<string, object?>("outcome", outcome));
+
+    private static readonly Counter<long> EmailSendCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.email.send",
+            description:
+                "Outgoing email sends by outcome (sent, failed). Never labelled with an address. " +
+                "Prometheus series: hudhudnest_email_send_total.");
+
+    /// <summary>Outcome is "sent" or "failed", so the label cardinality stays bounded.</summary>
+    public static void RecordEmailSend(string outcome)
+        => EmailSendCounter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    private static readonly Counter<long> RateLimiterFailClosedCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.rate_limiter.fail_closed",
+            description:
+                "Requests refused with 503 because Redis could not count them and the policy fails closed " +
+                "(sign-in, OTP). Prometheus series: hudhudnest_rate_limiter_fail_closed_total.");
+
+    public static void RecordRateLimiterFailClosed()
+        => RateLimiterFailClosedCounter.Add(1);
+
+    private static readonly Counter<long> RedisFeatureDegradedCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.redis.feature_degraded",
+            description:
+                "Requests served on a degraded path because Redis was unavailable, by feature " +
+                "(rate_limit_fallback). Prometheus series: hudhudnest_redis_feature_degraded_total.");
+
+    /// <summary>Feature is a short fixed name, never a key or a user value.</summary>
+    public static void RecordRedisFeatureDegraded(string feature)
+        => RedisFeatureDegradedCounter.Add(1, new KeyValuePair<string, object?>("feature", feature));
 }
