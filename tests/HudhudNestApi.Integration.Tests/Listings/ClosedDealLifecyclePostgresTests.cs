@@ -171,12 +171,23 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
         var id = await SeedAsync("flaky", PropertyStatus.Rented, closedAt: DateTime.UtcNow.AddDays(-20), images: 2);
         _compactor.FailPublicIds.Add($"{_marker}/flaky-1");
 
-        await SweepAsync();
+        // The sweep takes the 20 oldest candidates per run and other classes leave old closed deals on the shared
+        // test database, so this row may need a few runs to be reached (see the compaction test above). Sweep until
+        // the failing photo was actually attempted; only then does "unstamped" prove anything.
+        for (var run = 0; run < 15 && !_compactor.Calls.Any(c => c.PublicId == $"{_marker}/flaky-1"); run++)
+            await SweepAsync();
+        Assert.Contains(_compactor.Calls, c => c.PublicId == $"{_marker}/flaky-1");
         Assert.Null((await LoadAsync(id)).ImagesCompactedAt);
 
         _compactor.FailPublicIds.Clear();
-        await SweepAsync();
-        Assert.NotNull((await LoadAsync(id)).ImagesCompactedAt);
+        var row = await LoadAsync(id);
+        for (var run = 0; run < 15 && row.ImagesCompactedAt is null; run++)
+        {
+            await SweepAsync();
+            row = await LoadAsync(id);
+        }
+
+        Assert.NotNull(row.ImagesCompactedAt);
     }
 
     [Fact(DisplayName = "The default request logging does not record the visitor's exact coordinates (P7-D04)")]
