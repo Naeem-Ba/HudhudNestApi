@@ -48,6 +48,7 @@ public sealed class StagingTestSupportController : ControllerBase
     }
 
     [HttpPost("cleanup")]
+    [StagingTestSupportGate] // 404 before the body is validated, so Production never confirms the route (P27-D01).
     [AllowAnonymous] // Not a JWT endpoint: IsAuthorizedTestSupportRequest gates it on Staging + a constant-time secret compare.
     public async Task<IActionResult> Cleanup(
         [FromBody] StagingSmokeCleanupRequest request,
