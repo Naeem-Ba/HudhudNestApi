@@ -49,6 +49,14 @@ public sealed class BookingRepository : IBookingRepository
                 || r.Status == UnitRangeStatus.Blocked)
             && r.CheckIn < checkOut && checkIn < r.CheckOut, ct);
 
+    public async Task<bool> HasOpenBookingForGuestAsync(
+        Guid unitId, Guid guestId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct = default)
+        => await _db.ShortStayBookings.AnyAsync(b =>
+            b.UnitId == unitId && b.GuestId == guestId
+            && (b.Status == BookingStatus.Pending || b.Status == BookingStatus.Approved
+                || b.Status == BookingStatus.DepositPaid || b.Status == BookingStatus.Confirmed)
+            && b.CheckIn < checkOut && checkIn < b.CheckOut, ct);
+
     public async Task AddBookingRangeAsync(UnitBookingRange range, CancellationToken ct = default)
         => await _db.UnitBookingRanges.AddAsync(range, ct);
 

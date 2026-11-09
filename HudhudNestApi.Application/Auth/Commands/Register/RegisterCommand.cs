@@ -1,4 +1,5 @@
 ﻿using FluentValidation;
+using HudhudNestApi.Application.Common.Validation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -487,11 +488,13 @@ public sealed class RegisterCommandValidator
         // which field is wrong and why, next to that field (see AuthValidationCodes).
         RuleFor(x => x.FirstName)
             .NotEmpty().WithErrorCode(AuthValidationCodes.FirstNameRequired)
-            .MaximumLength(100).WithErrorCode(AuthValidationCodes.FirstNameTooLong);
+            .MaximumLength(100).WithErrorCode(AuthValidationCodes.FirstNameTooLong)
+            .NoNulCharacters();
 
         RuleFor(x => x.LastName)
             .NotEmpty().WithErrorCode(AuthValidationCodes.LastNameRequired)
-            .MaximumLength(100).WithErrorCode(AuthValidationCodes.LastNameTooLong);
+            .MaximumLength(100).WithErrorCode(AuthValidationCodes.LastNameTooLong)
+            .NoNulCharacters();
 
         RuleFor(x => x.Email)
             .NotEmpty().WithErrorCode(AuthValidationCodes.EmailRequired)
@@ -504,7 +507,13 @@ public sealed class RegisterCommandValidator
                         char.IsWhiteSpace))
             .WithMessage(
                 "Email must not contain whitespace.")
-            .WithErrorCode(AuthValidationCodes.EmailHasWhitespace);
+            .WithErrorCode(AuthValidationCodes.EmailHasWhitespace)
+            // The account's user name is the address and Identity accepts Latin letters and digits only. An Arabic,
+            // IDN or emoji address used to reach it and come back as Identity's raw English sentence with the
+            // address echoed inside (QA Phase 26, P26-D06). Say it as the usual "invalid email" code instead.
+            .Must(email => email is null || email.All(c => c < 128))
+            .WithMessage("Email must use Latin letters, digits and the usual symbols only.")
+            .WithErrorCode(AuthValidationCodes.EmailInvalid);
 
         // Consent is enforced on the server, not only in the form (P5-D04): without these
         // rules POST /api/auth/register created accounts with no ConsentRecord whenever the

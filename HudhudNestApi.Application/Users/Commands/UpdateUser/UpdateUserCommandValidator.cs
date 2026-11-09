@@ -1,4 +1,5 @@
 ﻿using FluentValidation;
+using HudhudNestApi.Application.Common.Validation;
 using HudhudNestApi.Domain.Users.Constants;
 
 namespace HudhudNestApi.Application.Users.Commands.UpdateUser;
@@ -13,15 +14,18 @@ public sealed class UpdateUserCommandValidator : AbstractValidator<UpdateUserCom
         RuleFor(x => x.FirstName)
             .NotEmpty()
             .MaximumLength(100)
+            .NoNulCharacters()
             .When(x => x.FirstName is not null);
 
         RuleFor(x => x.LastName)
             .NotEmpty()
             .MaximumLength(100)
+            .NoNulCharacters()
             .When(x => x.LastName is not null);
 
         RuleFor(x => x.DisplayName)
             .MaximumLength(150)
+            .NoNulCharacters()
             .When(x => x.DisplayName is not null);
 
         RuleFor(x => x.PhoneNumber)

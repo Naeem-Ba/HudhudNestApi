@@ -1,4 +1,5 @@
 using FluentValidation;
+using HudhudNestApi.Domain.ShortStay;
 
 namespace HudhudNestApi.Application.ShortStay.Queries.GetPricingPreview;
 
@@ -9,7 +10,7 @@ public sealed class GetPricingPreviewQueryValidator : AbstractValidator<GetPrici
         RuleFor(x => x.UnitId).NotEmpty();
 
         RuleFor(x => x.CheckIn)
-            .GreaterThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow.Date))
+            .GreaterThanOrEqualTo(ShortStayBookingPolicy.LocalToday())
             .WithMessage("لا يمكن حساب السعر لتاريخ ماضٍ.");
 
         RuleFor(x => x.CheckOut)

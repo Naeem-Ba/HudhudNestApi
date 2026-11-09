@@ -6,6 +6,28 @@ namespace HudhudNestApi.Domain.ShortStay;
 /// </summary>
 public static class ShortStayBookingPolicy
 {
+    /// <summary>
+    /// Syria's offset from UTC. Syria stopped changing its clocks in 2022, so a fixed offset is exact and does
+    /// not depend on tzdata being installed in the container.
+    /// </summary>
+    public static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
+
+    /// <summary>
+    /// "Today" for the listings' own country. The booking rules used the UTC date, so between 00:00 and 03:00
+    /// in Damascus yesterday was still accepted as a check-in date (QA Phase 26, P26-D04d).
+    /// </summary>
+    public static DateOnly LocalToday(DateTime? utcNow = null)
+        => DateOnly.FromDateTime((utcNow ?? DateTime.UtcNow).Add(LocalOffset));
+
+    /// <summary>
+    /// How far ahead a stay may start. The visit form already stops at 90 days; a booking for the year 2100 was
+    /// accepted (QA Phase 26, P26-D04b). Two years covers any real planning horizon.
+    /// </summary>
+    public const int MaxAdvanceDays = 730;
+
+    /// <summary>Babies in the party. They do not count against capacity, so they need their own sane ceiling.</summary>
+    public const int MaxInfants = 5;
+
     /// <summary>An instant booking may only start within this many days from today ("one month at most").</summary>
     public const int InstantMaxAdvanceDays = 30;
 
