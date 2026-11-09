@@ -8,5 +8,7 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Used only by `dotnet test`: keeps generated EF migrations out of coverage instrumentation (see the file). -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)ci/coverage.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 </Project>
