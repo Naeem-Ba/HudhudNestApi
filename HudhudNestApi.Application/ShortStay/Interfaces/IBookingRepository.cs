@@ -21,6 +21,17 @@ public interface IBookingRepository
         DateOnly checkOut,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// True when this guest already holds an unfinished booking (Pending, Approved, DepositPaid or Confirmed) on the
+    /// unit whose dates overlap [checkIn, checkOut). Run inside the unit lock, like the overlap check.
+    /// </summary>
+    Task<bool> HasOpenBookingForGuestAsync(
+        Guid unitId,
+        Guid guestId,
+        DateOnly checkIn,
+        DateOnly checkOut,
+        CancellationToken ct = default);
+
     Task AddBookingRangeAsync(UnitBookingRange range, CancellationToken ct = default);
 
     /// <summary>Moves the booking's date range from Pending to Reserved (called on Approve/instant-Confirm).</summary>

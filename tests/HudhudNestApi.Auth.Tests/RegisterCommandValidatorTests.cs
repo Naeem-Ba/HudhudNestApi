@@ -83,6 +83,32 @@ public sealed class RegisterCommandValidatorTests
 
     #endregion
 
+    #region QA Phase 26 (P26-D05e, P26-D06)
+
+    [Theory]
+    [InlineData("مستخدم@example.com")]
+    [InlineData("user@مثال.com")]
+    [InlineData("😀@example.com")]
+    [InlineData("cаse@example.com")] // Cyrillic "а"
+    public async Task Validate_WithNonAsciiEmail_ReturnsTheUsualInvalidEmailCode(string email)
+    {
+        var result = await _validator.TestValidateAsync(
+            new RegisterCommand(FirstName: "Ali", LastName: "Nour", Email: email, Password: "ValidPass1!"));
+
+        result.ShouldHaveValidationErrorFor(x => x.Email).WithErrorCode("EMAIL_INVALID");
+    }
+
+    [Fact]
+    public async Task Validate_WithControlCharacterInName_HasError()
+    {
+        var result = await _validator.TestValidateAsync(
+            new RegisterCommand(FirstName: "Al\u0001i", LastName: "Nour", Email: "ali@example.com", Password: "ValidPass1!"));
+
+        result.ShouldHaveValidationErrorFor(x => x.FirstName).WithErrorCode("INVALID_CHARACTER");
+    }
+
+    #endregion
+
     #region First Name Tests
 
     [Fact]

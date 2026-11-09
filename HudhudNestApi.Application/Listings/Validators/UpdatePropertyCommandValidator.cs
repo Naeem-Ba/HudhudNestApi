@@ -91,6 +91,9 @@ public sealed class UpdatePropertyCommandValidator
             .WithMessage("Both Latitude and Longitude must be provided together, or neither.")
             .When(command => command.Latitude.HasValue || command.Longitude.HasValue);
 
+        RuleFor(command => command).NotNullIsland(c => c.Latitude, c => c.Longitude);
+        RuleFor(command => command.AvailableFrom).WithinAvailabilityRange();
+
         RuleFor(command => command.ColdRent)
             .GreaterThan(0)
             .When(command => command.ColdRent.HasValue);

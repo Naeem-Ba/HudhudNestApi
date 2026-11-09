@@ -18,10 +18,15 @@ public static class ValidationRuleExtensions
     /// </summary>
     public const decimal MaxMoneyAmount = 1_000_000_000_000m;
 
-    /// <summary>PostgreSQL text cannot hold the NUL character; sending one makes the insert fail.</summary>
+    /// <summary>
+    /// Free text may contain line breaks and tabs but no hidden control characters. PostgreSQL text cannot hold
+    /// NUL (the insert would fail), and the rest (U+0001..U+001F except tab/CR/LF, U+007F..U+009F) only ever come
+    /// from a paste accident or a probe: they render as nothing and break search and exports (QA Phase 26,
+    /// P26-D05e). Name kept from the NUL-only version so existing call sites pick the stricter rule up.
+    /// </summary>
     public static IRuleBuilderOptions<T, string?> NoNulCharacters<T>(this IRuleBuilder<T, string?> rule)
         => rule
-            .Must(value => value is null || !value.Contains('\0'))
+            .Must(value => value is null || !value.Any(c => char.IsControl(c) && c != '\t' && c != '\n' && c != '\r'))
             .WithMessage("{PropertyName} contains an invalid character.")
             .WithErrorCode("INVALID_CHARACTER");
 
@@ -37,6 +42,29 @@ public static class ValidationRuleExtensions
 
     /// <summary>Area is numeric(10,2): 1e8 and above fails at the database.</summary>
     public const decimal MaxArea = 100_000_000m;
+
+    /// <summary>
+    /// A listing at exactly (0, 0) is the "null island" a client sends when it has no fix yet; the pin would sit
+    /// in the Gulf of Guinea and the listing would vanish from every nearby search (QA Phase 26, P26-D05a).
+    /// </summary>
+    public static IRuleBuilderOptions<T, T> NotNullIsland<T>(
+        this IRuleBuilder<T, T> rule, Func<T, decimal?> latitude, Func<T, decimal?> longitude)
+        => rule
+            .Must(x => !(latitude(x) == 0m && longitude(x) == 0m))
+            .WithMessage("Latitude and Longitude must be a real location, not (0, 0).")
+            .WithErrorCode("INVALID_COORDINATES");
+
+    /// <summary>
+    /// "Available from" is a move-in date: not before 2000 (1900 was accepted) and not more than five years
+    /// ahead (3000 was accepted). Past dates stay valid: a flat that is free now has an old date.
+    /// </summary>
+    public static IRuleBuilderOptions<T, DateTime?> WithinAvailabilityRange<T>(this IRuleBuilder<T, DateTime?> rule)
+        => rule
+            .Must(value => value is null
+                || (value.Value >= new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                    && value.Value <= DateTime.UtcNow.AddYears(5)))
+            .WithMessage("{PropertyName} is outside the allowed range.")
+            .WithErrorCode("DATE_OUT_OF_RANGE");
 
     public static IRuleBuilderOptions<T, decimal?> WithinAreaRange<T>(this IRuleBuilder<T, decimal?> rule)
         => rule

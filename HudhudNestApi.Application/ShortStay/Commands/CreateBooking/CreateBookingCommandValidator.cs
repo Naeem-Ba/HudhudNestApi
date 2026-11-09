@@ -1,4 +1,5 @@
 using FluentValidation;
+using HudhudNestApi.Domain.ShortStay;
 using HudhudNestApi.Domain.ShortStay.Enums;
 
 namespace HudhudNestApi.Application.ShortStay.Commands.CreateBooking;
@@ -11,8 +12,10 @@ public sealed class CreateBookingCommandValidator : AbstractValidator<CreateBook
         RuleFor(x => x.GuestId).NotEmpty();
 
         RuleFor(x => x.CheckIn)
-            .GreaterThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow.Date))
-            .WithMessage("لا يمكن الحجز بتاريخ ماضٍ.");
+            .GreaterThanOrEqualTo(ShortStayBookingPolicy.LocalToday())
+            .WithMessage("لا يمكن الحجز بتاريخ ماضٍ.")
+            .LessThanOrEqualTo(ShortStayBookingPolicy.LocalToday().AddDays(ShortStayBookingPolicy.MaxAdvanceDays))
+            .WithMessage("لا يمكن الحجز لأكثر من سنتين مقدماً.");
 
         RuleFor(x => x.CheckOut)
             .GreaterThan(x => x.CheckIn)
@@ -28,7 +31,8 @@ public sealed class CreateBookingCommandValidator : AbstractValidator<CreateBook
         RuleFor(x => x.Adults).GreaterThanOrEqualTo(1)
             .WithMessage("يجب أن يكون هناك بالغ واحد على الأقل.");
         RuleFor(x => x.Children).GreaterThanOrEqualTo(0);
-        RuleFor(x => x.Infants).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.Infants).InclusiveBetween(0, ShortStayBookingPolicy.MaxInfants)
+            .WithMessage($"عدد الرضّع لا يمكن أن يتجاوز {ShortStayBookingPolicy.MaxInfants}.");
 
         RuleFor(x => x.PaymentMethod)
             .Must(v => Enum.TryParse<PaymentMethod>(v, ignoreCase: true, out _))

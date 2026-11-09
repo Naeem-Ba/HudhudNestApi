@@ -1,4 +1,5 @@
 using FluentValidation;
+using HudhudNestApi.Domain.ShortStay;
 using HudhudNestApi.Application.Properties.Validators;
 
 namespace HudhudNestApi.Application.ShortStay.Queries.SearchShortStayListings;
@@ -40,7 +41,7 @@ public sealed class SearchShortStayListingsQueryValidator : AbstractValidator<Se
             .WithName("Filter.CheckOut");
 
         RuleFor(x => x.Filter)
-            .Must(filter => !filter.CheckIn.HasValue || filter.CheckIn >= DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-1))
+            .Must(filter => !filter.CheckIn.HasValue || filter.CheckIn >= ShortStayBookingPolicy.LocalToday().AddDays(-1))
             .WithMessage("CheckIn cannot be in the past.")
             .WithName("Filter.CheckIn");
 

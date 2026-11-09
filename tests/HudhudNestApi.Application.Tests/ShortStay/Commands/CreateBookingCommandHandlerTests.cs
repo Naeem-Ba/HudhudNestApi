@@ -37,12 +37,13 @@ public sealed class CreateBookingCommandHandlerTests
     private static CreateBookingCommandHandler MakeHandler(
         AccommodationUnit unit,
         bool hasOverlap = false,
+        bool hasOpenBookingForGuest = false,
         IReadOnlyList<PricingRule>? pricingRules = null,
         IReadOnlyList<MinimumStayRule>? minimumStayRules = null)
     {
         return new CreateBookingCommandHandler(
             new StubUnitRepository(unit),
-            new StubBookingRepository(hasOverlap),
+            new StubBookingRepository(hasOverlap, hasOpenBookingForGuest),
             new StubPricingRuleRepository(pricingRules ?? []),
             new StubMinimumStayRuleRepository(minimumStayRules ?? []),
             new PricingCalculationService(),
@@ -65,6 +66,20 @@ public sealed class CreateBookingCommandHandlerTests
 
         Assert.Equal("Confirmed", result.Status);
         Assert.Equal(200m, result.TotalAmount);
+    }
+
+    [Fact]
+    public async Task Handle_Refuses_ASecondOpenRequestFromTheSameGuest_WithAStableCode()
+    {
+        // QA Phase 26, P26-D04a: a double tap or two tabs made identical requests and the host got one notice each.
+        var (unit, _) = CreatePublishedUnit(Guid.NewGuid(), instantBooking: false);
+        var handler = MakeHandler(unit, hasOpenBookingForGuest: true);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(
+            new CreateBookingCommand(unit.Id, Guid.NewGuid(), Today.AddDays(5), Today.AddDays(7), 2, 0, 0, "PayOnArrival", true),
+            CancellationToken.None));
+
+        Assert.Equal("BOOKING_DUPLICATE_OPEN", ex.Code);
     }
 
     [Fact]
@@ -174,7 +189,15 @@ public sealed class CreateBookingCommandHandlerTests
     private sealed class StubBookingRepository : IBookingRepository
     {
         private readonly bool _hasOverlap;
-        public StubBookingRepository(bool hasOverlap) => _hasOverlap = hasOverlap;
+        private readonly bool _hasOpenBookingForGuest;
+        public StubBookingRepository(bool hasOverlap, bool hasOpenBookingForGuest = false)
+        {
+            _hasOverlap = hasOverlap;
+            _hasOpenBookingForGuest = hasOpenBookingForGuest;
+        }
+
+        public Task<bool> HasOpenBookingForGuestAsync(Guid unitId, Guid guestId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct = default)
+            => Task.FromResult(_hasOpenBookingForGuest);
 
         public Task AddAsync(Booking booking, CancellationToken ct = default) => Task.CompletedTask;
         public Task<Booking?> GetByIdAsync(Guid id, CancellationToken ct = default) => throw new NotImplementedException();

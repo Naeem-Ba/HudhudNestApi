@@ -63,7 +63,7 @@ public sealed class CreateBookingCommandHandler : IRequestHandler<CreateBookingC
     /// </summary>
     private async Task EnsureInstantLimitsAsync(CreateBookingCommand request, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var today = ShortStayBookingPolicy.LocalToday();
 
         if (request.CheckIn > today.AddDays(ShortStayBookingPolicy.InstantMaxAdvanceDays))
             throw new DomainException(
@@ -134,6 +134,14 @@ public sealed class CreateBookingCommandHandler : IRequestHandler<CreateBookingC
             // listing that was deleted a moment earlier and nobody could ever act on it.
             if (!await _bookings.IsUnitBookableAsync(unit.Id, ct))
                 throw new DomainException("هذا الإعلان لم يعد متاحاً للحجز.");
+
+            // QA Phase 26 (P26-D04a): a double tap, or two tabs, made identical requests and the host got a
+            // notification for each. One open booking per guest and unit and date range is enough; changing
+            // the dates means cancelling the first request. Same lock as the overlap check below.
+            if (await _bookings.HasOpenBookingForGuestAsync(unit.Id, request.GuestId, request.CheckIn, request.CheckOut, ct))
+                throw new ConflictException(
+                    "لديك طلب حجز قائم لهذه الوحدة في تواريخ متداخلة. انتظر ردّ المضيف أو ألغِ الطلب السابق قبل إرسال طلب جديد.",
+                    "BOOKING_DUPLICATE_OPEN");
 
             var overlaps = await _bookings.HasOverlappingReservationAsync(
                 unit.Id, request.CheckIn, request.CheckOut, ct);

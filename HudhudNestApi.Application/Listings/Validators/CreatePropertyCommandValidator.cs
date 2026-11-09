@@ -177,6 +177,9 @@ public sealed class CreatePropertyCommandValidator : AbstractValidator<CreatePro
             .Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
             .WithMessage("Both Latitude and Longitude must be provided together, or neither.");
 
+        RuleFor(x => x).NotNullIsland(c => c.Latitude, c => c.Longitude);
+        RuleFor(x => x.AvailableFrom).WithinAvailabilityRange();
+
         RuleFor(x => x.Deposit)
             .GreaterThanOrEqualTo(0)
             .When(x => x.Deposit.HasValue);
