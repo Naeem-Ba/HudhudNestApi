@@ -53,6 +53,22 @@ Wiring: API -> `Observability__Otlp__Endpoint` (collector, with `Observability__
   new instance together exceeded the session pooler's client limit); the previous instance kept serving and a retry
   succeeded. Expect this on Free-plan overlapping deploys.
 
+## When a monitoring deploy fails on Render (2026-11-09)
+
+Symptom: Render mails "error during the deploy process" for `hudhudnest-<env>-alertmanager` with `Port scan timeout reached,
+no open ports detected`, although the log shows Alertmanager "Listening on [::]:10000" a few seconds before it is stopped.
+
+- A failed deploy leaves the previous instance live, so alerts keep flowing; check Render > the service > Events to confirm
+  the old deploy is still "Live" before doing anything.
+- The mail named an API commit that touches nothing under `observability/`. These services redeploy on every commit to
+  `master`. In Render, each of the eight services (alertmanager, prometheus, otel-collector, tempo, in Staging and Production)
+  can be limited under Settings > Build & Deploy > **Build Filters** with *Included paths* `observability/**`, so API commits stop
+  rebuilding the monitoring stack at the same moment (eight Free-plan builds at once is also what makes a slow start likely).
+- Alertmanager now runs without gossip clustering (`--cluster.listen-address=`), so it exposes only the port in `$PORT`
+  instead of also opening 9094. Checked locally: with the default two TCP ports (10000 and 9094) plus UDP 9094 are open, with the
+  flag only 10000, `/-/ready` answers 200 and a posted alert is accepted.
+- To retry: Render > the service > Manual Deploy > Deploy latest commit (then "Clear build cache & deploy" if it repeats).
+
 ## Limits stated plainly
 
 - Render's Free plan sleeps a service after 15 minutes without traffic. A sleeping Prometheus evaluates nothing, so the
