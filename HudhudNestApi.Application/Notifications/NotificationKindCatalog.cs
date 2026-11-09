@@ -120,6 +120,16 @@ public static class NotificationKindCatalog
         [NotificationType.PlanExpired] = new(Account, NotificationPriority.High, "pricing", true),
         [NotificationType.ListingFeeConfirmed] = new(Listings, NotificationPriority.High, "my-listings", true),
         [NotificationType.ListingFeeRejected] = new(Listings, NotificationPriority.High, "my-listings", true),
+        // Online payments: money events are never switchable.
+        [NotificationType.PaymentSucceeded] = new(Account, NotificationPriority.High, "billing", true),
+        [NotificationType.PaymentFailed] = new(Account, NotificationPriority.High, "billing", true),
+        [NotificationType.PaymentPending] = new(Account, NotificationPriority.Normal, "billing", true),
+        [NotificationType.PaymentRefunded] = new(Account, NotificationPriority.High, "billing", true),
+        [NotificationType.SubscriptionRenewed] = new(Account, NotificationPriority.Normal, "billing", true),
+        [NotificationType.SubscriptionRenewalFailed] = new(Account, NotificationPriority.High, "billing", true),
+        [NotificationType.SubscriptionCancelled] = new(Account, NotificationPriority.Normal, "billing", true),
+        [NotificationType.PaymentDeliveryFailed] = new(Account, NotificationPriority.High, "billing", true),
+        [NotificationType.SubscriptionRenewalNeedsApproval] = new(Account, NotificationPriority.High, "billing", true),
         [NotificationType.UserRated] = new(Social, NotificationPriority.Low, "profile", false),
     };
 

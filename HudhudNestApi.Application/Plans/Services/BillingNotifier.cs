@@ -73,6 +73,43 @@ public sealed class BillingNotifier
             NotificationText.Of(NotificationKeys.PlanExpired, ("plan", NotificationKeys.PlanName(tier))),
             ct);
 
+    // ── online payments ─────────────────────────────────────────────────────────────────────────
+    public Task PaymentSucceededAsync(Guid userId, Guid orderId, string orderNumber, decimal amount, string currency, CancellationToken ct)
+        => SendAsync(userId, NotificationType.PaymentSucceeded, orderId, $"pay-ok:{orderId:N}",
+            NotificationText.Of(NotificationKeys.PaymentSucceeded, ("amount", amount), ("currency", currency), ("order", orderNumber)), ct);
+
+    public Task PaymentFailedAsync(Guid userId, Guid orderId, string orderNumber, CancellationToken ct)
+        => SendAsync(userId, NotificationType.PaymentFailed, orderId, $"pay-failed:{orderId:N}",
+            NotificationText.Of(NotificationKeys.PaymentFailed, ("order", orderNumber)), ct);
+
+    public Task PaymentPendingAsync(Guid userId, Guid orderId, string orderNumber, CancellationToken ct)
+        => SendAsync(userId, NotificationType.PaymentPending, orderId, $"pay-pending:{orderId:N}",
+            NotificationText.Of(NotificationKeys.PaymentPending, ("order", orderNumber)), ct);
+
+    public Task PaymentRefundedAsync(Guid userId, Guid orderId, Guid refundId, string orderNumber, decimal amount, string currency, CancellationToken ct)
+        => SendAsync(userId, NotificationType.PaymentRefunded, orderId, $"pay-refund:{refundId:N}",
+            NotificationText.Of(NotificationKeys.PaymentRefunded, ("amount", amount), ("currency", currency), ("order", orderNumber)), ct);
+
+    public Task SubscriptionRenewedAsync(Guid userId, Guid orderId, string tier, DateTime until, CancellationToken ct)
+        => SendAsync(userId, NotificationType.SubscriptionRenewed, orderId, $"sub-renewed:{orderId:N}",
+            NotificationText.Of(NotificationKeys.SubscriptionRenewed, ("plan", NotificationKeys.PlanName(tier)), ("until", until)), ct);
+
+    public Task SubscriptionRenewalFailedAsync(Guid userId, Guid orderId, string tier, DateTime graceUntil, CancellationToken ct)
+        => SendAsync(userId, NotificationType.SubscriptionRenewalFailed, orderId, $"sub-renewal-failed:{orderId:N}",
+            NotificationText.Of(NotificationKeys.SubscriptionRenewalFailed, ("plan", NotificationKeys.PlanName(tier)), ("until", graceUntil)), ct);
+
+    public Task SubscriptionCancelledAsync(Guid userId, Guid subscriptionId, string tier, DateTime until, CancellationToken ct)
+        => SendAsync(userId, NotificationType.SubscriptionCancelled, subscriptionId, $"sub-cancelled:{subscriptionId:N}:{until:yyyyMMdd}",
+            NotificationText.Of(NotificationKeys.SubscriptionCancelled, ("plan", NotificationKeys.PlanName(tier)), ("until", until)), ct);
+
+    public Task PaymentDeliveryFailedAsync(Guid userId, Guid orderId, string orderNumber, string reason, CancellationToken ct)
+        => SendAsync(userId, NotificationType.PaymentDeliveryFailed, orderId, $"pay-delivery-failed:{orderId:N}",
+            NotificationText.Of(NotificationKeys.PaymentDeliveryFailed, ("order", orderNumber), ("reason", NotificationText.FromLiteral(reason))), ct);
+
+    public Task RenewalNeedsApprovalAsync(Guid userId, Guid subscriptionId, string tier, DateTime periodEnd, CancellationToken ct)
+        => SendAsync(userId, NotificationType.SubscriptionRenewalNeedsApproval, subscriptionId, $"sub-needs-approval:{subscriptionId:N}:{periodEnd:yyyyMMdd}",
+            NotificationText.Of(NotificationKeys.SubscriptionRenewalNeedsApproval, ("plan", NotificationKeys.PlanName(tier))), ct);
+
     private async Task SendAsync(
         Guid userId, NotificationType type, Guid? relatedEntityId, string dedupeKey, NotificationText text, CancellationToken ct)
     {

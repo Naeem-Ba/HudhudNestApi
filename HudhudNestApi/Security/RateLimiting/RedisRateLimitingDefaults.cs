@@ -67,6 +67,9 @@ internal static class RedisRateLimitingDefaults
             ["valuation-inquiries"] = Policy(10, TimeSpan.FromHours(1)),
             // Security audit 2026-10-03 (F-06, F-02) — see RateLimitingRegistration's in-memory
             // fallback policies for the full rationale.
+            // Electronic payments — see RateLimitingRegistration's in-memory fallback policies for the rationale.
+            ["payments-write"] = Policy(20, TimeSpan.FromMinutes(10)),
+            ["payment-webhooks"] = PublicReadPolicy(300, TimeSpan.FromMinutes(1)),
             ["user-write"] = Policy(60, TimeSpan.FromMinutes(1)),
             ["auth-password-change"] = FailClosedPolicy(5, TimeSpan.FromHours(1)),
             // Agency invite by e-mail/phone — see RateLimitingRegistration's in-memory fallback.

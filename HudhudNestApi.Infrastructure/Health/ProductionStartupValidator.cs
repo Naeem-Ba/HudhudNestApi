@@ -40,6 +40,7 @@ public sealed class ProductionStartupValidator : IHostedService
         ValidateSecrets();
         ValidateSmsSettings();
         ValidateEmailSettings();
+        ValidatePaymentSettings();
         WarnWhenKeyRingIsUnencrypted();
         await ValidatePostGisAsync(cancellationToken);
 
@@ -88,6 +89,38 @@ public sealed class ProductionStartupValidator : IHostedService
         using var scope = _services.CreateScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<EmailOptions>>().Value;
         options.ValidateForEnvironment(_environment.EnvironmentName);
+    }
+
+    // Electronic payments are switched off by default. These are the ways a mistake could turn on something unsafe:
+    // the sandbox provider (which takes no money) offered to real customers, or real payments with invoices that
+    // carry no legal seller. Both refuse to boot rather than run quietly wrong.
+    private void ValidatePaymentSettings()
+    {
+        using var scope = _services.CreateScope();
+        var options = scope.ServiceProvider.GetRequiredService<IOptions<HudhudNestApi.Application.Payments.PaymentOptions>>().Value;
+
+        if (options.AllowTestProvider)
+        {
+            throw new InvalidOperationException(
+                "Payments:AllowTestProvider must be false in Production. The sandbox payment provider is for development and staging only.");
+        }
+
+        if (!options.Enabled)
+        {
+            return;
+        }
+
+        if (!options.Seller.IsComplete)
+        {
+            throw new InvalidOperationException(
+                "Payments:Enabled is true but Payments:Seller (Name, Address, Country) is incomplete. Invoices need the legal seller; set it before enabling payments.");
+        }
+
+        if (!Uri.TryCreate(options.ReturnBaseUrl, UriKind.Absolute, out var returnUri) || returnUri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException(
+                "Payments:Enabled is true but Payments:ReturnBaseUrl is not an absolute https URL.");
+        }
     }
 
     private async Task ValidatePostGisAsync(CancellationToken cancellationToken)

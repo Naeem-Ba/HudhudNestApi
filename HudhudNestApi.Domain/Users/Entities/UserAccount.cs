@@ -590,6 +590,46 @@ public sealed class UserAccount
     }
 
     /// <summary>
+    /// A confirmed payment (or a grace-period extension of one) sets the plan and its end date. Unlike the admin grant there is
+    /// no acting administrator: the payment order is the evidence, and PlanGrantedByUserId is cleared so a paid plan is
+    /// never shown as a manual grant.
+    /// </summary>
+    public void ActivatePlanByPayment(Guid planId, DateTime expiresAtUtc, DateTime utcNow)
+    {
+        if (planId == Guid.Empty)
+            throw new ArgumentException("Plan id is required.", nameof(planId));
+
+        if (expiresAtUtc <= utcNow)
+            throw new ArgumentException("Plan expiry must be in the future.", nameof(expiresAtUtc));
+
+        if (PlanId != planId)
+            PlanSelectedAt = utcNow;
+
+        PlanId = planId;
+        PlanExpiresAt = expiresAtUtc;
+        PlanStatus = Enums.PlanStatus.Active;
+        PlanActivationSource = Enums.PlanActivationSource.Payment;
+        PlanCancelledAt = null;
+        PlanGrantedByUserId = null;
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// A fully refunded plan payment ends the paid period now. Only a plan that came from a payment is touched: a plan an
+    /// administrator granted is not undone by a refund.
+    /// </summary>
+    public void EndPaidPlanNow(DateTime utcNow)
+    {
+        if (PlanId is null || PlanActivationSource != Enums.PlanActivationSource.Payment)
+            return;
+
+        if (PlanExpiresAt is null || PlanExpiresAt > utcNow)
+            PlanExpiresAt = utcNow;
+
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>
     /// Admin extends the current plan by <paramref name="period"/>. Requires a plan to
     /// already be selected — there is nothing to extend otherwise (use
     /// <see cref="ActivatePlanByAdmin"/> for a first grant).

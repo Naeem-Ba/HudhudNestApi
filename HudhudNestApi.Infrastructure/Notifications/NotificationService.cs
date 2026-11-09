@@ -444,7 +444,11 @@ public sealed class NotificationService : INotificationService
 
         if (type is not (NotificationType.PlanRequestApproved or NotificationType.PlanRequestRejected
             or NotificationType.PlanExpiringSoon or NotificationType.PlanExpired
-            or NotificationType.ListingFeeConfirmed or NotificationType.ListingFeeRejected))
+            or NotificationType.ListingFeeConfirmed or NotificationType.ListingFeeRejected
+            or NotificationType.PaymentSucceeded or NotificationType.PaymentFailed or NotificationType.PaymentPending
+            or NotificationType.PaymentRefunded or NotificationType.SubscriptionRenewed or NotificationType.SubscriptionRenewalFailed
+            or NotificationType.SubscriptionCancelled or NotificationType.PaymentDeliveryFailed
+            or NotificationType.SubscriptionRenewalNeedsApproval))
         {
             throw new ArgumentOutOfRangeException(nameof(type), type, "Not a plan or listing-fee notification type.");
         }

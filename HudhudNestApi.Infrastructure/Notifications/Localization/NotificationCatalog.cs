@@ -374,6 +374,44 @@ public static class NotificationCatalog
             "Your {plan} plan has ended. Your listing limit is back to the free plan's and your existing listings stay as they are. Request a renewal on the pricing page.",
             "Ihr Tarif {plan} ist abgelaufen. Das Anzeigenlimit entspricht wieder dem kostenlosen Tarif, bestehende Anzeigen bleiben unverändert. Beantragen Sie die Verlängerung auf der Preisseite."),
 
+        // ---- online payments ----
+        ["msg.payment_succeeded"] = new(
+            "تم تأكيد دفعتك {amount} {currency} (طلب {order}). تم تفعيل ما اشتريته.",
+            "Your payment of {amount} {currency} (order {order}) was confirmed. What you bought is now active.",
+            "Ihre Zahlung über {amount} {currency} (Bestellung {order}) wurde bestätigt. Ihr Kauf ist jetzt aktiv."),
+        ["msg.payment_failed"] = new(
+            "لم تنجح الدفعة (طلب {order}). لم يُخصم أي مبلغ ولم يتم تفعيل شيء. يمكنك المحاولة مرة أخرى.",
+            "The payment (order {order}) did not go through. Nothing was charged and nothing was activated. You can try again.",
+            "Die Zahlung (Bestellung {order}) wurde nicht ausgeführt. Es wurde nichts abgebucht und nichts aktiviert. Sie können es erneut versuchen."),
+        ["msg.payment_pending"] = new(
+            "دفعتك (طلب {order}) قيد المعالجة لدى مزوّد الدفع ولم تُؤكَّد بعد. سنخبرك فور التأكيد، ولا حاجة لإعادة الدفع.",
+            "Your payment (order {order}) is still being processed by the provider and is not confirmed yet. We will tell you as soon as it is. Do not pay again.",
+            "Ihre Zahlung (Bestellung {order}) wird noch vom Zahlungsanbieter verarbeitet und ist noch nicht bestätigt. Wir melden uns, sobald sie bestätigt ist. Bitte nicht erneut zahlen."),
+        ["msg.payment_refunded"] = new(
+            "تم رد مبلغ {amount} {currency} (طلب {order}). قد يستغرق ظهوره في حسابك بعض الأيام.",
+            "A refund of {amount} {currency} (order {order}) was completed. It can take a few days to show on your statement.",
+            "Eine Erstattung über {amount} {currency} (Bestellung {order}) wurde ausgeführt. Sie kann einige Tage bis zur Gutschrift dauern."),
+        ["msg.subscription_renewed"] = new(
+            "تم تجديد اشتراكك في خطة {plan} حتى {until}.",
+            "Your {plan} subscription was renewed until {until}.",
+            "Ihr Abonnement {plan} wurde bis {until} verlängert."),
+        ["msg.subscription_renewal_failed"] = new(
+            "تعذّر تجديد اشتراكك في خطة {plan}. تبقى خطتك فعّالة حتى {until} ونحاول مجدداً. حدّث وسيلة الدفع أو جدّد يدوياً.",
+            "We could not renew your {plan} subscription. Your plan stays active until {until} while we retry. Update your payment method or renew manually.",
+            "Wir konnten Ihr Abonnement {plan} nicht verlängern. Ihr Tarif bleibt bis {until} aktiv, während wir es erneut versuchen. Aktualisieren Sie Ihre Zahlungsmethode oder verlängern Sie manuell."),
+        ["msg.subscription_cancelled"] = new(
+            "تم إلغاء تجديد اشتراكك في خطة {plan}. تبقى مزاياك حتى {until} ثم لا يُخصم منك شيء.",
+            "Your {plan} subscription will not renew. You keep your benefits until {until} and are not charged again.",
+            "Ihr Abonnement {plan} wird nicht verlängert. Sie behalten Ihre Vorteile bis {until} und es wird nichts mehr abgebucht."),
+        ["msg.payment_delivery_failed"] = new(
+            "دفعتك (طلب {order}) وصلت لكن تعذّر تنفيذ ما اشتريته: {reason}. فتحنا طلب استرداد كامل المبلغ وستتابعه الإدارة.",
+            "Your payment (order {order}) arrived but what you bought could not be delivered: {reason}. We opened a full refund request and the team will follow it up.",
+            "Ihre Zahlung (Bestellung {order}) ist eingegangen, der Kauf konnte aber nicht ausgeführt werden: {reason}. Wir haben eine vollständige Erstattung eröffnet; das Team kümmert sich darum."),
+        ["msg.subscription_renewal_needs_approval"] = new(
+            "ارتفع سعر خطة {plan} عمّا وافقت عليه، لذلك أوقفنا التجديد التلقائي. جدّد يدوياً أو وافق على السعر الجديد.",
+            "The price of the {plan} plan rose above what you agreed to, so automatic renewal is paused. Renew manually or approve the new price.",
+            "Der Preis des Tarifs {plan} liegt über dem, dem Sie zugestimmt haben; die automatische Verlängerung ist pausiert. Verlängern Sie manuell oder bestätigen Sie den neuen Preis."),
+
         // ---- listing reports (moderation) ----
         // Admin messages never name the reporter; reporter messages never name the reviewer or the action details.
         ["msg.listing_report_submitted"] = new(

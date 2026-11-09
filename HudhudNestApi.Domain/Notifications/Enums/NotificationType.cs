@@ -261,4 +261,33 @@ public enum NotificationType
 
     /// <summary>QA Phase 25 (P25-D07): a project the recipient follows (watchlist) posted an update. RelatedEntityId is the project id.</summary>
     InvestmentProjectUpdated = 70,
+
+    // ── Online payments (payment engine). RelatedEntityId is the payment order id (or the subscription id).
+
+    /// <summary>The provider confirmed the payment and what was bought has been delivered.</summary>
+    PaymentSucceeded = 71,
+
+    /// <summary>The payment failed or was declined; nothing was charged and nothing was delivered.</summary>
+    PaymentFailed = 72,
+
+    /// <summary>The payment is still being processed by the provider; the customer is told it is not confirmed yet.</summary>
+    PaymentPending = 73,
+
+    /// <summary>A refund was completed.</summary>
+    PaymentRefunded = 74,
+
+    /// <summary>An automatic renewal succeeded.</summary>
+    SubscriptionRenewed = 75,
+
+    /// <summary>An automatic renewal failed; the plan stays active during the grace period.</summary>
+    SubscriptionRenewalFailed = 76,
+
+    /// <summary>The subscription was cancelled and ends at the end of the paid period.</summary>
+    SubscriptionCancelled = 77,
+
+    /// <summary>Paid, but what was bought could not be delivered; a refund was opened.</summary>
+    PaymentDeliveryFailed = 78,
+
+    /// <summary>The price rose above what the customer agreed to, so automatic renewal paused until they approve it.</summary>
+    SubscriptionRenewalNeedsApproval = 79,
 }

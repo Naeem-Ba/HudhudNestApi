@@ -60,4 +60,6 @@ public static class BackgroundJobLockKeys
     public const long UserActivityRollup = 20261101_1019;
 
     public const long AgencyPlanSuspension = 20261107_1020;
+
+    public const long PaymentProcessing = 20261108_1021;
 }
