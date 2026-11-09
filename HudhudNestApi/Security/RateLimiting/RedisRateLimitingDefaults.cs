@@ -81,7 +81,10 @@ internal static class RedisRateLimitingDefaults
             ["property-share-events"] = Policy(20, TimeSpan.FromMinutes(1)),
             ["property-attribution-events"] = Policy(40, TimeSpan.FromMinutes(1)),
             ["listing-views"] = Policy(30, TimeSpan.FromMinutes(1)),
-            ["social-distribution-write"] = Policy(30, TimeSpan.FromMinutes(1))
+            ["social-distribution-write"] = Policy(30, TimeSpan.FromMinutes(1)),
+            // Location catalog: map lookups and proposals for new places (see RateLimitingRegistration).
+            ["location-geocode"] = Policy(30, TimeSpan.FromMinutes(1)),
+            ["location-requests"] = Policy(20, TimeSpan.FromHours(1))
         };
 
     /// <summary>

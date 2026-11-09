@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -43,15 +43,22 @@ public sealed class CreatePropertyCommandValidator : AbstractValidator<CreatePro
             .MaximumLength(5000)
             .NoNulCharacters();
 
+        // City text is only required of a client that sends no place at all; with a governorate or a catalog place
+        // it is derived from the place.
         RuleFor(x => x.City)
             .NotEmpty()
-            .MaximumLength(150)
-            .NoNulCharacters();
+            .When(x => x.LocationId is null && x.GovernorateId is null);
 
+        RuleFor(x => x.City)
+            .MaximumLength(150)
+            .NoNulCharacters()
+            .When(x => x.City is not null);
+
+        // The street is optional (the map pin and the area say where the property is).
         RuleFor(x => x.Street)
-            .NotEmpty()
             .MaximumLength(300)
-            .NoNulCharacters();
+            .NoNulCharacters()
+            .When(x => x.Street is not null);
 
         RuleFor(x => x.Region)
             .MaximumLength(150)
@@ -70,16 +77,18 @@ public sealed class CreatePropertyCommandValidator : AbstractValidator<CreatePro
         // NeighborhoodId stays optional (seed coverage is Damascus/Homs/
         // Latakia only) — NeighborhoodText is the manual fallback everywhere
         // else, also optional (a listing may simply not specify one).
+        // The governorate is the only required level: a chosen catalog place carries its own governorate.
         RuleFor(x => x.GovernorateId)
             .NotNull()
+            .When(x => x.LocationId is null)
             .WithMessage("Governorate is required.");
 
-        // District: pick from the seeded list (DistrictId) OR type a name not
-        // in the list yet (DistrictText) — see LocationSuggestion. At least
-        // one must be present; both is fine too (DistrictId wins downstream).
-        RuleFor(x => x)
-            .Must(x => x.DistrictId.HasValue || !string.IsNullOrWhiteSpace(x.DistrictText))
-            .WithMessage("District is required — select one from the list, or type its name if it isn't listed.");
+        RuleFor(x => x.LocationId)
+            .GreaterThan(0)
+            .When(x => x.LocationId.HasValue)
+            .WithMessage("Unknown place.");
+
+        // District, neighborhood and street are all optional: levels that do not exist for a place are simply left out.
 
         RuleFor(x => x.DistrictText)
             .MaximumLength(150)

@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Enums;
 
@@ -71,6 +71,10 @@ public sealed record CreatePropertyCommand(
     bool HideExactLocation = false,
 
     // السعر قابل للتفاوض (بيع أو إيجار) — يُعرض في تفاصيل الإعلان فقط.
-    bool IsPriceNegotiable = false
+    bool IsPriceNegotiable = false,
+
+    // The most specific place chosen in the location catalog (any level, governorate down to street). When it is
+    // sent, the governorate/district/neighborhood ids and the city text follow from it.
+    int? LocationId = null
 ) : IRequest<Guid>;
 

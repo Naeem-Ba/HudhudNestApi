@@ -252,6 +252,14 @@ public sealed class PropertyConfiguration : IEntityTypeConfiguration<Property>
             .HasForeignKey(p => p.NeighborhoodId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(p => p.Location)
+            .WithMany()
+            .HasForeignKey(p => p.LocationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(p => p.LocationId)
+            .HasFilter("\"LocationId\" IS NOT NULL");
+
         builder.HasOne(p => p.PropertyType)
             .WithMany(pt => pt.Properties)
             .HasForeignKey(p => p.PropertyTypeId)

@@ -37,9 +37,16 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
 {
     private readonly string _connectionString;
     private readonly IReadOnlyDictionary<string, string?> _extraConfiguration;
+    private readonly Action<IServiceCollection>? _configureServices;
 
-    public InvestmentApiTestFactory() : this(null)
+    public InvestmentApiTestFactory() : this((IReadOnlyDictionary<string, string?>?)null)
     {
+    }
+
+    /// <summary>Lets a test class replace a service (for example the geocoding provider) with a stand-in.</summary>
+    internal InvestmentApiTestFactory(Action<IServiceCollection> configureServices) : this((IReadOnlyDictionary<string, string?>?)null)
+    {
+        _configureServices = configureServices;
     }
 
     /// <summary>Lets a test class switch a feature on (for example Payments:Enabled) without touching the shared defaults.</summary>
@@ -81,6 +88,8 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IMediaStorageService>();
             services.AddSingleton<IMediaStorageService>(Media);
+
+            _configureServices?.Invoke(services);
         });
     }
 

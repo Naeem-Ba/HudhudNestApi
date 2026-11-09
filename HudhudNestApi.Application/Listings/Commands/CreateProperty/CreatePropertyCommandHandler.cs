@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Auth.Interfaces;
@@ -6,6 +6,7 @@ using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Users.Entities;
@@ -30,6 +31,7 @@ public sealed class CreatePropertyCommandHandler
     private readonly IListingQuotaGuard _quotaGuard;
     private readonly IPublisher _publisher;
     private readonly ILogger<CreatePropertyCommandHandler> _logger;
+    private readonly IListingLocationApplier? _locationApplier;
 
     public CreatePropertyCommandHandler(
         IPropertyRepository repo,
@@ -39,8 +41,10 @@ public sealed class CreatePropertyCommandHandler
         ILocationSuggestionService locationSuggestions,
         IListingQuotaGuard quotaGuard,
         IPublisher publisher,
-        ILogger<CreatePropertyCommandHandler> logger)
+        ILogger<CreatePropertyCommandHandler> logger,
+        IListingLocationApplier? locationApplier = null)
     {
+        _locationApplier = locationApplier;
         _repo = repo;
         _agencies = agencies;
         _identity = identity;
@@ -68,14 +72,23 @@ public sealed class CreatePropertyCommandHandler
         await EnsureContactConfirmedAsync(request.OwnerId, cancellationToken);
         var verifiedAccount = EnsurePlanSelected(ownerAccount);
 
-        var property = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, cancellationToken);
+        // Resolved before the transaction opens: a bad place is refused without taking the quota lock.
+        var location = _locationApplier is null
+            ? null
+            : await _locationApplier.PrepareAsync(request.LocationId, request.GovernorateId, request.DistrictId, request.NeighborhoodId, cancellationToken);
+
+        var property = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, location, cancellationToken);
 
         // Best-effort — a manually-typed district/neighborhood name becomes a
         // suggestion for admin review (see LocationSuggestion's doc comment).
         // Deliberately never allowed to fail the actual listing save: this
         // runs after the property is already committed, and any exception
         // here is swallowed (with a log) rather than surfaced to the user.
-        await TrySubmitLocationSuggestionsAsync(property, cancellationToken);
+        // A client that picks places from the catalog (LocationId) proposes missing ones through
+        // POST /api/locations/requests, which applies the Mixed Approval rule; the old suggestion queue
+        // is only for older clients, so the same place is never queued twice.
+        if (!request.LocationId.HasValue)
+            await TrySubmitLocationSuggestionsAsync(property, cancellationToken);
 
         await TryPublishPropertyPublishedEventAsync(property, cancellationToken);
 
@@ -93,6 +106,7 @@ public sealed class CreatePropertyCommandHandler
     private async Task<Property> CreateWithQuotaEnforcedAsync(
         CreatePropertyCommand request,
         UserAccount ownerAccount,
+        ListingLocation? location,
         CancellationToken cancellationToken)
     {
         await _uow.BeginTransactionAsync(cancellationToken);
@@ -108,7 +122,7 @@ public sealed class CreatePropertyCommandHandler
 
             await _quotaGuard.EnsureCapacityAsync(ownerAccount, cancellationToken);
 
-            property = BuildProperty(request, ownerAccount);
+            property = BuildProperty(request, ownerAccount, location);
 
             await _repo.AddAsync(property, cancellationToken);
             await _uow.SaveChangesAsync(cancellationToken);
@@ -125,7 +139,8 @@ public sealed class CreatePropertyCommandHandler
 
     private static Property BuildProperty(
         CreatePropertyCommand request,
-        UserAccount ownerAccount)
+        UserAccount ownerAccount,
+        ListingLocation? location)
     {
         // Factory method — the ONLY correct way to create a Property.
         // Throws DomainException if invariants are violated.
@@ -148,14 +163,18 @@ public sealed class CreatePropertyCommandHandler
         }
 
         // Set optional fields (public setters — no invariants to enforce)
-        property.Street = request.Street;
-        property.City = request.City;
+        // The street is optional: a listing without one is published as it is.
+        property.Street = !string.IsNullOrWhiteSpace(request.Street) ? request.Street : location?.StreetName ?? string.Empty;
+        // City is stored text kept for older readers; when the form sent none it comes from the chosen place.
+        property.City = !string.IsNullOrWhiteSpace(request.City) ? request.City : location?.CityNameAr ?? location?.GovernorateNameAr ?? string.Empty;
         property.Region = request.Region;
         property.PostalCode = request.PostalCode;
-        property.GovernorateId = request.GovernorateId;
-        property.DistrictId = request.DistrictId;
+        property.LocationId = location?.LocationId;
+        // A place chosen in the catalog decides the older ids; an older client's own ids are kept as sent.
+        property.GovernorateId = location is { ChosenFromCatalog: true } ? location.Legacy.GovernorateId : request.GovernorateId;
+        property.DistrictId = location is { ChosenFromCatalog: true } ? location.Legacy.DistrictId : request.DistrictId;
         property.DistrictText = request.DistrictText;
-        property.NeighborhoodId = request.NeighborhoodId;
+        property.NeighborhoodId = location is { ChosenFromCatalog: true } ? location.Legacy.NeighborhoodId : request.NeighborhoodId;
         property.NeighborhoodText = request.NeighborhoodText;
         property.PropertyTypeId = request.PropertyTypeId;
         property.Latitude = request.Latitude;

@@ -50,6 +50,7 @@ public static class OutputCacheRegistration
         "governorateId",
         "districtId",
         "neighborhoodId",
+        "locationId",
         "propertyTypeId",
         "listingType",
         "status",

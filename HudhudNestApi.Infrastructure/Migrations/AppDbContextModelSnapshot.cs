@@ -1558,6 +1558,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int?>("LivingRoomsCount")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("LocationId")
+                        .HasColumnType("integer");
+
                     b.Property<decimal?>("Longitude")
                         .HasColumnType("decimal(9,6)");
 
@@ -1732,6 +1735,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasIndex("LegalStatus");
 
                     b.HasIndex("ListingType");
+
+                    b.HasIndex("LocationId")
+                        .HasFilter("\"LocationId\" IS NOT NULL");
 
                     b.HasIndex("NeighborhoodId");
 
@@ -2287,6 +2293,521 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasIndex("IsActive");
 
                     b.ToTable("Governorates", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.Location", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApprovalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoApproved")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("ConfidenceScore")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character(2)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Depth")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExternalPlaceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ExternalProvider")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("ImportBatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<int?>("LegacyDistrictId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("LegacyGovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("LegacyNeighborhoodId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<int?>("MergedIntoLocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameDe")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NormalizedKey")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("OfficialName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("ParentLocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SourceLicense")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalStatus");
+
+                    b.HasIndex("ImportBatchId")
+                        .HasFilter("\"ImportBatchId\" IS NOT NULL");
+
+                    b.HasIndex("LegacyDistrictId")
+                        .IsUnique()
+                        .HasFilter("\"LegacyDistrictId\" IS NOT NULL");
+
+                    b.HasIndex("LegacyGovernorateId")
+                        .IsUnique()
+                        .HasFilter("\"LegacyGovernorateId\" IS NOT NULL");
+
+                    b.HasIndex("LegacyNeighborhoodId")
+                        .IsUnique()
+                        .HasFilter("\"LegacyNeighborhoodId\" IS NOT NULL");
+
+                    b.HasIndex("MergedIntoLocationId")
+                        .HasFilter("\"MergedIntoLocationId\" IS NOT NULL");
+
+                    b.HasIndex("Path")
+                        .HasDatabaseName("IX_Locations_Path");
+
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Path"), new[] { "text_pattern_ops" });
+
+                    b.HasIndex("CountryCode", "Type");
+
+                    b.HasIndex("ExternalProvider", "ExternalPlaceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Locations_External")
+                        .HasFilter("\"ExternalPlaceId\" IS NOT NULL AND NOT \"IsArchived\"");
+
+                    b.HasIndex("ParentLocationId", "Type", "NormalizedKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Locations_Parent_Type_Key")
+                        .HasFilter("NOT \"IsArchived\" AND \"ApprovalStatus\" <> 'Rejected'");
+
+                    b.HasIndex("ParentLocationId", "Type", "SortOrder");
+
+                    b.ToTable("Locations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Locations_ConfidenceScore", "\"ConfidenceScore\" IS NULL OR \"ConfidenceScore\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CK_Locations_CountryHasNoParent", "(\"Type\" = 'Country') = (\"ParentLocationId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_Locations_Latitude", "\"Latitude\" IS NULL OR \"Latitude\" BETWEEN -90 AND 90");
+
+                            t.HasCheckConstraint("CK_Locations_Longitude", "\"Longitude\" IS NULL OR \"Longitude\" BETWEEN -180 AND 180");
+
+                            t.HasCheckConstraint("CK_Locations_NotOwnParent", "\"ParentLocationId\" IS NULL OR \"ParentLocationId\" <> \"Id\"");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationAlias", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Language")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName");
+
+                    b.HasIndex("LocationId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("LocationAliases", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AfterJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("BeforeJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("LocationId", "At");
+
+                    b.ToTable("LocationChanges", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationImportBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CommittedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ErrorsJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("License")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("RowsSkipped")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RowsStaged")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RowsTotal")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("LocationImportBatches", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationPolicySettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ExternalLookupEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("FuzzyDuplicateThreshold")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<int>("MaxAutoApprovalsPerUserPerDay")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("StreetAutoApprovalEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("StreetAutoApprovalMinScore")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("LocationPolicySettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LocationPolicySettings_Fuzzy", "\"FuzzyDuplicateThreshold\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CK_LocationPolicySettings_PerUser", "\"MaxAutoApprovalsPerUserPerDay\" BETWEEN 0 AND 1000");
+
+                            t.HasCheckConstraint("CK_LocationPolicySettings_Score", "\"StreetAutoApprovalMinScore\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CK_LocationPolicySettings_SingleRow", "\"Id\" = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            ExternalLookupEnabled = true,
+                            FuzzyDuplicateThreshold = 0.85m,
+                            MaxAutoApprovalsPerUserPerDay = 10,
+                            StreetAutoApprovalEnabled = true,
+                            StreetAutoApprovalMinScore = 0.75m,
+                            UpdatedAt = new DateTime(2026, 11, 9, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoApproved")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("ConfidenceScore")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("DecisionCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int?>("DuplicateOfLocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExternalPlaceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ExternalProvider")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<int>("ParentLocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProposedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProposedNameAr")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProposedNameDe")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProposedNameEn")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int?>("ResultingLocationId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ValidationJson")
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DuplicateOfLocationId");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("ResultingLocationId");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("SubmittedByUserId", "CreatedAt");
+
+                    b.HasIndex("ParentLocationId", "Type", "Status");
+
+                    b.ToTable("LocationRequests", (string)null);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationSuggestion", b =>
@@ -7995,6 +8516,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("GovernorateId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Neighborhood", "Neighborhood")
                         .WithMany("Properties")
                         .HasForeignKey("NeighborhoodId")
@@ -8109,6 +8635,91 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Governorate");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.Location", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.LocationImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("ImportBatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.District", null)
+                        .WithMany()
+                        .HasForeignKey("LegacyDistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("LegacyGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Neighborhood", null)
+                        .WithMany()
+                        .HasForeignKey("LegacyNeighborhoodId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("MergedIntoLocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", "Parent")
+                        .WithMany()
+                        .HasForeignKey("ParentLocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationAlias", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", "Location")
+                        .WithMany("Aliases")
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Location");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationChange", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationRequest", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("DuplicateOfLocationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("ParentLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("ResultingLocationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.LocationSuggestion", b =>
@@ -9263,6 +9874,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("Districts");
 
                     b.Navigation("Properties");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.Location", b =>
+                {
+                    b.Navigation("Aliases");
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.Neighborhood", b =>

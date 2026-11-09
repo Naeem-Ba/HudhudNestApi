@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Application.Properties.DTOs;
@@ -533,7 +533,8 @@ public sealed class PropertyRepository : IPropertyRepository
     /// <summary>Names of the selected governorate/district, used to match legacy free-text locations.</summary>
     public sealed record LocationTextFallback(
         string? GovernorateNameAr, string? GovernorateNameEn,
-        string? DistrictNameAr, string? DistrictNameEn);
+        string? DistrictNameAr, string? DistrictNameEn,
+        string? LocationPath = null);
 
     /// <summary>
     /// Looks up the selected governorate/district names so <see cref="ApplyFilter"/> can also match
@@ -543,10 +544,18 @@ public sealed class PropertyRepository : IPropertyRepository
     public static async Task<LocationTextFallback?> ResolveLocationFallbackAsync(
         AppDbContext db, PropertyFilterDto filter, CancellationToken ct = default)
     {
-        if (!filter.GovernorateId.HasValue && !filter.DistrictId.HasValue)
+        if (!filter.GovernorateId.HasValue && !filter.DistrictId.HasValue && !filter.LocationId.HasValue)
             return null;
 
-        string? gAr = null, gEn = null, dAr = null, dEn = null;
+        string? gAr = null, gEn = null, dAr = null, dEn = null, locationPath = null;
+
+        // The place's path ("/1/5/9/") turns "inside this place" into one prefix test, whatever levels lie between.
+        if (filter.LocationId is { } lid)
+        {
+            locationPath = await db.Locations.AsNoTracking()
+                .Where(x => x.Id == lid && x.ApprovalStatus == HudhudNestApi.Domain.Lookups.Entities.LocationApprovalStatus.Approved)
+                .Select(x => x.Path).FirstOrDefaultAsync(ct);
+        }
 
         if (filter.GovernorateId is { } gid)
         {
@@ -564,7 +573,7 @@ public sealed class PropertyRepository : IPropertyRepository
             dAr = d?.NameAr; dEn = d?.NameEn;
         }
 
-        return new LocationTextFallback(gAr, gEn, dAr, dEn);
+        return new LocationTextFallback(gAr, gEn, dAr, dEn, locationPath);
     }
 
     /// <summary>
@@ -639,6 +648,15 @@ public sealed class PropertyRepository : IPropertyRepository
 
         if (filter.NeighborhoodId.HasValue)
             query = query.Where(p => p.NeighborhoodId == filter.NeighborhoodId.Value);
+
+        if (filter.LocationId.HasValue)
+        {
+            // An unknown or unapproved place matches nothing rather than everything.
+            if (locationFallback?.LocationPath is { } locationPath)
+                query = query.Where(p => p.Location != null && p.Location.Path.StartsWith(locationPath));
+            else
+                query = query.Where(p => false);
+        }
 
         if (filter.PropertyTypeId.HasValue)
             query = query.Where(p => p.PropertyTypeId == filter.PropertyTypeId.Value);
