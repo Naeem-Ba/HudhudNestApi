@@ -1,4 +1,4 @@
-﻿using FluentValidation;
+using FluentValidation;
 using HudhudNestApi.Application.Listings.Currencies;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Enums;
@@ -29,6 +29,10 @@ public sealed class PropertyFilterDtoValidator
 
     public PropertyFilterDtoValidator()
     {
+        RuleFor(x => x.LocationId)
+            .GreaterThan(0)
+            .When(x => x.LocationId.HasValue);
+
         RuleFor(filter => filter.Page)
             .GreaterThanOrEqualTo(1);
 

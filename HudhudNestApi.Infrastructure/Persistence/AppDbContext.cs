@@ -102,6 +102,12 @@ public sealed class AppDbContext
     public DbSet<Neighborhood> Neighborhoods => Set<Neighborhood>();
     public DbSet<PropertyType> PropertyTypes => Set<PropertyType>();
     public DbSet<LocationSuggestion> LocationSuggestions => Set<LocationSuggestion>();
+    public DbSet<Location> Locations => Set<Location>();
+    public DbSet<LocationAlias> LocationAliases => Set<LocationAlias>();
+    public DbSet<LocationChange> LocationChanges => Set<LocationChange>();
+    public DbSet<LocationRequest> LocationRequests => Set<LocationRequest>();
+    public DbSet<LocationImportBatch> LocationImportBatches => Set<LocationImportBatch>();
+    public DbSet<LocationPolicySettings> LocationPolicySettings => Set<LocationPolicySettings>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<SavedSearch> SavedSearches => Set<SavedSearch>();
     public DbSet<HudhudNestApi.Domain.Demand.Entities.PropertySearchRequest> PropertySearchRequests => Set<HudhudNestApi.Domain.Demand.Entities.PropertySearchRequest>();

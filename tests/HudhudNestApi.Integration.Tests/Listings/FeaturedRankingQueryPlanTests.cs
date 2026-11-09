@@ -91,6 +91,14 @@ public sealed class FeaturedRankingQueryPlanTests : IAsyncLifetime
                 Assert.Equal(Rows, await insert.ExecuteNonQueryAsync());
             }
 
+            // Every host start links unlinked listings to the location catalog (UPDATE ... WHERE "LocationId" IS NULL).
+            // The test starts a second host below, so do that first: linking 30,000 fresh rows after the VACUUM would
+            // leave every page with dead row versions, and the planner would (rightly) not use the index-only scan
+            // this test is about. In production the sync is a no-op once listings are linked.
+            await new HudhudNestApi.Infrastructure.Locations.LocationLegacySync(
+                db, Microsoft.Extensions.Logging.Abstractions.NullLogger<HudhudNestApi.Infrastructure.Locations.LocationLegacySync>.Instance)
+                .SyncAllAsync();
+
             await using var vacuum = new NpgsqlCommand("VACUUM (ANALYZE) \"Properties\"", conn) { CommandTimeout = 120 };
             await vacuum.ExecuteNonQueryAsync();
         }

@@ -10,6 +10,7 @@ using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Application.Agencies.Interfaces;
+using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Domain.Enums;
 
 // Phase-0, Task 2: price-history snapshots are written in this handler, in the
@@ -38,6 +39,7 @@ public sealed class UpdatePropertyCommandHandler
     private readonly ILogger<UpdatePropertyCommandHandler> _logger;
     private readonly IListingQuotaGuard _quotaGuard;
     private readonly IAgencyRepository _agencies;
+    private readonly IListingLocationApplier? _locationApplier;
 
     public UpdatePropertyCommandHandler(
         IPropertyRepository repo,
@@ -51,8 +53,10 @@ public sealed class UpdatePropertyCommandHandler
         IPublisher publisher,
         ILogger<UpdatePropertyCommandHandler> logger,
         IListingQuotaGuard quotaGuard,
-        IAgencyRepository agencies)
+        IAgencyRepository agencies,
+        IListingLocationApplier? locationApplier = null)
     {
+        _locationApplier = locationApplier;
         _quotaGuard = quotaGuard;
         _agencies = agencies;
         _repo = repo;
@@ -127,6 +131,34 @@ public sealed class UpdatePropertyCommandHandler
             {
                 new ValidationFailure("Location", "The governorate, district and neighborhood must exist and belong together.")
             });
+        }
+
+        // A place chosen in the catalog decides the older ids (and clears levels it does not have); an edit made
+        // with older ids only keeps the catalog place in step with them.
+        if (_locationApplier is not null)
+        {
+            if (request.LocationId.HasValue)
+            {
+                var location = await _locationApplier.PrepareAsync(
+                    request.LocationId, request.GovernorateId, request.DistrictId, request.NeighborhoodId, cancellationToken);
+                if (location is not null)
+                {
+                    property.LocationId = location.LocationId;
+                    property.GovernorateId = location.Legacy.GovernorateId;
+                    property.DistrictId = location.Legacy.DistrictId;
+                    property.NeighborhoodId = location.Legacy.NeighborhoodId;
+                    if (location.Legacy.DistrictId.HasValue && request.DistrictText is null) property.DistrictText = null;
+                    if (location.Legacy.NeighborhoodId.HasValue && request.NeighborhoodText is null) property.NeighborhoodText = null;
+                    if (string.IsNullOrWhiteSpace(property.City)) property.City = location.CityNameAr ?? location.GovernorateNameAr ?? property.City;
+                    if (string.IsNullOrWhiteSpace(property.Street) && location.StreetName is not null) property.Street = location.StreetName;
+                }
+            }
+            else if (request.GovernorateId.HasValue || request.DistrictId.HasValue || request.NeighborhoodId.HasValue)
+            {
+                var derived = await _locationApplier.PrepareAsync(
+                    null, property.GovernorateId, property.DistrictId, property.NeighborhoodId, cancellationToken);
+                if (derived?.LocationId is { } derivedId) property.LocationId = derivedId;
+            }
         }
 
         if (request.Latitude.HasValue) property.Latitude = request.Latitude;
@@ -280,6 +312,12 @@ public sealed class UpdatePropertyCommandHandler
 
         try
         {
+            // Catalog-aware clients propose places through POST /api/locations/requests instead (see CreateProperty).
+            if (request.LocationId.HasValue)
+            {
+                return true;
+            }
+
             if (property.DistrictId is null && !string.IsNullOrWhiteSpace(property.DistrictText) && property.GovernorateId.HasValue)
             {
                 await _locationSuggestions.SubmitDistrictSuggestionAsync(

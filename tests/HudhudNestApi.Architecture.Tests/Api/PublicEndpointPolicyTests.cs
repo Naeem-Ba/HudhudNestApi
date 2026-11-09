@@ -140,6 +140,16 @@ public sealed class PublicEndpointPolicyTests
             "CurrenciesController.GetAll",
             "LookupsController.GetPropertyTypeCatalog",
 
+            // The approved geographic catalog (countries down to streets): the same public reference data as the
+            // lookups above, rate-limited ("public-read"); only approved, active, unarchived places are returned.
+            // Map search, reverse geocoding and proposals are NOT here - they need a login.
+            "LocationsController.GetCountries",
+            "LocationsController.GetChildren",
+            "LocationsController.GetDescendants",
+            "LocationsController.Search",
+            "LocationsController.Get",
+            "LocationsController.GetHierarchy",
+
             // Public plan catalog for the /pricing marketing page — FRONTEND_BACKEND_CONTRACT.md §11.2.
             "PlansController.GetPlans",
 

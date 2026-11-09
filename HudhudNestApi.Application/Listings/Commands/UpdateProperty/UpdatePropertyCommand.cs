@@ -1,4 +1,4 @@
-﻿using MediatR;
+using MediatR;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Enums;
 
@@ -88,6 +88,9 @@ public sealed record UpdatePropertyCommand(
     bool? HideExactLocation = null,
 
     // null = keep the stored choice.
-    bool? IsPriceNegotiable = null
+    bool? IsPriceNegotiable = null,
+
+    // null = keep the stored place; otherwise the most specific catalog place chosen (see CreatePropertyCommand).
+    int? LocationId = null
 ) : IRequest<bool>;
 

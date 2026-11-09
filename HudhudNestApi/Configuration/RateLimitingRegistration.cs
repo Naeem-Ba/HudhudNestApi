@@ -395,6 +395,30 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Location catalog: external map lookups (search on the map, reverse geocoding of a pin) and proposals
+            // for new places. The provider has its own one-request-per-second gate; these only bound one account.
+            options.AddPolicy("location-geocode", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
+            options.AddPolicy("location-requests", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromHours(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             // Messages inside a service request: a negotiation, not a chat room.
             options.AddPolicy("service-messages", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(

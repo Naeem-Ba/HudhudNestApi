@@ -1,4 +1,4 @@
-﻿using FluentValidation.TestHelper;
+using FluentValidation.TestHelper;
 using Moq;
 using HudhudNestApi.Application.Common.DTOs;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -475,12 +475,59 @@ public sealed class CreatePropertyCommandValidatorTests
 
     [Fact]
     [Trait("Category", "PropertyValidator")]
-    public async Task City_Empty_FailsWithError()
+    public async Task City_Empty_WithoutAnyPlace_FailsWithError()
+    {
+        // The city text is only required of a client that sends no place at all.
+        var cmd = ValidCommand() with { City = "", GovernorateId = null, DistrictId = null };
+
+        (await _validator.TestValidateAsync(cmd))
+                  .ShouldHaveValidationErrorFor(x => x.City);
+    }
+
+    [Fact]
+    [Trait("Category", "PropertyValidator")]
+    public async Task City_Empty_WithAGovernorate_IsAccepted()
     {
         var cmd = ValidCommand() with { City = "" };
 
         (await _validator.TestValidateAsync(cmd))
-                  .ShouldHaveValidationErrorFor(x => x.City);
+                  .ShouldNotHaveValidationErrorFor(x => x.City);
+    }
+
+    [Fact]
+    [Trait("Category", "PropertyValidator")]
+    public async Task OnlyTheGovernorate_Required_StreetAndDistrictAreOptional()
+    {
+        var cmd = ValidCommand() with { Street = "", DistrictId = null, DistrictText = null, NeighborhoodId = null, NeighborhoodText = null };
+
+        (await _validator.TestValidateAsync(cmd)).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    [Trait("Category", "PropertyValidator")]
+    public async Task ACatalogPlaceAlone_ReplacesGovernorateAndCity()
+    {
+        var cmd = ValidCommand() with { LocationId = 42, GovernorateId = null, DistrictId = null, City = "" };
+
+        (await _validator.TestValidateAsync(cmd)).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    [Trait("Category", "PropertyValidator")]
+    public async Task NoPlaceAtAll_FailsOnGovernorate()
+    {
+        var cmd = ValidCommand() with { GovernorateId = null, DistrictId = null, LocationId = null };
+
+        (await _validator.TestValidateAsync(cmd)).ShouldHaveValidationErrorFor(x => x.GovernorateId);
+    }
+
+    [Fact]
+    [Trait("Category", "PropertyValidator")]
+    public async Task NonPositiveLocationId_Fails()
+    {
+        var cmd = ValidCommand() with { LocationId = 0 };
+
+        (await _validator.TestValidateAsync(cmd)).ShouldHaveValidationErrorFor(x => x.LocationId);
     }
 
     [Fact]

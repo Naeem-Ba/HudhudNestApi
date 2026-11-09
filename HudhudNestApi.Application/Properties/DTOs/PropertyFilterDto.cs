@@ -1,4 +1,4 @@
-﻿using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Enums;
 
 namespace HudhudNestApi.Application.Properties.DTOs;
 
@@ -27,6 +27,13 @@ public sealed class PropertyFilterDto
     public int? GovernorateId { get; set; }
     public int? DistrictId { get; set; }
     public int? NeighborhoodId { get; set; }
+
+    /// <summary>
+    /// A place in the location catalog at any level (also a city or a street, which have no older id). Matches
+    /// listings placed at that place or anywhere inside it. Combine with the older ids only when they agree.
+    /// </summary>
+    public int? LocationId { get; set; }
+
     public int? PropertyTypeId { get; set; }
 
     // Type / Status

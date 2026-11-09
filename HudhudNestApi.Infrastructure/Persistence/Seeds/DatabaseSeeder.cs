@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -53,6 +53,7 @@ public static class DatabaseSeeder
                 await CurrencySeed.SeedAsync(context);
                 await GovernoratesSeed.SeedAsync(context);
                 await NeighborhoodsSeed.SeedAsync(context);
+                await SyncLocationCatalogAsync(context, logger, cancellationToken);
                 await PropertyTypesSeed.SeedAsync(context);
                 await AccommodationTypesSeed.SeedAsync(context);
                 await AmenitiesSeed.SeedAsync(context);
@@ -72,10 +73,26 @@ public static class DatabaseSeeder
         await CurrencySeed.SeedAsync(context);
         await GovernoratesSeed.SeedAsync(context);
         await NeighborhoodsSeed.SeedAsync(context);
+        await SyncLocationCatalogAsync(context, logger, cancellationToken);
         await PropertyTypesSeed.SeedAsync(context);
         await AccommodationTypesSeed.SeedAsync(context);
         await AmenitiesSeed.SeedAsync(context);
         await PlansSeed.SeedAsync(context);
         await ApplicationRolesSeed.SeedAsync(roleManager);
+    }
+
+    /// <summary>
+    /// Mirrors the original lookup tables into the location catalog and links existing listings to it. Idempotent
+    /// and additive: a second run changes nothing, and it never edits the old tables or a listing's old columns.
+    /// </summary>
+    private static async Task SyncLocationCatalogAsync(AppDbContext context, ILogger logger, CancellationToken ct)
+    {
+        var sync = new HudhudNestApi.Infrastructure.Locations.LocationLegacySync(
+            context,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<HudhudNestApi.Infrastructure.Locations.LocationLegacySync>.Instance);
+        var report = await sync.SyncAllAsync(ct);
+        logger.LogInformation(
+            "Location catalog sync: +{Governorates} governorates, +{Districts} districts, +{Neighborhoods} neighborhoods, {Properties} listings linked, {Unmappable} unmappable.",
+            report.GovernoratesLinked, report.DistrictsLinked, report.NeighborhoodsLinked, report.PropertiesLinked, report.Unmappable);
     }
 }

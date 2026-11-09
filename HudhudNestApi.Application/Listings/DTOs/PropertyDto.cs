@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -37,6 +37,9 @@ public sealed class PropertyDto
     public string? DistrictText { get; set; }
     public int? NeighborhoodId { get; set; }
     public string? NeighborhoodText { get; set; }
+
+    /// <summary>The most specific place of the location catalog the listing is placed at (null for listings not yet linked).</summary>
+    public int? LocationId { get; set; }
     public int? PropertyTypeId { get; set; }
 
     // BUG FIX: same issue for the "still available?" staleness feature — the

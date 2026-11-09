@@ -206,6 +206,15 @@ public class Property : AuditableEntity
     public int? NeighborhoodId { get; set; }
 
     /// <summary>
+    /// The most specific catalog place the owner chose (any level from governorate to street), see
+    /// <see cref="HudhudNestApi.Domain.Lookups.Entities.Location"/>. The three legacy ids above are kept in step
+    /// with it; listings made before the catalog existed get this filled from their most specific legacy id.
+    /// </summary>
+    public int? LocationId { get; set; }
+    public HudhudNestApi.Domain.Lookups.Entities.Location? Location { get; set; }
+
+
+    /// <summary>
     /// Manual fallback name when the listing's neighborhood isn't in the
     /// seeded Neighborhoods table (true for most of Syria today — see
     /// NeighborhoodsSeed.cs for which districts are actually covered).

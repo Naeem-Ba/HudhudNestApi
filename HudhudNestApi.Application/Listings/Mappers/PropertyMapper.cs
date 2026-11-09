@@ -69,6 +69,7 @@ public static class PropertyMapper
         DistrictText = p.DistrictText,
         NeighborhoodId = p.NeighborhoodId,
         NeighborhoodText = p.NeighborhoodText,
+        LocationId = p.LocationId,
         PropertyTypeId = p.PropertyTypeId,
         LastConfirmedAvailableAt = p.LastConfirmedAvailableAt,
 
