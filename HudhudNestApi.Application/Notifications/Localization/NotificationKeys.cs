@@ -47,6 +47,7 @@ public static class NotificationKeys
 
     // Investment discovery.
     public const string InvestmentInterestReceived = "msg.investment_interest_received";
+    public const string InvestmentProjectUpdated = "msg.investment_project_updated";
 
     // Contact form.
     public const string ContactMessageReceived = "msg.contact_message_received";

@@ -26,6 +26,15 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
         return project;
     }
 
+    private static InvestmentProject ApprovedProject()
+    {
+        var project = InvestmentProject.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "مشروع معتمد", "وصف كافٍ", InvestmentProjectType.Residential, "USD");
+        project.SubmitForReview();
+        project.Approve();
+        return project;
+    }
+
     private static Mock<IInvestmentProjectRepository> ProjectsReturning(InvestmentProject project)
     {
         var repo = new Mock<IInvestmentProjectRepository>();
@@ -116,6 +125,30 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
         await handler.Handle(new PublishInvestmentProjectCommand(project.Id), default);
 
         Assert.Equal(InvestmentProjectStatus.Published, project.Status);
+    }
+
+    // QA Phase 25 (P25-D07): an Approved project publishes in one step; the schedule step is implicit.
+    [Fact]
+    public async Task Publish_FromApproved_SchedulesAndPublishesInOneStep()
+    {
+        var project = ApprovedProject();
+        var handler = BuildHandler(project, MakeFinancials(project.Id), MakeRiskAssessment(project.Id), AllRequiredDocuments());
+
+        await handler.Handle(new PublishInvestmentProjectCommand(project.Id), default);
+
+        Assert.Equal(InvestmentProjectStatus.Published, project.Status);
+        Assert.Null(project.ScheduledPublishAt);
+    }
+
+    [Fact]
+    public async Task Publish_FromApproved_WhenNotReady_LeavesTheProjectApproved()
+    {
+        var project = ApprovedProject();
+        var handler = BuildHandler(project, financials: null, risk: MakeRiskAssessment(project.Id), AllRequiredDocuments());
+
+        await Assert.ThrowsAsync<DomainException>(() => handler.Handle(new PublishInvestmentProjectCommand(project.Id), default));
+
+        Assert.Equal(InvestmentProjectStatus.Approved, project.Status);
     }
 
     [Fact]

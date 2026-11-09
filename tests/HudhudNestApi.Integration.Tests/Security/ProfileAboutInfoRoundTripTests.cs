@@ -17,9 +17,13 @@ public sealed class ProfileAboutInfoRoundTripTests : IClassFixture<PhoneAuthWebA
     private const string Password = "SecurePass9!";
 
     private readonly HttpClient _client;
+    private readonly PhoneAuthWebApplicationFactory _factory;
 
     public ProfileAboutInfoRoundTripTests(PhoneAuthWebApplicationFactory factory)
-        => _client = factory.CreateClient();
+    {
+        _factory = factory;
+        _client = factory.CreateClient();
+    }
 
     [Fact(DisplayName = "GET /users/me returns the bio and contact line that PUT /users/me saved")]
     [Trait("Category", "Security")]
@@ -69,6 +73,7 @@ public sealed class ProfileAboutInfoRoundTripTests : IClassFixture<PhoneAuthWebA
             consentSource = "Web"
         });
         await AssertStatusAsync(HttpStatusCode.Created, registration);
+        await _factory.ConfirmEmailAsync(email);
 
         var login = await _client.PostAsJsonAsync("/api/auth/login", new { email, password = Password });
         await AssertStatusAsync(HttpStatusCode.OK, login);

@@ -1,8 +1,9 @@
-﻿using FluentValidation;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Auth.Abstractions;
 using HudhudNestApi.Application.Auth.Interfaces;
+using HudhudNestApi.Application.Auth.Commands.ResendConfirmationEmail;
 using HudhudNestApi.Application.Auth.Models;
 
 namespace HudhudNestApi.Application.Auth.Commands.Login;
@@ -10,7 +11,8 @@ namespace HudhudNestApi.Application.Auth.Commands.Login;
 public sealed record LoginCommand(
     string Email,
     string Password,
-    string? IpAddress = null) : IRequest<LoginResult>;
+    string? IpAddress = null,
+    string? Language = null) : IRequest<LoginResult>;
 
 public sealed record LoginResult
 {
@@ -19,6 +21,12 @@ public sealed record LoginResult
     public string AccessToken { get; init; } = string.Empty;
     public string RefreshToken { get; init; } = string.Empty;
     public int ExpiresIn { get; init; }
+
+    /// <summary>
+    /// True when the password was right but the address was never confirmed. Only ever set
+    /// after a correct password, so it cannot be used to discover which addresses exist.
+    /// </summary>
+    public bool EmailNotConfirmed { get; init; }
 
     public static LoginResult Ok(
         string accessToken,
@@ -34,6 +42,9 @@ public sealed record LoginResult
 
     public static LoginResult InvalidCredentials() =>
         new() { Message = "Invalid credentials." };
+
+    public static LoginResult NotConfirmed() =>
+        new() { Message = "Email address is not confirmed.", EmailNotConfirmed = true };
 }
 
 public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginResult>
@@ -42,6 +53,7 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginRes
     private readonly IAuthenticationSessionIssuer _sessions;
     private readonly ILogger<LoginCommandHandler> _logger;
     private readonly ISecurityAlertDispatcher _securityAlerts;
+    private readonly ISender _sender;
 
     // Takes the dispatcher, not ISecurityAlertService. Sending an email from here meant
     // either awaiting SMTP inside the login request or discarding the task and racing
@@ -50,12 +62,14 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginRes
         ILoginIdentityService identity,
         IAuthenticationSessionIssuer sessions,
         ILogger<LoginCommandHandler> logger,
-        ISecurityAlertDispatcher securityAlerts)
+        ISecurityAlertDispatcher securityAlerts,
+        ISender sender)
     {
         _identity = identity;
         _sessions = sessions;
         _logger = logger;
         _securityAlerts = securityAlerts;
+        _sender = sender;
     }
 
     public async Task<LoginResult> Handle(
@@ -123,6 +137,32 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginRes
                 request.IpAddress);
 
             return LoginResult.InvalidCredentials();
+        }
+
+        // QA phase 25 (P4-D11): a correct password on an address nobody confirmed no longer
+        // signs in. Signing in unconfirmed let anyone hold an address that is not theirs
+        // (and publish and contact from it), and let a social-login attacker pre-register
+        // the victim's address. This is checked only AFTER the password matched, so the
+        // answer never tells a stranger whether an address has an account. The confirmation
+        // link goes out again here (the existing 3-per-24h limiter still applies and is
+        // swallowed by that handler), so the person is one tap from the way forward.
+        if (!identity.EmailConfirmed && !string.IsNullOrWhiteSpace(identity.Email))
+        {
+            try
+            {
+                await _sender.Send(
+                    new ResendConfirmationEmailCommand(identity.Email, request.Language),
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Confirmation link could not be re-sent at login for identity {IdentityId}.",
+                    identity.IdentityId);
+            }
+
+            return LoginResult.NotConfirmed();
         }
 
         var session = await _sessions.IssueAsync(

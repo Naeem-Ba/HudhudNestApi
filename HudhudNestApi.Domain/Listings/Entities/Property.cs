@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using HudhudNestApi.Domain.Common.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Enums;
@@ -689,6 +689,25 @@ public class Property : AuditableEntity
         OwnerId = newOwnerId;
         if (AgentId == previousOwnerId)
             AgentId = newOwnerId;
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// Takes the listing off the public site because its owner's account has been erased
+    /// (QA Phase 25 / P5-D01). It becomes Expired with an expiry of now, so the ordinary
+    /// expiry sweep deletes it (and its images) once the grace period has run out, instead
+    /// of leaving a live listing whose contact person no longer exists. No-op when the
+    /// listing is already Expired.
+    /// </summary>
+    public void ExpireBecauseOwnerWasErased(DateTime utcNow)
+    {
+        if (Status == PropertyStatus.Expired)
+            return;
+
+        Status = PropertyStatus.Expired;
+        IsPublished = false;
+        if (ExpiresAt is null || ExpiresAt > utcNow)
+            ExpiresAt = utcNow;
         UpdatedAt = utcNow;
     }
 

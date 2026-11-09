@@ -1,4 +1,4 @@
-﻿using HudhudNestApi.Application.Notifications.DTOs;
+using HudhudNestApi.Application.Notifications.DTOs;
 using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Domain.Notifications.Enums;
 
@@ -10,6 +10,18 @@ public interface INotificationService
         Guid recipientId,
         Guid senderId,
         string senderName,
+        Guid messageId,
+        Guid propertyId,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Live hint that a message just arrived (QA Phase 25, P25-D02): lets a conversation page that is already open
+    /// refresh itself. Carries ids only, never the text, and is sent even when the push notification is coalesced
+    /// (a burst of lines must not ring the phone each time, but the open page should still update). Best effort.
+    /// </summary>
+    Task PushMessageReceivedAsync(
+        Guid recipientId,
+        Guid senderId,
         Guid messageId,
         Guid propertyId,
         CancellationToken ct = default);
@@ -81,6 +93,15 @@ public interface INotificationService
 
     /// <summary>Growth engine P5: tells a referrer that one invitation qualified. Never names the invited person.</summary>
     Task NotifyReferralQualifiedAsync(Guid recipientId, Guid referralId, CancellationToken ct = default);
+
+    /// <summary>QA Phase 25 (P25-D07): tells a follower of an investment project that it posted an update.</summary>
+    Task NotifyInvestmentProjectUpdatedAsync(
+        Guid recipientId,
+        Guid investmentProjectId,
+        string projectTitle,
+        string updateTitle,
+        string dedupeKey,
+        CancellationToken ct = default);
 
     Task NotifyListingDemandAsync(
         Guid recipientId,

@@ -25,9 +25,13 @@ public sealed class PhoneProofBeatsClaimTests : IClassFixture<PhoneAuthWebApplic
     private const string EmailAccountPassword = "SecurePass9!";
 
     private readonly HttpClient _client;
+    private readonly PhoneAuthWebApplicationFactory _factory;
 
     public PhoneProofBeatsClaimTests(PhoneAuthWebApplicationFactory factory)
-        => _client = factory.CreateClient();
+    {
+        _factory = factory;
+        _client = factory.CreateClient();
+    }
 
     [Fact(DisplayName = "The real owner can register with a number someone else only typed into a profile")]
     [Trait("Category", "Security")]
@@ -118,6 +122,7 @@ public sealed class PhoneProofBeatsClaimTests : IClassFixture<PhoneAuthWebApplic
             consentSource = "Web"
         });
         await AssertStatusAsync(HttpStatusCode.Created, registration);
+        await _factory.ConfirmEmailAsync(email);
         return (email, await LoginByEmailAsync(email));
     }
 

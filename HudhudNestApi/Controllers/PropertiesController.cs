@@ -20,6 +20,7 @@ using HudhudNestApi.Application.Listings.Queries.GetSocialPerformance;
 using HudhudNestApi.Application.Listings.Commands.DeleteProperty;
 using HudhudNestApi.Application.Listings.Commands.UpdateProperty;
 using HudhudNestApi.Application.Listings.Commands.PublishProperty;
+using HudhudNestApi.Application.Listings.Commands.UnpublishProperty;
 using HudhudNestApi.Application.Listings.Queries.GetPropertiesList;
 using HudhudNestApi.Application.Listings.Queries.GetPropertyById;
 using HudhudNestApi.Application.Listings.Queries.GetPropertyPriceHistory;
@@ -309,6 +310,29 @@ public sealed class PropertiesController : ControllerBase
 
         await _mediator.Send(
             new PublishPropertyCommand(
+                id,
+                userId.Value,
+                User.IsInRole(RoleNames.Admin)),
+            ct);
+
+        return NoContent();
+    }
+
+    // ── POST /api/properties/{id}/unpublish ──────────────────────
+    // QA Phase 8 (P8-D06a): hide a listing without deleting it. Showing it again is `publish`.
+    [HttpPost("{id:guid}/unpublish")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Unpublish(Guid id, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        await _mediator.Send(
+            new UnpublishPropertyCommand(
                 id,
                 userId.Value,
                 User.IsInRole(RoleNames.Admin)),

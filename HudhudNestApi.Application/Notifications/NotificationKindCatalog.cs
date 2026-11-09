@@ -58,6 +58,8 @@ public static class NotificationKindCatalog
         [NotificationType.SavedSearchDigest] = new(SavedSearch, NotificationPriority.Normal, "saved-searches", false),
         // Account holds only mandatory kinds; this one is rare (capped per month) and about the user's own invitations.
         [NotificationType.ReferralQualified] = new(Account, NotificationPriority.Normal, "referrals", true),
+        // QA Phase 25 (P25-D07): an alert about something the user follows, so it shares the alerts switch (and can be muted).
+        [NotificationType.InvestmentProjectUpdated] = new(SavedSearch, NotificationPriority.Normal, "investment", false),
 
         [NotificationType.VisitRequested] = new(Visits, NotificationPriority.Normal, "visit", false),
         [NotificationType.VisitConfirmed] = new(Visits, NotificationPriority.Normal, "visit", false),

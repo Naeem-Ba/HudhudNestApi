@@ -2,6 +2,7 @@ using MediatR;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Investments.Interfaces;
+using HudhudNestApi.Application.Investments.Services;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
@@ -13,15 +14,18 @@ public sealed class AddInvestmentUpdateCommandHandler : IRequestHandler<AddInves
     private readonly IInvestmentProjectRepository _projects;
     private readonly IInvestmentUpdateRepository _updates;
     private readonly IUnitOfWork _uow;
+    private readonly InvestmentWatcherNotifier _watchers;
 
     public AddInvestmentUpdateCommandHandler(
         IInvestmentProjectRepository projects,
         IInvestmentUpdateRepository updates,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        InvestmentWatcherNotifier watchers)
     {
         _projects = projects;
         _updates = updates;
         _uow = uow;
+        _watchers = watchers;
     }
 
     public async Task<Guid> Handle(AddInvestmentUpdateCommand request, CancellationToken ct)
@@ -42,6 +46,11 @@ public sealed class AddInvestmentUpdateCommandHandler : IRequestHandler<AddInves
 
         _updates.Add(update);
         await _uow.SaveChangesAsync(ct);
+
+        // QA Phase 25 (P25-D07): followers hear about it. Only a live (Published) project has public followers to
+        // inform; an update on a draft, suspended or in-review project stays internal.
+        if (project.Status == InvestmentProjectStatus.Published)
+            await _watchers.NotifyAsync(project, update, ct);
 
         return update.Id;
     }

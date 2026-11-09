@@ -198,6 +198,7 @@ public sealed class DeleteUserCommandHandler
             BuildAnonymizedEmail(identity.IdentityId);
 
         var transferredListings = 0;
+        var expiredListings = 0;
         Guid? listingsMovedTo = null;
 
         await _unitOfWork.BeginTransactionAsync(
@@ -303,6 +304,23 @@ public sealed class DeleteUserCommandHandler
             }
 
             /*
+             * QA Phase 25 (P5-D01): everyone whose listings were not handed to an office owner
+             * above has their listings taken off the site now. They used to stay public with a
+             * contact person who no longer existed, until the normal expiry date (up to 90 days).
+             * They become Expired, and the expiry sweep deletes them -- images included -- after
+             * the usual grace period. This happens at execution, not at the deletion request,
+             * because the owner can still cancel during the request's waiting period.
+             */
+            if (listingsMovedTo is null)
+            {
+                expiredListings =
+                    await _agencies.ExpireListingsOfErasedOwnerAsync(
+                        account.Id,
+                        now,
+                        cancellationToken);
+            }
+
+            /*
              * Push device tokens are install identifiers, not content the deletion rules keep:
              * drop them with the account so no notification can ring on the phone afterwards
              * and no identifier outlives the person (QA Phase 5, P5-D05).
@@ -372,7 +390,8 @@ public sealed class DeleteUserCommandHandler
                     userId = identity.IdentityId,
                     timestamp = now,
                     listingsTransferred = transferredListings,
-                    listingsTransferredTo = listingsMovedTo
+                    listingsTransferredTo = listingsMovedTo,
+                    listingsExpired = expiredListings
                 }),
             ct: cancellationToken);
 

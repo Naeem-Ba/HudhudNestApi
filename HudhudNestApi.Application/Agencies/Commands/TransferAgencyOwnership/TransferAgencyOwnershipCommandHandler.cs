@@ -4,6 +4,7 @@ using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
+using HudhudNestApi.Application.Agencies.Services;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Common.Exceptions;
@@ -14,18 +15,23 @@ namespace HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 public sealed class TransferAgencyOwnershipCommandHandler
     : IRequestHandler<TransferAgencyOwnershipCommand, AgencyDto>
 {
+    public const string NewOwnerNeedsPlanCode = "AGENCY_NEW_OWNER_NEEDS_PLAN";
+
     private readonly IAgencyRepository _agencies;
+    private readonly IAgencyEligibilityPolicy _eligibility;
     private readonly IAdminIdentityService _identity;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TransferAgencyOwnershipCommandHandler> _logger;
 
     public TransferAgencyOwnershipCommandHandler(
         IAgencyRepository agencies,
+        IAgencyEligibilityPolicy eligibility,
         IAdminIdentityService identity,
         IUnitOfWork unitOfWork,
         ILogger<TransferAgencyOwnershipCommandHandler> logger)
     {
         _agencies = agencies;
+        _eligibility = eligibility;
         _identity = identity;
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -59,6 +65,21 @@ public sealed class TransferAgencyOwnershipCommandHandler
         {
             throw new ConflictException(
                 "يجب أن يكون المالك الجديد عضواً في هذا المكتب قبل نقل الملكية إليه.");
+        }
+
+        // QA Phase 25 (P25-D03): the agency's listing quota follows the OWNER's plan. Handing the agency to a member
+        // with no paid plan left it unusable (403/409 on every publish) while the previous owner kept a paid plan
+        // that served nothing. Moving a subscription between two people is a billing act, not a side effect of a
+        // transfer, so the transfer waits until the new owner has a paid plan in force.
+        try
+        {
+            await _eligibility.EnsurePaidPlanAsync(request.NewOwnerUserId, cancellationToken);
+        }
+        catch (ForbiddenException ex) when (ex.Code == AgencyEligibilityPolicy.PaidPlanRequiredCode)
+        {
+            throw new ConflictException(
+                "لا يمكن نقل الملكية: المالك الجديد يحتاج خطة مدفوعة سارية أولاً، لأن حصة إعلانات المكتب تتبع خطة مالكه.",
+                NewOwnerNeedsPlanCode);
         }
 
         var now = DateTime.UtcNow;

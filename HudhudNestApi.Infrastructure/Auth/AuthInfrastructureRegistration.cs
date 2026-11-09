@@ -218,6 +218,8 @@ internal static class AuthInfrastructureRegistration
         IServiceCollection services)
     {
         services.AddScoped<IUserSecurityStampReader, IdentitySecurityStampReader>();
+        // One circuit for the whole process: the validator is scoped, the Redis outage is not (P25-D04).
+        services.AddSingleton<HudhudNestApi.Infrastructure.Caching.CacheCircuitBreaker>();
         services.AddScoped<IUserSecurityStampValidator, CachedSecurityStampValidator>();
         services.AddScoped<IUserSecurityStampCacheInvalidator, DistributedSecurityStampCacheInvalidator>();
     }

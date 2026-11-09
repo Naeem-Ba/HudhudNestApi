@@ -16,6 +16,9 @@ public sealed class NotificationHub : Hub
     public const string ReceiveNotificationEvent = "ReceiveNotification";
     public const string UnreadCountChangedEvent = "UnreadCountChanged";
 
+    /// <summary>A message arrived for the user: ids only, the open conversation page re-fetches (P25-D02).</summary>
+    public const string MessageReceivedEvent = "MessageReceived";
+
     /// <summary>Sent to every connection of the user when notifications were marked read elsewhere.</summary>
     public const string NotificationsReadEvent = "NotificationsRead";
 
