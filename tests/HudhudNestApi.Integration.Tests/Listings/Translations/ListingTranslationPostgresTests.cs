@@ -858,6 +858,29 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
         }
     }
 
+    [Fact(DisplayName = "Titles: a failing translation store degrades every title to 'unavailable' and never throws")]
+    public async Task Titles_StoreFailures_DegradeToUnavailable()
+    {
+        var id = await SeedAsync();
+        foreach (var failing in new[] { FaultyStore.Mode.Read, FaultyStore.Mode.Claim })
+        {
+            using var factory = _baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ITranslationProvider>();
+                services.AddSingleton<ITranslationProvider>(_provider);
+                services.RemoveAll<IListingTranslationStore>();
+                services.AddScoped<IListingTranslationStore>(sp =>
+                    new FaultyStore(ActivatorUtilities.CreateInstance<HudhudNestApi.Infrastructure.Translation.ListingTranslationStore>(sp), failing));
+            }));
+
+            var result = await TitlesAsync(factory, "en", ListingRef.ForProperty(id));
+
+            Assert.Equal("unavailable", result.Items.Single().State);
+            Assert.Null(result.Items.Single().Text);
+            Assert.Equal(0, _provider.Calls);
+        }
+    }
+
     private sealed class FaultyStore(IListingTranslationStore inner, FaultyStore.Mode mode) : IListingTranslationStore
     {
         public enum Mode { Read, Claim }
@@ -865,11 +888,22 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
         public Task<ListingTextSource?> GetPubliclyViewableTextAsync(ListingRef listing, DateTime nowUtc, CancellationToken ct) =>
             inner.GetPubliclyViewableTextAsync(listing, nowUtc, ct);
 
+        public Task<IReadOnlyDictionary<ListingRef, string>> GetPubliclyViewableTitlesAsync(
+            IReadOnlyCollection<ListingRef> listings, DateTime nowUtc, CancellationToken ct) =>
+            inner.GetPubliclyViewableTitlesAsync(listings, nowUtc, ct);
+
+        public Task<IReadOnlyDictionary<ListingRef, StoredListingTranslation>> GetTitleTranslationsAsync(
+            IReadOnlyCollection<ListingRef> listings, string targetLanguage, CancellationToken ct) =>
+            mode == Mode.Read ? throw new InvalidOperationException("store down") : inner.GetTitleTranslationsAsync(listings, targetLanguage, ct);
+
+        public Task<long> GetTitleCharactersUsedSinceAsync(DateTime sinceUtc, CancellationToken ct) =>
+            inner.GetTitleCharactersUsedSinceAsync(sinceUtc, ct);
+
         public Task<IReadOnlyList<StoredListingTranslation>> GetAsync(ListingRef listing, string targetLanguage, CancellationToken ct) =>
             mode == Mode.Read ? throw new InvalidOperationException("store down") : inner.GetAsync(listing, targetLanguage, ct);
 
-        public Task<IReadOnlyList<TranslationClaim?>> TryClaimAsync(
-            ListingRef listing, string targetLanguage, IReadOnlyList<TranslationClaimRequest> requests,
+        public Task<IReadOnlyList<IReadOnlyList<TranslationClaim?>>> TryClaimAsync(
+            IReadOnlyList<ListingClaimRequest> batch, string targetLanguage,
             int policyVersion, string provider, TimeSpan lease, DateTime nowUtc, CancellationToken ct) =>
             throw new InvalidOperationException("store down");
 
@@ -1089,6 +1123,311 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
         Assert.Equal(1, await ExecAsync(insert, Guid.NewGuid(), id, "tr", hash, "tamam"));
         await Assert.ThrowsAnyAsync<Exception>(() => ExecAsync(insert, Guid.NewGuid(), id, "es", hash, "ok"));
         await Assert.ThrowsAnyAsync<Exception>(() => ExecAsync(insert, Guid.NewGuid(), id, "TR", hash, "ok")); // codes are stored lower-case
+    }
+
+    // ── Titles of result lists (home page, search, short-stay list) ─────────────
+
+    private static async Task<ListingTitleTranslationsDto> TitlesAsync(
+        WebApplicationFactory<Program> factory, string lang, params ListingRef[] listings)
+    {
+        // A fresh scope per call = another visitor on another device.
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IListingTranslationService>()
+            .EnsureTitlesAsync(listings, lang, CancellationToken.None);
+    }
+
+    private Task<ListingTitleTranslationsDto> TitlesAsync(string lang, params ListingRef[] listings) =>
+        TitlesAsync(_factory, lang, listings);
+
+    [Fact(DisplayName = "Titles: a whole page is translated with ONE provider call and stored, and the next visitor reads it for free")]
+    public async Task Titles_OnePageOneProviderCall_ThenReused()
+    {
+        var a = await SeedAsync("شقة مفروشة في المزة");
+        var b = await SeedAsync("فيلا مع حديقة في دمشق");
+        var c = await SeedAsync("محل تجاري في الحمرا");
+        var refs = new[] { ListingRef.ForProperty(a), ListingRef.ForProperty(b), ListingRef.ForProperty(c) };
+
+        var first = await TitlesAsync("en", refs);
+
+        Assert.Equal("ready", first.Status);
+        Assert.Equal(3, first.Items.Count);
+        Assert.All(first.Items, i => Assert.Equal("ready", i.State));
+        Assert.Equal("[en] شقة مفروشة في المزة", first.Items.Single(i => i.Id == a).Text);
+        Assert.Equal(1, _provider.Calls);
+        Assert.Equal(3, _provider.Log.Single().Texts.Count);
+        Assert.Equal("ar", _provider.Log.Single().Source);
+
+        var second = await TitlesAsync("en", refs);
+        Assert.Equal("ready", second.Status);
+        Assert.Equal(first.Items.Select(i => i.Text), second.Items.Select(i => i.Text));
+        Assert.Equal(1, _provider.Calls);
+
+        // Another server instance with its own provider reads the same stored rows.
+        var other = new FakeProvider();
+        using var restarted = Build(other);
+        Assert.All((await TitlesAsync(restarted, "en", refs)).Items, i => Assert.Equal("ready", i.State));
+        Assert.Equal(0, other.Calls);
+
+        Assert.Equal(3, (await RowsAsync()).Count(r => r.Field == ListingTranslationField.Title && r.Status == ListingTranslationStatus.Completed));
+    }
+
+    [Fact(DisplayName = "Titles: only the missing ones are sent, and a title already in the visitor's language is never sent")]
+    public async Task Titles_OnlyMissingAreSent_SameLanguageIsFree()
+    {
+        var arabic = await SeedAsync("شقة مفروشة في المزة");
+        var english = await SeedAsync("Furnished apartment in Mazzeh with a balcony");
+        var refs = new[] { ListingRef.ForProperty(arabic), ListingRef.ForProperty(english) };
+
+        var result = await TitlesAsync("en", refs);
+
+        Assert.Equal("ready", result.Items.Single(i => i.Id == arabic).State);
+        Assert.Equal("same_language", result.Items.Single(i => i.Id == english).State);
+        Assert.Null(result.Items.Single(i => i.Id == english).Text);
+        Assert.Equal(1, _provider.Calls);
+        Assert.Single(_provider.Log.Single().Texts);
+
+        // A new listing joins the page: only that one is sent.
+        var fresh = await SeedAsync("بيت عربي قديم في باب توما");
+        var next = await TitlesAsync("en", refs.Append(ListingRef.ForProperty(fresh)).ToArray());
+        Assert.All(next.Items, i => Assert.NotEqual("pending", i.State));
+        Assert.Equal(2, _provider.Calls);
+        Assert.Equal("بيت عربي قديم في باب توما", _provider.Log.Last().Texts.Single());
+    }
+
+    [Fact(DisplayName = "Titles: each target language is its own stored translation")]
+    public async Task Titles_EachLanguageSeparate()
+    {
+        var id = await SeedAsync();
+        var refs = new[] { ListingRef.ForProperty(id) };
+
+        Assert.Equal("[en] " + ArabicTitle, (await TitlesAsync("en", refs)).Items.Single().Text);
+        Assert.Equal("[de] " + ArabicTitle, (await TitlesAsync("de", refs)).Items.Single().Text);
+        Assert.Equal("[tr] " + ArabicTitle, (await TitlesAsync("tr", refs)).Items.Single().Text);
+        Assert.Equal("same_language", (await TitlesAsync("ar", refs)).Items.Single().State);
+        Assert.Equal(3, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Titles: a listing that is missing, unpublished or deleted is reported per item and never translated; the rest still works")]
+    public async Task Titles_HiddenListings_AreNotTranslated()
+    {
+        var visible = await SeedAsync("شقة مفروشة في المزة");
+        var hidden = await SeedAsync("شقة غير منشورة", published: false);
+        var missing = Guid.NewGuid();
+
+        var result = await TitlesAsync("en",
+            ListingRef.ForProperty(visible), ListingRef.ForProperty(hidden), ListingRef.ForProperty(missing));
+
+        Assert.Equal("ready", result.Items.Single(i => i.Id == visible).State);
+        foreach (var id in new[] { hidden, missing })
+        {
+            var item = result.Items.Single(i => i.Id == id);
+            Assert.Equal("unavailable", item.State);
+            Assert.Equal("not_found", item.Reason);
+            Assert.Null(item.Text);
+        }
+        Assert.Single(_provider.Log.Single().Texts);
+        Assert.Empty((await RowsAsync(hidden)));
+    }
+
+    [Fact(DisplayName = "Titles: editing a title re-translates only that title; the other stored ones are untouched")]
+    public async Task Titles_EditInvalidatesOnlyThatTitle()
+    {
+        var a = await SeedAsync("شقة مفروشة في المزة");
+        var b = await SeedAsync("فيلا مع حديقة في دمشق");
+        var refs = new[] { ListingRef.ForProperty(a), ListingRef.ForProperty(b) };
+        await TitlesAsync("en", refs);
+        Assert.Equal(1, _provider.Calls);
+
+        await EditAsync(a, p => p.UpdateTitle("شقة جديدة بإطلالة على الجبل"));
+        var result = await TitlesAsync("en", refs);
+
+        Assert.Equal("[en] شقة جديدة بإطلالة على الجبل", result.Items.Single(i => i.Id == a).Text);
+        Assert.Equal("[en] فيلا مع حديقة في دمشق", result.Items.Single(i => i.Id == b).Text);
+        Assert.Equal(2, _provider.Calls);
+        Assert.Single(_provider.Log.Last().Texts);
+    }
+
+    [Fact(DisplayName = "Titles: many visitors loading the same page at once cause one provider call in total")]
+    public async Task Titles_ConcurrentPages_CallTheProviderOnce()
+    {
+        var a = await SeedAsync("شقة مفروشة في المزة");
+        var b = await SeedAsync("فيلا مع حديقة في دمشق");
+        var refs = new[] { ListingRef.ForProperty(a), ListingRef.ForProperty(b) };
+        _provider.Behavior = async (texts, src, target, ct) =>
+        {
+            await Task.Delay(300, ct);
+            return FakeProvider.Echo(texts, src, target);
+        };
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => TitlesAsync("en", refs)));
+
+        Assert.Equal(1, _provider.Calls);
+        // Whoever did not win the claim is told to ask again; nobody gets an error or a wrong text.
+        Assert.All(results.SelectMany(r => r.Items), i => Assert.Contains(i.State, new[] { "ready", "pending" }));
+        Assert.Contains(results, r => r.Items.All(i => i.State == "ready"));
+
+        var settled = await TitlesAsync("en", refs);
+        Assert.All(settled.Items, i => Assert.Equal("ready", i.State));
+        Assert.Equal(1, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Titles: a title translated for the list is reused when the listing is opened - only the description is sent then")]
+    public async Task Titles_AreReusedByTheDetailPage()
+    {
+        var id = await SeedAsync();
+        await TitlesAsync("en", ListingRef.ForProperty(id));
+        Assert.Equal(1, _provider.Calls);
+
+        var detail = await EnsureAsync(id, "en");
+
+        Assert.Equal("ready", detail!.Status);
+        Assert.Equal($"[en] {ArabicTitle}", detail.Title.Text);
+        Assert.Equal($"[en] {ArabicDescription}", detail.Description.Text);
+        Assert.Equal(2, _provider.Calls);
+        Assert.Equal(ArabicDescription, _provider.Log.Last().Texts.Single());
+    }
+
+    [Fact(DisplayName = "Titles: short-stay listings are translated in the same call as sale/rent ones")]
+    public async Task Titles_ShortStayAndProperty_Together()
+    {
+        var property = await SeedAsync("شقة مفروشة في المزة");
+        var shortStay = await SeedShortStayAsync("بيت صيفي قرب الشاطئ");
+
+        var result = await TitlesAsync("en", ListingRef.ForProperty(property), ListingRef.ForShortStay(shortStay));
+
+        Assert.Equal("ready", result.Items.Single(i => i.Id == property).State);
+        var item = result.Items.Single(i => i.Id == shortStay);
+        Assert.Equal("short-stay", item.Kind);
+        Assert.Equal("[en] بيت صيفي قرب الشاطئ", item.Text);
+        Assert.Equal(1, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Titles: provider failure, an exception or no provider only leave the original titles; no success is stored")]
+    public async Task Titles_ProviderTrouble_NeverStoresASuccess()
+    {
+        var id = await SeedAsync();
+        var refs = new[] { ListingRef.ForProperty(id) };
+
+        _provider.Behavior = (_, _, _, _) => Task.FromResult(TranslationBatchResult.Fail(TranslationFailureKind.Transient));
+        var failed = await TitlesAsync("en", refs);
+        Assert.Equal("unavailable", failed.Items.Single().State);
+        Assert.Null(failed.Items.Single().Text);
+
+        _provider.Behavior = (_, _, _, _) => throw new InvalidOperationException("provider exploded");
+        var thrown = await TitlesAsync("de", refs);
+        Assert.Equal("unavailable", thrown.Items.Single().State);
+
+        _provider.Available = false;
+        var none = await TitlesAsync("tr", refs);
+        Assert.Equal("unavailable", none.Items.Single().State);
+        Assert.Equal("disabled", none.Items.Single().Reason);
+
+        Assert.DoesNotContain(await RowsAsync(id), r => r.Status == ListingTranslationStatus.Completed);
+    }
+
+    [Fact(DisplayName = "Titles: the list-title monthly limit stops list translation but stored titles are still served")]
+    public async Task Titles_MonthlyTitleLimit_StopsNewButServesStored()
+    {
+        var first = await SeedAsync("شقة مفروشة في المزة");
+        var second = await SeedAsync("فيلا مع حديقة في دمشق");
+        var third = await SeedAsync("محل تجاري في الحمرا");
+
+        // Room for the first title only (each title here is about 20 characters).
+        using var limited = Build(_provider, new Dictionary<string, string?>
+        {
+            ["ListingTranslation:ListTitleMonthlyCharacterLimit"] = "25"
+        });
+        var one = await TitlesAsync(limited, "en", ListingRef.ForProperty(first));
+        Assert.Equal("ready", one.Items.Single().State);
+
+        var page = await TitlesAsync(limited, "en",
+            ListingRef.ForProperty(first), ListingRef.ForProperty(second), ListingRef.ForProperty(third));
+
+        Assert.Equal("ready", page.Items.Single(i => i.Id == first).State);   // stored, free
+        Assert.All(new[] { second, third }, id =>
+        {
+            var item = page.Items.Single(i => i.Id == id);
+            Assert.Equal("unavailable", item.State);
+            Assert.Equal("quota", item.Reason);
+        });
+        Assert.Equal(1, _provider.Calls);
+
+        // Opening a listing is not limited by the title limit.
+        var detail = await EnsureAsync(limited, second, "en");
+        Assert.Equal("ready", detail!.Status);
+    }
+
+    [Fact(DisplayName = "Titles: the hard monthly limit also applies and costs nothing when exhausted")]
+    public async Task Titles_HardMonthlyLimit()
+    {
+        var id = await SeedAsync();
+        using var tiny = Build(_provider, new Dictionary<string, string?>
+        {
+            ["ListingTranslation:MonthlyCharacterLimit"] = "5"
+        });
+
+        var result = await TitlesAsync(tiny, "en", ListingRef.ForProperty(id));
+
+        Assert.Equal("unavailable", result.Items.Single().State);
+        Assert.Equal("quota", result.Items.Single().Reason);
+        Assert.Equal(0, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Titles: the kill switches work - TitleBatchEnabled off serves nothing, CreationEnabled off serves stored titles only")]
+    public async Task Titles_KillSwitches()
+    {
+        var stored = await SeedAsync("شقة مفروشة في المزة");
+        var fresh = await SeedAsync("فيلا مع حديقة في دمشق");
+        await TitlesAsync("en", ListingRef.ForProperty(stored));
+        Assert.Equal(1, _provider.Calls);
+
+        using var noCreate = Build(_provider, new Dictionary<string, string?> { ["ListingTranslation:CreationEnabled"] = "false" });
+        var served = await TitlesAsync(noCreate, "en", ListingRef.ForProperty(stored), ListingRef.ForProperty(fresh));
+        Assert.Equal("ready", served.Items.Single(i => i.Id == stored).State);
+        Assert.Equal("unavailable", served.Items.Single(i => i.Id == fresh).State);
+        Assert.Equal(1, _provider.Calls);
+
+        using var off = Build(_provider, new Dictionary<string, string?> { ["ListingTranslation:TitleBatchEnabled"] = "false" });
+        var disabled = await TitlesAsync(off, "en", ListingRef.ForProperty(stored));
+        Assert.Equal("unavailable", disabled.Status);
+        Assert.Equal("disabled", disabled.Items.Single().Reason);
+        Assert.Equal(1, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Titles: the HTTP contract - validation, no-store and the response shape")]
+    public async Task Titles_HttpContract()
+    {
+        var id = await SeedAsync();
+        using var client = _factory.CreateClient();
+        static StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=fr",
+            Json($$"""{"items":[{"kind":"property","id":"{{id}}"}]}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles",
+            Json($$"""{"items":[{"kind":"property","id":"{{id}}"}]}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=en", Json("""{"items":[]}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=en", Json("{}"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=en",
+            Json($$"""{"items":[{"kind":"villa","id":"{{id}}"}]}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=en",
+            Json("""{"items":[{"kind":"property","id":"00000000-0000-0000-0000-000000000000"}]}"""))).StatusCode);
+
+        var tooMany = string.Join(",", Enumerable.Range(0, 31).Select(_ => $$"""{"kind":"property","id":"{{Guid.NewGuid()}}"}"""));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/listing-translations/titles?lang=en", Json($$"""{"items":[{{tooMany}}]}"""))).StatusCode);
+        Assert.Equal(0, _provider.Calls);
+
+        var response = await client.PostAsync("/api/listing-translations/titles?lang=EN-us",
+            Json($$"""{"items":[{"kind":"Property","id":"{{id}}"},{"kind":"short-stay","id":"{{Guid.NewGuid()}}"}]}"""));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("en", body.GetProperty("targetLanguage").GetString());
+        var items = body.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(2, items.Count);
+        Assert.Equal("ready", items[0].GetProperty("state").GetString());
+        Assert.Equal($"[en] {ArabicTitle}", items[0].GetProperty("text").GetString());
+        Assert.Equal("property", items[0].GetProperty("kind").GetString());
+        Assert.Equal("not_found", items[1].GetProperty("reason").GetString());
     }
 
     private sealed class FakeProvider : ITranslationProvider

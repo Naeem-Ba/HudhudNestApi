@@ -42,6 +42,88 @@ public sealed class ListingTranslationStore : IListingTranslationStore
         };
     }
 
+    public async Task<IReadOnlyDictionary<ListingRef, string>> GetPubliclyViewableTitlesAsync(
+        IReadOnlyCollection<ListingRef> listings, DateTime nowUtc, CancellationToken ct)
+    {
+        var result = new Dictionary<ListingRef, string>();
+
+        var propertyIds = listings.Where(l => l.Kind == ListingTranslationSubject.Property).Select(l => l.Id).Distinct().ToList();
+        if (propertyIds.Count > 0)
+        {
+            var rows = await _db.Properties
+                .AsNoTracking()
+                .Where(p => propertyIds.Contains(p.Id))
+                .Where(Property.PubliclyViewable(nowUtc))
+                .Select(p => new { p.Id, p.Title })
+                .ToListAsync(ct);
+            foreach (var row in rows) result[ListingRef.ForProperty(row.Id)] = row.Title;
+        }
+
+        var shortStayIds = listings.Where(l => l.Kind == ListingTranslationSubject.ShortStay).Select(l => l.Id).Distinct().ToList();
+        if (shortStayIds.Count > 0)
+        {
+            var rows = await _db.ShortStayListings
+                .AsNoTracking()
+                .Where(l => shortStayIds.Contains(l.Id) && l.IsPublished)
+                .Select(l => new { l.Id, l.Title })
+                .ToListAsync(ct);
+            foreach (var row in rows) result[ListingRef.ForShortStay(row.Id)] = row.Title;
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyDictionary<ListingRef, StoredListingTranslation>> GetTitleTranslationsAsync(
+        IReadOnlyCollection<ListingRef> listings, string targetLanguage, CancellationToken ct)
+    {
+        var result = new Dictionary<ListingRef, StoredListingTranslation>();
+
+        var propertyIds = listings.Where(l => l.Kind == ListingTranslationSubject.Property).Select(l => l.Id).Distinct().ToList();
+        if (propertyIds.Count > 0)
+        {
+            var rows = await _db.ListingTranslations
+                .AsNoTracking()
+                .Where(t => t.TargetLanguage == targetLanguage && t.Field == ListingTranslationField.Title
+                            && t.PropertyId != null && propertyIds.Contains(t.PropertyId.Value))
+                .Select(t => new
+                {
+                    Key = t.PropertyId!.Value,
+                    Row = new StoredListingTranslation(
+                        t.Id, t.Field, t.Status, t.SourceHash, t.PolicyVersion, t.SourceLanguage, t.TranslatedText,
+                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError)
+                })
+                .ToListAsync(ct);
+            foreach (var row in rows) result[ListingRef.ForProperty(row.Key)] = row.Row;
+        }
+
+        var shortStayIds = listings.Where(l => l.Kind == ListingTranslationSubject.ShortStay).Select(l => l.Id).Distinct().ToList();
+        if (shortStayIds.Count > 0)
+        {
+            var rows = await _db.ListingTranslations
+                .AsNoTracking()
+                .Where(t => t.TargetLanguage == targetLanguage && t.Field == ListingTranslationField.Title
+                            && t.ShortStayListingId != null && shortStayIds.Contains(t.ShortStayListingId.Value))
+                .Select(t => new
+                {
+                    Key = t.ShortStayListingId!.Value,
+                    Row = new StoredListingTranslation(
+                        t.Id, t.Field, t.Status, t.SourceHash, t.PolicyVersion, t.SourceLanguage, t.TranslatedText,
+                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError)
+                })
+                .ToListAsync(ct);
+            foreach (var row in rows) result[ListingRef.ForShortStay(row.Key)] = row.Row;
+        }
+
+        return result;
+    }
+
+    public async Task<long> GetTitleCharactersUsedSinceAsync(DateTime sinceUtc, CancellationToken ct)
+        => await _db.ListingTranslations
+            .AsNoTracking()
+            .Where(t => t.Field == ListingTranslationField.Title && t.UpdatedAt >= sinceUtc
+                        && (t.Status == ListingTranslationStatus.Completed || t.Status == ListingTranslationStatus.SameLanguage))
+            .SumAsync(t => (long)t.SourceCharacters, ct);
+
     public async Task<IReadOnlyList<StoredListingTranslation>> GetAsync(ListingRef listing, string targetLanguage, CancellationToken ct)
     {
         var query = _db.ListingTranslations.AsNoTracking().Where(t => t.TargetLanguage == targetLanguage);
@@ -80,21 +162,29 @@ public sealed class ListingTranslationStore : IListingTranslationStore
         _ => throw new ArgumentOutOfRangeException(nameof(listing))
     };
 
-    public async Task<IReadOnlyList<TranslationClaim?>> TryClaimAsync(
-        ListingRef listing, string targetLanguage, IReadOnlyList<TranslationClaimRequest> requests,
+    public async Task<IReadOnlyList<IReadOnlyList<TranslationClaim?>>> TryClaimAsync(
+        IReadOnlyList<ListingClaimRequest> batch, string targetLanguage,
         int policyVersion, string provider, TimeSpan lease, DateTime nowUtc, CancellationToken ct)
     {
-        var claims = new TranslationClaim?[requests.Count];
+        var claims = batch.Select(b => new TranslationClaim?[b.Requests.Count]).ToArray();
 
-        // One short transaction under a per-(listing, language) advisory lock: the fields of a request are
-        // claimed together or not at all relative to any other request for the same listing and language.
+        // One short transaction. The advisory locks (one per listing and language) are taken in a fixed order, so
+        // concurrent batches queue up behind each other instead of each winning part of the same set, and cannot deadlock.
+        // Inside it the fields of a listing are claimed together or not at all relative to any other request.
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        await ExecuteAsync(
-            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", ct,
-            P("key", $"listing-translation:{listing.Kind}:{listing.Id:N}:{targetLanguage}"));
+        foreach (var key in batch
+                     .Select(b => $"listing-translation:{b.Listing.Kind}:{b.Listing.Id:N}:{targetLanguage}")
+                     .Distinct(StringComparer.Ordinal)
+                     .OrderBy(k => k, StringComparer.Ordinal))
+        {
+            await ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", ct, P("key", key));
+        }
 
-        for (var i = 0; i < requests.Count; i++)
-            claims[i] = await TryClaimOneAsync(listing, targetLanguage, requests[i], policyVersion, provider, lease, nowUtc, ct);
+        for (var l = 0; l < batch.Count; l++)
+        {
+            for (var i = 0; i < batch[l].Requests.Count; i++)
+                claims[l][i] = await TryClaimOneAsync(batch[l].Listing, targetLanguage, batch[l].Requests[i], policyVersion, provider, lease, nowUtc, ct);
+        }
 
         await transaction.CommitAsync(ct);
         return claims;
