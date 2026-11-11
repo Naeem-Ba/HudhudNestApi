@@ -4,7 +4,7 @@ using HudhudNestApi.Domain.Users.Constants;
 namespace HudhudNestApi.Application.Auth.Commands.ForgotPassword;
 
 /// <summary>
-/// The password-reset message in the reader's language (ar / en / de). An unknown or missing
+/// The password-reset message in the reader's language (ar / en / de / tr). An unknown or missing
 /// language receives Arabic, the product's default display language. The product is called HudhudNest (the message
 /// used to say "HudhudNestApi", the repository name).
 /// </summary>
@@ -17,6 +17,7 @@ public static class PasswordResetEmailTemplate
     {
         SupportedPreferences.Arabic => "إعادة تعيين كلمة المرور في هدهد نيست",
         SupportedPreferences.German => "HudhudNest: Passwort zurücksetzen",
+        SupportedPreferences.Turkish => "HudhudNest: Parolanızı sıfırlayın",
         _ => "Reset your password",
     };
 
@@ -42,6 +43,13 @@ public static class PasswordResetEmailTemplate
                 "Wir haben eine Anfrage erhalten, das Passwort Ihres HudhudNest-Kontos zurückzusetzen.",
                 "Passwort zurücksetzen",
                 "Wenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren – es ändert sich nichts."),
+            SupportedPreferences.Turkish => (
+                "ltr",
+                "left",
+                name is null ? "Merhaba," : $"Merhaba {name},",
+                "HudhudNest hesabınızın parolasını sıfırlamak için bir talep aldık.",
+                "Parolanızı sıfırlayın",
+                "Bu talebi siz yapmadıysanız bu e-postayı güvenle yok sayabilirsiniz, hiçbir şey değişmez."),
             _ => (
                 "ltr",
                 "left",

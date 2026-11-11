@@ -45,7 +45,7 @@ public sealed class ListingTranslationsController : ControllerBase
     {
         var language = SupportedPreferences.NormalizeLanguage(lang);
         if (language is null)
-            return BadRequest(new { message = "lang must be one of: ar, de, en." });
+            return BadRequest(new { message = "lang must be one of: ar, de, en, tr." });
 
         var result = await _mediator.Send(new GetListingTranslationQuery(listing, language), ct);
         if (result is null) return NotFound();

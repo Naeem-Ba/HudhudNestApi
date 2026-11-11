@@ -66,7 +66,7 @@ public sealed class ListingTranslation
     public ShortStayListing? ShortStayListing { get; set; }
     public ListingTranslationField Field { get; set; }
 
-    /// <summary>"ar", "de" or "en".</summary>
+    /// <summary>"ar", "de", "en" or "tr".</summary>
     public string TargetLanguage { get; set; } = string.Empty;
 
     /// <summary>Language the source text was in (detected locally or reported by the provider); null while unknown.</summary>

@@ -158,7 +158,7 @@ public class LocationAlias
     public string Name { get; set; } = string.Empty;
     public string NormalizedName { get; set; } = string.Empty;
 
-    /// <summary>"ar", "en", "de" or null when the script is mixed or unknown.</summary>
+    /// <summary>"ar", "en", "de", "tr" or null when the script is mixed or unknown.</summary>
     public string? Language { get; set; }
 
     public LocationAliasKind Kind { get; set; }

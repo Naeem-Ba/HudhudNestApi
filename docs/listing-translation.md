@@ -1,15 +1,15 @@
 # Automatic listing translation
 
 Translates a listing's **title**, **description** and (sale/rent) **street** (not other structured data, not user messages) between
-Arabic, German and English, stores the result permanently in PostgreSQL and reuses it for every user.
+Arabic, German, English and Turkish, stores the result permanently in PostgreSQL and reuses it for every user.
 Covers sale/rent listings and short-stay listings.
 
 ## Endpoints
 
 | Listing kind | Endpoint |
 |---|---|
-| Sale / rent | `POST /api/properties/{id}/translation?lang=ar\|de\|en` |
-| Short-stay | `POST /api/short-stay/listings/{id}/translation?lang=ar\|de\|en` |
+| Sale / rent | `POST /api/properties/{id}/translation?lang=ar\|de\|en\|tr` |
+| Short-stay | `POST /api/short-stay/listings/{id}/translation?lang=ar\|de\|en\|tr` |
 
 Anonymous, rate limit `listing-translation` (30/min per client), `Cache-Control: no-store`. POST on
 purpose: a first call can spend provider quota and must not be triggered by prefetchers. The listing
@@ -27,7 +27,8 @@ state. 404 when the listing is missing, deleted, unpublished, expired or taken d
 - **City and district are not machine-translated.** The listing stores them as text in the owner's language;
   the app re-resolves the stored governorate/district ids (or, for older listings, the stored text) against
   the fixed Arabic/English names of the `Governorates`/`Districts` tables (`LocationNamesService`). German
-  uses the English name (no German column). Unknown places are shown as stored.
+  uses the English name (no German column); Turkish also uses the English name (no Turkish column, place
+  names are not translated). Unknown places are shown as stored.
 
 ## Storage and validity
 
@@ -60,6 +61,22 @@ instances; a crashed instance's claim expires after `ClaimLeaseSeconds`.
   (bump to invalidate everything). A store/database error answers `unavailable`, never a 500.
 - Text above `MaxFieldCharacters` (6000) or of unclassifiable language is left alone.
 
+## Turkish (tr)
+
+Turkish is a fourth target **and** source language of this system. It is independent of the UI language
+files (`tr.json` in the app): the UI is translated by people/files, listing text is translated by the provider.
+
+- `SupportedPreferences.Languages` = ar, en, de, tr; the endpoint accepts `tr` / `tr-TR`.
+- `ListingLanguageDetector` recognises Turkish (letters ğ ı ş İ, ç weakly, a Turkish word list, upper-case
+  `KİRALIK`/`KIRALIK`, text typed without Turkish letters). ö/ü alone stay ambiguous with German and are
+  classified `latin`, which lets the provider detect the source once (the answer is stored).
+- DeepL: source and target `TR`.
+- Database: `CK_ListingTranslations_TargetLanguage` allows `'tr'` (migration `AddTurkishSupport`).
+- Same rules as every other language: source hash invalidation, one provider call under concurrency, original
+  text always available, provider failure never blocks the listing, quota/kill-switches apply.
+- Tests: `ListingTranslationPostgresTests` (Turkish_* scenarios on real PostgreSQL), `ListingLanguageDetectorTests`,
+  `DeepLTranslationProviderTests`.
+
 ## Provider
 
 `ITranslationProvider` (batch). Default `None`: nothing is sent anywhere. To enable DeepL set, on the server
@@ -69,12 +86,12 @@ translates nothing. The app never holds a key.
 
 ## Rollout (manual)
 
-1. Run the Migrator (`AddListingTranslations`, `ListingTranslationsShortStay`, `ListingTranslationStreetField`; all additive).
+1. Run the Migrator (`AddListingTranslations`, `ListingTranslationsShortStay`, `ListingTranslationStreetField`; all additive; `AddTurkishSupport` widens the language check and rebuilds `Properties.SearchText`, see docs/turkish-language.md).
 2. Deploy the API.
 3. Set the provider variables; test on Staging with a real key (not yet done by anyone).
 4. Release the app (main -> release, Netlify publish; new Android build for the native app).
 
 ## Not verified
 
-No real provider call has ever been made (no key). DeepL's Arabic support and Free-plan terms for this use
+No real provider call has ever been made (no key). DeepL's Arabic and Turkish support and Free-plan terms for this use
 are to be confirmed by the owner. Translation quality, and the real-device/RTL look, are not measured.

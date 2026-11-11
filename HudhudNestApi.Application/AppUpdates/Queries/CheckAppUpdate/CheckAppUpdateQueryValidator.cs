@@ -5,7 +5,7 @@ namespace HudhudNestApi.Application.AppUpdates.Queries.CheckAppUpdate;
 
 public sealed class CheckAppUpdateQueryValidator : AbstractValidator<CheckAppUpdateQuery>
 {
-    private static readonly string[] SupportedLanguages = ["ar", "en", "de"];
+    private static readonly string[] SupportedLanguages = ["ar", "en", "de", "tr"];
 
     public CheckAppUpdateQueryValidator()
     {
@@ -18,6 +18,6 @@ public sealed class CheckAppUpdateQueryValidator : AbstractValidator<CheckAppUpd
 
         RuleFor(x => x.Language)
             .Must(lang => lang is null || SupportedLanguages.Contains(lang))
-            .WithMessage("Language must be one of ar, en, de.");
+            .WithMessage("Language must be one of ar, en, de, tr.");
     }
 }

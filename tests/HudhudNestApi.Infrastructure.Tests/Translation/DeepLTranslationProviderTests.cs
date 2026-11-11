@@ -49,6 +49,25 @@ public sealed class DeepLTranslationProviderTests
         Assert.Contains("\"source_lang\":\"AR\"", sent.Body);
     }
 
+    [Fact(DisplayName = "Turkish is sent as TR both as source and as target, and its detected source is stored as tr")]
+    public async Task Turkish()
+    {
+        var handler = new Handler(_ => Task.FromResult(Json(HttpStatusCode.OK,
+            """{"translations":[{"detected_source_language":"TR","text":"Kiralık daire"}]}""")));
+
+        var toTurkish = await Make(handler).TranslateAsync(["Apartment for rent"], "en", "tr", CancellationToken.None);
+        var fromTurkish = await Make(handler).TranslateAsync(["Kiralık daire"], "tr", "ar", CancellationToken.None);
+
+        Assert.Null(toTurkish.Failure);
+        Assert.Equal("tr", toTurkish.Items![0].DetectedSourceLanguage);
+        Assert.Null(fromTurkish.Failure);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains("\"target_lang\":\"TR\"", handler.Requests[0].Body);
+        Assert.Contains("\"source_lang\":\"EN\"", handler.Requests[0].Body);
+        Assert.Contains("\"source_lang\":\"TR\"", handler.Requests[1].Body);
+        Assert.Contains("\"target_lang\":\"AR\"", handler.Requests[1].Body);
+    }
+
     [Fact(DisplayName = "Without a source hint the vendor detects it; a Pro key uses the Pro endpoint")]
     public async Task AutoDetectAndProEndpoint()
     {

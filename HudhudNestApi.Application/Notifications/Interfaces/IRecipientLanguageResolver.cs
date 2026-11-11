@@ -7,7 +7,7 @@ namespace HudhudNestApi.Application.Notifications.Interfaces;
 public interface IRecipientLanguageResolver
 {
     /// <summary>
-    /// "ar" | "en" | "de". The language the account holder explicitly chose; for an account that
+    /// "ar" | "en" | "de" | "tr". The language the account holder explicitly chose; for an account that
     /// never chose one (or that cannot be found) the product fallback, so existing users keep
     /// receiving exactly what they received before preferences were synced.
     /// </summary>

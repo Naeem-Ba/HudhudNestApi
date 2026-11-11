@@ -13,7 +13,7 @@ using HudhudNestApi.Infrastructure.Identity.Entities;
 namespace HudhudNestApi.Infrastructure.Admin;
 
 /// <summary>
-/// Email notice (ar/en/de, the reader's own language) for role changes, disabling and re-enabling of an
+/// Email notice (ar/en/de/tr, the reader's own language) for role changes, disabling and re-enabling of an
 /// account: one mail to the account owner and one to each other active administrator.
 /// </summary>
 public sealed class AdminActionEmailNotifier : IAdminActionNotifier
@@ -109,6 +109,9 @@ public sealed class AdminActionEmailNotifier : IAdminActionNotifier
             (SupportedPreferences.German, AdminAccountAction.RoleChanged) => "Änderung der Rollen",
             (SupportedPreferences.German, AdminAccountAction.Disabled) => "Deaktivierung",
             (SupportedPreferences.German, _) => "Reaktivierung",
+            (SupportedPreferences.Turkish, AdminAccountAction.RoleChanged) => "rol değişikliği",
+            (SupportedPreferences.Turkish, AdminAccountAction.Disabled) => "devre dışı bırakma",
+            (SupportedPreferences.Turkish, _) => "yeniden etkinleştirme",
             (_, AdminAccountAction.RoleChanged) => "role change",
             (_, AdminAccountAction.Disabled) => "disabling",
             _ => "re-enabling"
@@ -126,6 +129,11 @@ public sealed class AdminActionEmailNotifier : IAdminActionNotifier
                 forOwner
                     ? $"Ein Administrator ({actor}) hat bei Ihrem HudhudNest-Konto folgende Aktion ausgeführt: {verb}.{(d is null ? "" : $"<br>Details: {d}")}<br>Falls Sie das nicht erwartet haben, wenden Sie sich umgehend an den Support."
                     : $"Der Administrator {actor} hat für das Konto {target} ausgeführt: {verb}.{(d is null ? "" : $"<br>Details: {d}")}<br>Falls das nicht beabsichtigt war, prüfen Sie sofort das Audit-Protokoll."),
+            SupportedPreferences.Turkish => (
+                forOwner ? $"Güvenlik bildirimi: hesabınız için {verb}" : $"Yönetici bildirimi: {target} için {verb}",
+                forOwner
+                    ? $"Bir yönetici ({actor}), HudhudNest hesabınızda şu işlemi gerçekleştirdi: {verb}.{(d is null ? "" : $"<br>Ayrıntılar: {d}")}<br>Bunu beklemiyorsanız hemen destek ekibiyle iletişime geçin."
+                    : $"Yönetici {actor}, {target} hesabı için şu işlemi gerçekleştirdi: {verb}.{(d is null ? "" : $"<br>Ayrıntılar: {d}")}<br>Bu işlem kasıtlı değilse denetim kaydını hemen inceleyin."),
             _ => (
                 forOwner ? $"Security notice: {verb} of your account" : $"Admin notice: {verb} for {target}",
                 forOwner

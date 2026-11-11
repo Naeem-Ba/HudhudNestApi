@@ -182,6 +182,61 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
         Assert.Equal(["three"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "%" })));            // a lone % is not "match everything"
     }
 
+    [Fact(DisplayName = "Turkish place names are found however they are typed: dotted/dotless I, upper/lower case, with or without Turkish letters")]
+    public async Task KeywordSearch_Turkish_CasingAndLetters()
+    {
+        await AddAsync("istanbul", description: "Kiralık daire İstanbul Şişli merkezde");
+        await AddAsync("cankaya", description: "Satılık daire Çankaya Ankara, ÇANKAYA'da");
+        await AddAsync("igdir", description: "Iğdır şehir merkezi, Güneş mahallesi");
+        await AddAsync("cagri", description: "Çağrı Bey sokağı, ÇAĞRI sokak");
+        await AddAsync("uskudar", description: "Üsküdar sahil, ÜSKÜDAR iskele");
+        await AddAsync("english", description: "Modern flat in Istanbul near the park"); // plain ASCII "Istanbul"
+
+        // Every way a user may type İstanbul: both Istanbuls (Turkish and plain ASCII) are the same word.
+        var istanbulHits = new[] { "İstanbul", "istanbul", "ISTANBUL", "İSTANBUL", "Istanbul" };
+        foreach (var typed in istanbulHits)
+            Assert.Equal(["english", "istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        foreach (var typed in new[] { "Şişli", "şişli", "ŞİŞLİ", "sisli", "SISLI" })
+            Assert.Equal(["istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        foreach (var typed in new[] { "Çankaya", "çankaya", "ÇANKAYA", "cankaya", "CANKAYA" })
+            Assert.Equal(["cankaya"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        foreach (var typed in new[] { "Iğdır", "IĞDIR", "ığdır", "igdir", "IGDIR", "Igdir" })
+            Assert.Equal(["igdir"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        foreach (var typed in new[] { "Güneş", "güneş", "GÜNEŞ", "günes" })
+            Assert.Equal(["igdir"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        foreach (var typed in new[] { "Çağrı", "çağrı", "ÇAĞRI", "cagri", "CAGRI" })
+            Assert.Equal(["cagri"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        // ö/ü are shared with German and deliberately not folded: the exact letter, in any case, matches.
+        foreach (var typed in new[] { "Üsküdar", "üsküdar", "ÜSKÜDAR" })
+            Assert.Equal(["uskudar"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
+
+        // Several words, in any order, and a word that is not there.
+        Assert.Equal(["istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "ŞİŞLİ kiralık istanbul" })));
+        Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "istanbul ankara" })));
+    }
+
+    [Fact(DisplayName = "PostgreSQL's generated SearchText folds Turkish letters exactly as the C# normaliser does")]
+    public async Task SearchText_Turkish_MatchesTheCSharpNormaliser()
+    {
+        const string description = "İstanbul Iğdır ığdır Şişli ŞİŞLİ Çankaya Güneş Çağrı Üsküdar Köln Straße";
+        var id = await AddAsync("turkish-fold", description: description);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.Properties.AsNoTracking().SingleAsync(p => p.Id == id);
+
+        static string Collapse(string text) => System.Text.RegularExpressions.Regex.Replace(text.ToLowerInvariant(), @"\s+", " ").Trim();
+        var expected = SearchTextNormalizer.Normalize($"{row.Title} {row.Description} {row.City} {row.Region} {row.DistrictText} {row.NeighborhoodText}");
+        Assert.Equal(Collapse(expected), Collapse(row.SearchText));
+        Assert.Contains("istanbul igdir igdir sisli sisli cankaya günes cagri üsküdar köln straße", Collapse(row.SearchText));
+    }
+
     [Fact(DisplayName = "PostgreSQL's generated SearchText equals the C# normalisation, so both halves of the rule cannot drift (P7-D05)")]
     public async Task SearchText_MatchesTheCSharpNormaliser()
     {

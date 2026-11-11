@@ -7,6 +7,6 @@ namespace HudhudNestApi.Application.Auth.Interfaces;
 /// </summary>
 public interface ISecurityAlertLanguageResolver
 {
-    /// <summary>"ar" | "en" | "de", or null when the address has no account or its owner never chose a language.</summary>
+    /// <summary>"ar" | "en" | "de" | "tr", or null when the address has no account or its owner never chose a language.</summary>
     Task<string?> GetLanguageByEmailAsync(string email, CancellationToken ct = default);
 }

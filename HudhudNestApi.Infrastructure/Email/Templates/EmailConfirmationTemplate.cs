@@ -13,7 +13,7 @@ namespace HudhudNestApi.Infrastructure.Email.Templates;
 /// as they were instead of guessing a language for them.
 ///
 /// The translatable-code convention in docs/password-policy.md governs API error payloads,
-/// not message bodies, so the three languages live here, next to the markup they fill.
+/// not message bodies, so the four languages live here, next to the markup they fill.
 /// </summary>
 public static class EmailConfirmationTemplate
 {
@@ -25,7 +25,7 @@ public static class EmailConfirmationTemplate
 
     /// <summary>
     /// Maps a client-supplied language tag to one of the shipped languages, or null. Accepts
-    /// "ar", "en", "de" in any case and regional forms such as "ar-SA" or "en_US".
+    /// "ar", "en", "de", "tr" in any case and regional forms such as "ar-SA" or "en_US".
     /// </summary>
     public static string? NormalizeLanguage(string? language)
     {
@@ -38,7 +38,7 @@ public static class EmailConfirmationTemplate
             .Split('-', '_')[0]
             .ToLowerInvariant();
 
-        return primary is "ar" or "en" or "de"
+        return primary is "ar" or "en" or "de" or "tr"
             ? primary
             : null;
     }
@@ -144,6 +144,7 @@ public static class EmailConfirmationTemplate
             "ar" => Arabic,
             "en" => English,
             "de" => German,
+            "tr" => Turkish,
             _ => null
         };
 
@@ -202,4 +203,18 @@ public static class EmailConfirmationTemplate
         Fallback: "Falls die Schaltfläche nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:",
         Safety: "Wenn Sie kein HudhudNest-Konto erstellt haben, können Sie diese E-Mail ignorieren – es ändert sich nichts. HudhudNest fragt Sie niemals per E-Mail nach Ihrem Passwort.",
         Footer: "Dies ist eine automatische Nachricht von HudhudNest. Bitte antworten Sie nicht darauf.");
+
+    private static readonly Copy Turkish = new(
+        Code: "tr",
+        Direction: "ltr",
+        Brand: "HudhudNest",
+        Subject: "HudhudNest hesabınızı etkinleştirmek için e-posta adresinizi doğrulayın",
+        Preheader: "HudhudNest hesabınızı etkinleştirmenize tek adım kaldı.",
+        Heading: "E-posta adresinizi doğrulayın",
+        Greeting: "HudhudNest'e hoş geldiniz,",
+        Intro: "HudhudNest'e katıldığınız için teşekkür ederiz. Hesabınızı etkinleştirmek için lütfen aşağıdaki düğmeyi kullanarak e-posta adresinizi doğrulayın.",
+        Button: "E-posta adresini doğrula",
+        Fallback: "Düğme çalışmazsa bu bağlantıyı tarayıcınıza kopyalayın:",
+        Safety: "HudhudNest hesabı oluşturmadıysanız bu e-postayı güvenle yok sayabilirsiniz, hiçbir şey değişmez. HudhudNest sizden asla e-posta yoluyla parolanızı istemez.",
+        Footer: "Bu, HudhudNest'ten gelen otomatik bir iletidir. Lütfen yanıtlamayın.");
 }

@@ -468,7 +468,7 @@ public sealed record RegisterRequest(
     string? ConsentSource = null,
     bool TermsAccepted = false,
     string? TermsVersion = null,
-    // Site language the client is showing ("ar", "en", "de"); picks the language of the
+    // Site language the client is showing ("ar", "en", "de", "tr"); picks the language of the
     // confirmation mail. Optional: an older client omits it and gets the bilingual message.
     string? Language = null,
     // Growth engine P4: UTM tags the app kept from the landing URL (optional, tags only).

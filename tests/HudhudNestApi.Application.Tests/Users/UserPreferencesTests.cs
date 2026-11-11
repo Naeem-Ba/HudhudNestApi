@@ -82,6 +82,8 @@ public sealed class UserPreferencesTests
     [InlineData("de-DE", "de")]
     [InlineData("AR", "ar")]
     [InlineData(" en_US ", "en")]
+    [InlineData("tr-TR", "tr")]
+    [InlineData("TR", "tr")]
     public void ChooseInitialLanguage_AcceptsRegionalTags(string tag, string expected)
     {
         var account = NewAccount();
@@ -108,6 +110,8 @@ public sealed class UserPreferencesTests
     [Theory]
     [InlineData("ar", "EUR", true)]
     [InlineData("de", "USD", true)]
+    [InlineData("tr", "TRY", true)]
+    [InlineData("tr", "EUR", true)]
     [InlineData("EN", "syp", true)]
     [InlineData("fr", "EUR", false)]
     [InlineData("ar", "JPY", false)]
@@ -121,6 +125,27 @@ public sealed class UserPreferencesTests
     }
 
     [Fact]
+    public void ATurkishAccount_KeepsTurkish_AndTheChoiceIsRecorded()
+    {
+        var account = NewAccount();
+
+        account.UpdatePreferences("tr", account.PreferredCurrency, null, Now, languageChosen: true);
+
+        Assert.Equal("tr", account.PreferredLanguage);
+        Assert.Equal(Now, account.PreferredLanguageSetAt);
+    }
+
+    [Fact]
+    public void TheValidator_NamesTurkishAmongTheAllowedLanguages()
+    {
+        var command = new UpdateUserCommand(Guid.NewGuid(), null, null, null, null, null, "fr", null, null);
+
+        var errors = new UpdateUserCommandValidator().Validate(command).Errors.Select(e => e.ErrorMessage);
+
+        Assert.Contains(errors, m => m.Contains("ar, en, de, tr"));
+    }
+
+    [Fact]
     public void TheValidator_LeavesUntouchedPreferences_Alone()
     {
         var command = new UpdateUserCommand(Guid.NewGuid(), "Ada", null, null, null, null, null, null, null);
@@ -131,7 +156,7 @@ public sealed class UserPreferencesTests
     [Fact]
     public void TheSupportedLists_AreWhatTheProductTranslatesAndPrices()
     {
-        Assert.Equal(new[] { "ar", "en", "de" }, SupportedPreferences.Languages);
+        Assert.Equal(new[] { "ar", "en", "de", "tr" }, SupportedPreferences.Languages);
         Assert.Contains("EUR", SupportedPreferences.Currencies);
         Assert.Equal("ar", SupportedPreferences.FallbackLanguage);
     }

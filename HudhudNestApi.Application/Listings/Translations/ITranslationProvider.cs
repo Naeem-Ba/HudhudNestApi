@@ -36,7 +36,7 @@ public interface ITranslationProvider
     /// <summary>False when no vendor is configured (no key): the service then never claims a row or spends a character.</summary>
     bool IsAvailable { get; }
 
-    /// <summary><paramref name="sourceLanguage"/> null lets the vendor detect it. Languages are "ar", "de", "en".</summary>
+    /// <summary><paramref name="sourceLanguage"/> null lets the vendor detect it. Languages are "ar", "de", "en", "tr".</summary>
     Task<TranslationBatchResult> TranslateAsync(
         IReadOnlyList<string> texts,
         string? sourceLanguage,

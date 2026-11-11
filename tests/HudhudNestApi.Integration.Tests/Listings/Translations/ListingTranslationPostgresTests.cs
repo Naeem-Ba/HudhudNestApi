@@ -885,6 +885,212 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
             inner.TryReserveBudgetAsync(month, characters, limit, nowUtc, ct);
     }
 
+    // ── Turkish (tr) ─────────────────────────────────────────────────────────────
+    // The UI language files and listing translation are separate systems; these tests cover only the second one.
+
+    private const string TurkishTitle = "Kadıköy'de eşyalı kiralık daire";
+    private const string TurkishDescription = "Geniş, güzel ve temiz bir daire; metroya çok yakın, asansör ve otopark var.";
+
+    [Fact(DisplayName = "Turkish: an Arabic listing opened in Turkish is translated once, stored, and reused by other users and after a restart")]
+    public async Task Turkish_ArabicListing_TranslatedStoredAndReused()
+    {
+        var id = await SeedAsync();
+
+        var dto = await EnsureAsync(id, "tr");
+
+        Assert.Equal("ready", dto!.Status);
+        Assert.Equal("tr", dto.TargetLanguage);
+        Assert.Equal($"[tr] {ArabicTitle}", dto.Title.Text);
+        Assert.Equal(1, _provider.Calls);
+        Assert.Equal(("ar", "tr"), (_provider.Log.Single().Source, _provider.Log.Single().Target));
+        Assert.All(await RowsAsync(id), r => { Assert.Equal("tr", r.TargetLanguage); Assert.Equal(ListingTranslationStatus.Completed, r.Status); });
+
+        Assert.Equal("ready", (await EnsureAsync(id, "tr"))!.Status);
+        var restartedProvider = new FakeProvider();
+        using var restarted = Build(restartedProvider);
+        Assert.Equal("ready", (await EnsureAsync(restarted, id, "tr"))!.Status);
+        Assert.Equal(1, _provider.Calls);
+        Assert.Equal(0, restartedProvider.Calls);
+    }
+
+    [Fact(DisplayName = "Turkish: a Turkish listing is recognised as Turkish; opened in Turkish it is shown as is, opened elsewhere it is translated from tr")]
+    public async Task Turkish_TurkishListing_IsSourceTurkish()
+    {
+        var id = await SeedAsync(TurkishTitle, TurkishDescription);
+
+        var same = await EnsureAsync(id, "tr");
+        Assert.Equal("same_language", same!.Status);
+        Assert.Equal(0, _provider.Calls); // no provider call for text already in the reader's language
+
+        foreach (var target in new[] { "ar", "en", "de" })
+            Assert.Equal("ready", (await EnsureAsync(id, target))!.Status);
+
+        Assert.Equal(3, _provider.Calls);
+        Assert.All(_provider.Log, call => Assert.Equal("tr", call.Source));
+        Assert.Equal(new[] { "ar", "de", "en" }, _provider.Log.Select(c => c.Target).OrderBy(t => t));
+    }
+
+    [Fact(DisplayName = "Turkish: capital dotted/dotless I and Turkish text typed without Turkish letters are still recognised")]
+    public async Task Turkish_CasingAndAsciiTyping_AreRecognised()
+    {
+        var upper = await SeedAsync("KİRALIK DAİRE KADIKÖY", "GENİŞ VE TEMİZ DAİRE, METROYA ÇOK YAKIN");
+        var ascii = await SeedAsync("Satilik daire cok guzel", "Bahce ve otopark icin cok uygun, yeni daire");
+
+        Assert.Equal("same_language", (await EnsureAsync(upper, "tr"))!.Status);
+        Assert.Equal("same_language", (await EnsureAsync(ascii, "tr"))!.Status);
+        Assert.Equal(0, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Turkish: English and German listings translate to Turkish with the right source language")]
+    public async Task Turkish_FromEnglishAndGerman()
+    {
+        var english = await SeedAsync("Furnished apartment for rent in Mazzeh", "A spacious and quiet apartment with a balcony and a view.");
+        var german = await SeedAsync("Möblierte Wohnung zu vermieten in Mazzeh", "Eine helle und ruhige Wohnung mit Balkon und Aufzug in der Nähe.");
+
+        Assert.Equal("ready", (await EnsureAsync(english, "tr"))!.Status);
+        Assert.Equal("ready", (await EnsureAsync(german, "tr"))!.Status);
+
+        Assert.Contains(_provider.Log, c => c.Source == "en" && c.Target == "tr");
+        Assert.Contains(_provider.Log, c => c.Source == "de" && c.Target == "tr");
+    }
+
+    [Fact(DisplayName = "Turkish: the stored translation is its own row per field and never touches the listing's original text")]
+    public async Task Turkish_KeepsTheOriginal()
+    {
+        var id = await SeedAsync();
+        await EnsureAsync(id, "tr");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var property = await db.Properties.AsNoTracking().SingleAsync(p => p.Id == id);
+
+        Assert.Equal(ArabicTitle, property.Title);
+        Assert.Equal(ArabicDescription, property.Description);
+        var rows = await RowsAsync(id);
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal("tr", r.TargetLanguage));
+    }
+
+    [Fact(DisplayName = "Turkish: editing the title (hash change) re-translates only the title into Turkish")]
+    public async Task Turkish_EditInvalidatesOnlyTheEditedField()
+    {
+        var id = await SeedAsync();
+        var first = await EnsureAsync(id, "tr");
+
+        await EditAsync(id, p => p.UpdateTitle("شقة جديدة في المالكي"));
+        var before = _provider.Calls;
+        var second = await EnsureAsync(id, "tr");
+
+        Assert.Equal("[tr] شقة جديدة في المالكي", second!.Title.Text);
+        Assert.Equal(first!.Description.Text, second.Description.Text);
+        Assert.Equal(before + 1, _provider.Calls);
+        Assert.Equal(2, (await RowsAsync(id)).Count);
+    }
+
+    [Fact(DisplayName = "Turkish: 25 simultaneous first opens cost exactly one provider call")]
+    public async Task Turkish_ConcurrentOpens_CallTheProviderOnce()
+    {
+        var id = await SeedAsync();
+        _provider.Behavior = async (texts, src, target, ct) =>
+        {
+            await Task.Delay(400, ct);
+            return FakeProvider.Echo(texts, src, target);
+        };
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 25).Select(_ => EnsureAsync(id, "tr")));
+
+        Assert.Equal(1, _provider.Calls);
+        Assert.Contains(results, r => r!.Status == "ready");
+        Assert.Equal("ready", (await EnsureAsync(id, "tr"))!.Status);
+        Assert.Equal(1, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "Turkish: a provider failure shows the original text, stores no success and does not break the listing")]
+    public async Task Turkish_ProviderFailure_NeverBlocksTheListing()
+    {
+        var id = await SeedAsync();
+        _provider.Behavior = (_, _, _, _) => Task.FromResult(TranslationBatchResult.Fail(TranslationFailureKind.Transient));
+
+        var dto = await EnsureAsync(id, "tr");
+
+        Assert.Equal("unavailable", dto!.Status);
+        Assert.Equal("provider_error", dto.Reason);
+        Assert.DoesNotContain(await RowsAsync(id), r => r.Status == ListingTranslationStatus.Completed);
+
+        using var client = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/properties/{id}")).StatusCode);
+
+        // A timeout / thrown exception behaves the same way.
+        var other = await SeedAsync();
+        _provider.Behavior = (_, _, _, _) => throw new TimeoutException("provider down");
+        var failed = await EnsureAsync(other, "tr");
+        Assert.NotEqual("ready", failed!.Status);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/properties/{other}")).StatusCode);
+    }
+
+    [Fact(DisplayName = "Turkish: without a configured provider nothing is claimed or stored, and the original is served")]
+    public async Task Turkish_WithoutProvider_ServesTheOriginal()
+    {
+        var id = await SeedAsync();
+        _provider.Available = false;
+
+        var dto = await EnsureAsync(id, "tr");
+
+        Assert.NotEqual("ready", dto!.Status);
+        Assert.Equal(0, _provider.Calls);
+        Assert.Empty(await RowsAsync(id));
+    }
+
+    [Fact(DisplayName = "Turkish: short-stay listings translate to Turkish into their own rows")]
+    public async Task Turkish_ShortStay()
+    {
+        var id = await SeedShortStayAsync();
+
+        var dto = await EnsureShortStayAsync(id, "tr");
+        Assert.Equal("ready", dto!.Status);
+        Assert.Equal($"[tr] {ArabicTitle}", dto.Title.Text);
+        Assert.Equal("ready", (await EnsureShortStayAsync(id, "tr"))!.Status);
+        Assert.Equal(1, _provider.Calls);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.ListingTranslations.IgnoreQueryFilters().Where(t => t.ShortStayListingId == id).ToListAsync();
+        Assert.All(rows, r => { Assert.Null(r.PropertyId); Assert.Equal("tr", r.TargetLanguage); });
+    }
+
+    [Fact(DisplayName = "Turkish: the HTTP endpoint accepts tr / tr-TR and still refuses unsupported languages")]
+    public async Task Turkish_HttpContract()
+    {
+        var id = await SeedAsync();
+        using var client = _factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/properties/{id}/translation?lang=fr", null)).StatusCode);
+
+        var response = await client.PostAsync($"/api/properties/{id}/translation?lang=tr-TR", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("tr", body.GetProperty("targetLanguage").GetString());
+        Assert.Equal("ready", body.GetProperty("status").GetString());
+
+        var shortStay = await SeedShortStayAsync();
+        var ss = await client.PostAsync($"/api/short-stay/listings/{shortStay}/translation?lang=tr", null);
+        Assert.Equal(HttpStatusCode.OK, ss.StatusCode);
+    }
+
+    [Fact(DisplayName = "Turkish: the database accepts tr as a target language and still refuses others")]
+    public async Task Turkish_DatabaseConstraint()
+    {
+        var id = await SeedAsync();
+        var hash = new string('b', 64);
+        const string insert =
+            "INSERT INTO \"ListingTranslations\" (\"Id\",\"PropertyId\",\"Field\",\"TargetLanguage\",\"SourceHash\",\"PolicyVersion\",\"Provider\",\"Status\",\"TranslatedText\",\"SourceCharacters\",\"AttemptCount\",\"CreatedAt\",\"UpdatedAt\") " +
+            "VALUES ({0},{1},1,{2},{3},1,'x',2,{4},1,0,now(),now())";
+
+        Assert.Equal(1, await ExecAsync(insert, Guid.NewGuid(), id, "tr", hash, "tamam"));
+        await Assert.ThrowsAnyAsync<Exception>(() => ExecAsync(insert, Guid.NewGuid(), id, "es", hash, "ok"));
+        await Assert.ThrowsAnyAsync<Exception>(() => ExecAsync(insert, Guid.NewGuid(), id, "TR", hash, "ok")); // codes are stored lower-case
+    }
+
     private sealed class FakeProvider : ITranslationProvider
     {
         private int _calls;

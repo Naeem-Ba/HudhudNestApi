@@ -11,6 +11,7 @@ public static class SupportedPreferences
     public const string Arabic = "ar";
     public const string English = "en";
     public const string German = "de";
+    public const string Turkish = "tr";
 
     /// <summary>
     /// What a recipient is addressed in when no explicit choice is on file. Arabic is the app's
@@ -21,7 +22,7 @@ public static class SupportedPreferences
     public const string FallbackLanguage = Arabic;
 
     public static readonly IReadOnlyList<string> Languages =
-        new[] { Arabic, English, German };
+        new[] { Arabic, English, German, Turkish };
 
     public static readonly IReadOnlyList<string> Currencies =
         new[] { "EUR", "USD", "SYP", "TRY", "AED", "SAR" };
@@ -32,7 +33,7 @@ public static class SupportedPreferences
     public static bool IsSupportedCurrency(string? code) =>
         code is not null && Currencies.Contains(code.Trim().ToUpperInvariant());
 
-    /// <summary>"ar-SY" / "AR" / " de " -> "ar" / "ar" / "de"; null when the product has no translation for it.</summary>
+    /// <summary>"ar-SY" / "AR" / " de " / "tr-TR" -> "ar" / "ar" / "de" / "tr"; null when the product has no translation for it.</summary>
     public static string? NormalizeLanguage(string? tag)
     {
         var primary = (tag ?? string.Empty).Trim().ToLowerInvariant().Split('-', '_')[0];

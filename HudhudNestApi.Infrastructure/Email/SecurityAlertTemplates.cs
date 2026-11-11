@@ -29,6 +29,7 @@ public static class SecurityAlertTemplates
     {
         SupportedPreferences.Arabic => "غير معروف",
         SupportedPreferences.German => "Unbekannt",
+        SupportedPreferences.Turkish => "Bilinmiyor",
         _ => "Unknown",
     };
 
@@ -121,6 +122,46 @@ Von IP-Adresse: {ip}
 {Rule}
 Wenn Sie Hilfe benötigen, wenden Sie sich sofort an unser Support-Team.
 Dies ist eine automatische Sicherheitsmeldung - bitte nicht antworten.
+"),
+
+            SupportedPreferences.Turkish => (
+                failedAttemptCount switch
+                {
+                    3 => "⚠️ Güvenlik uyarısı: Hesabınıza 3 başarısız giriş denemesi",
+                    4 => "🔴 Önemli: 4 başarısız giriş denemesi - hesabınız yakında kilitlenecek",
+                    _ => "Hesabınıza başarısız giriş denemesi",
+                },
+                $@"
+Merhaba {userName},
+
+{failedAttemptCount switch
+                {
+                    3 => "⚠️ UYARI: Üç başarısız deneme algılandı\nBu siz değilseniz hesabınıza hâlâ erişilebilir durumda. Lütfen parolanızı hemen değiştirin.",
+                    4 => "🔴 ÖNEMLİ: Dört başarısız deneme algılandı\nBir başarısız denemeden sonra hesabınız kilitlenecek!\nBu siz değilseniz, hesabınızı korumak için parolanızı ŞİMDİ değiştirin.",
+                    _ => "ℹ️ Bu deneme başarısız oldu.\nBu siz değilseniz parolanızı değiştirmeyi düşünün.",
+                }}
+
+Başarısız giriş denemesinin ayrıntıları:
+{ShortRule}
+Deneme no. {failedAttemptCount}, {at} (UTC)
+IP adresi: {ip}
+{ShortRule}
+
+{Rule}
+✅ BUNU TANIYORSANIZ: Bu e-postayı yok sayın. Herhangi bir işlem gerekmiyor.
+{Rule}
+
+❌ BUNU TANIMIYORSANIZ:
+{(failedAttemptCount >= 3 ? "⏰ Hesabınız kilitlenmeden parolanızı ŞİMDİ değiştirin!" : "")}
+
+🔗 Hesabınızı güvenceye alın:
+• Parolayı değiştir: [CHANGE_PASSWORD_LINK]
+• Güvenliği incele: [SECURITY_DASHBOARD_LINK]
+• Erişimi kapat: [REVOKE_SESSIONS_LINK]
+
+{Rule}
+Yardıma ihtiyacınız olursa hemen destek ekibimizle iletişime geçin.
+Bu otomatik bir güvenlik uyarısıdır - lütfen bu e-postayı yanıtlamayın.
 "),
 
             _ => (
@@ -269,6 +310,53 @@ SICHERHEITSTIPPS:
 Fragen? Kontaktieren Sie unser Sicherheitsteam: security@hudhudnest.com
 
 Dies ist eine automatische Sicherheitsmeldung - bitte nicht antworten.
+"),
+
+            SupportedPreferences.Turkish => (
+                urgent
+                    ? "🔴 ACİL: Parolanızı hemen değiştirin - olası yetkisiz erişim"
+                    : "🔒 Güvenlik işlemi gerekli: Parolanızı güncelleyin",
+                $@"
+Merhaba {userName},
+
+OLASI YETKİSİZ ERİŞİM GİRİŞİMİ ALGILANDI
+{Rule}
+
+Ayrıntılar:
+• Başarısız deneme sayısı: {failedAttemptCount}
+• Son deneme yapılan IP: {ip}
+• Hesap durumu: {(locked ? "🔴 KİLİTLİ (15 dakika)" : "⚠️ RİSK ALTINDA")}
+
+HEMEN İŞLEM YAPMANIZ GEREKİYOR:
+{Rule}
+
+👉 Parolanızı DEĞİŞTİRMEK için aşağıdaki bağlantıya tıklayın:
+{passwordResetLink}
+
+Bağlantının geçerlilik süresi: 24 saat
+
+⚠️ BU DENEMELERİ TANIYORSANIZ:
+Şunları yapmış olabilirsiniz:
+• Parolanızı yanlışlıkla paylaşmak
+• Aynı parolayı başka, ele geçirilmiş bir sitede kullanmak
+• Otomatik saldırılarla karşılaşmak
+
+YAPILMASI GEREKENLER:
+1. ✅ Parolanızı güçlü ve benzersiz bir parolayla değiştirin
+2. ✅ Parolanızı kimseyle paylaşmayın
+3. ✅ İki adımlı doğrulamayı etkinleştirin (varsa)
+4. ✅ Etkin oturumları inceleyin ve şüpheli olanları sonlandırın
+
+{Rule}
+
+GÜVENLİK İPUÇLARI:
+• Güçlü parolalar için bir parola yöneticisi kullanın
+• Ek koruma için 2FA'yı etkinleştirin
+• Giriş etkinliğini düzenli olarak kontrol edin
+
+Sorularınız mı var? Güvenlik ekibimize ulaşın: security@hudhudnest.com
+
+Bu otomatik bir güvenlik uyarısıdır - lütfen yanıtlamayın.
 "),
 
             _ => (
@@ -425,6 +513,53 @@ Support kontaktieren: support@hudhudnest.com
 Dies ist eine automatische Sicherheitsmeldung - bitte nicht antworten.
 "),
 
+            SupportedPreferences.Turkish => (
+                "🔴 ÖNEMLİ: Hesabınız kilitlendi",
+                $@"
+Merhaba {userName},
+
+HESABINIZ KİLİTLENDİ
+{Rule}
+
+⛔ Çok sayıda başarısız giriş denemesi algılandı
+
+Kilit ayrıntıları:
+• Neden: 5 veya daha fazla başarısız giriş denemesi
+• Kilitleyen IP: {ip}
+• Süre: {minutesRemaining} dakika
+• Kilidin açılması: {(lockoutEnd.HasValue ? unlockAt + " UTC" : "Otomatik")}
+
+{Rule}
+YAPABİLECEKLERİNİZ:
+{Rule}
+
+✅ BEKLEYİN: Hesabınızın kilidi {minutesRemaining} dakika içinde otomatik olarak açılacak
+   Ardından doğru parolanızla yeniden giriş yapın.
+
+❌ BU DENEMELERİ TANIMIYOR MUSUNUZ?
+   Hemen yapmanız gerekenler:
+   1. 🔑 Parolayı değiştirin: [PASSWORD_RESET_LINK]
+   2. 🛡️ Hesabınızı güvenceye alın: [SECURITY_SETTINGS_LINK]
+   3. 📊 Giriş geçmişini inceleyin: [LOGIN_HISTORY_LINK]
+
+⏰ HESABIN KİLİDİ ŞU SAATTE AÇILACAK: {unlockAt} UTC
+   ({minutesRemaining} dakika sonra)
+
+{Rule}
+
+GÜVENLİK KONTROL LİSTESİ:
+□ Parolanızı güçlü ve benzersiz bir parolayla değiştirin
+□ Hesabınızda şüpheli etkinlik olup olmadığını kontrol edin
+□ Bilgisayarınızda kötü amaçlı yazılım taraması yapın
+□ Kurtarma seçeneklerini (e-posta, telefon) gözden geçirin ve güncelleyin
+□ İki adımlı doğrulamayı etkinleştirin
+
+{minutesRemaining} DAKİKA SONRA HÂLÂ KİLİTLİ MİSİNİZ?
+Destek ekibiyle iletişime geçin: support@hudhudnest.com
+
+Bu otomatik bir güvenlik uyarısıdır - lütfen yanıtlamayın.
+"),
+
             _ => (
                 "🔴 CRITICAL: Your Account Has Been Locked",
                 $@"
@@ -545,6 +680,38 @@ Ihr Konto ist möglicherweise kompromittiert! Wenden Sie sich sofort an den Supp
 support@hudhudnest.com
 
 Dies ist eine automatische Benachrichtigung - bitte nicht antworten.
+"),
+
+            SupportedPreferences.Turkish => (
+                "✅ Parola başarıyla değiştirildi",
+                $@"
+Merhaba {userName},
+
+PAROLANIZ BAŞARIYLA DEĞİŞTİRİLDİ
+{Rule}
+
+✅ Hesabınızın parolası {at} UTC tarihinde başarıyla güncellendi
+
+Hesabınız artık yeni parolanızla korunuyor.
+
+{Rule}
+SONRAKİ ADIMLAR:
+{Rule}
+
+1. ✅ Yeni parolanızla giriş yapın
+2. ✅ Etkin oturumlarınızı gözden geçirin
+3. ✅ Tüm giriş konumlarının yetkili olduğundan emin olun
+
+GÜVENLİK ÖNERİSİ:
+Hesabınızın ek korunması için iki adımlı doğrulamayı etkinleştirmeyi düşünün.
+
+{Rule}
+
+PAROLANIZI SİZ DEĞİŞTİRMEDİYSENİZ:
+Hesabınız ele geçirilmiş olabilir! Hemen destek ekibiyle iletişime geçin:
+support@hudhudnest.com
+
+Bu otomatik bir bildirimdir - lütfen yanıtlamayın.
 "),
 
             _ => (

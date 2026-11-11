@@ -15,7 +15,7 @@ public sealed class NotificationCatalogTests
     [MemberData(nameof(AllKeys))]
     public void EveryKey_HasANonBlankTranslation_InEveryLanguage(string key)
     {
-        foreach (var lang in new[] { "ar", "en", "de" })
+        foreach (var lang in new[] { "ar", "en", "de", "tr" })
         {
             Assert.True(NotificationCatalog.TryGetTemplate(key, lang, out var template));
             Assert.False(string.IsNullOrWhiteSpace(template), $"{key}/{lang} is blank");
@@ -30,9 +30,35 @@ public sealed class NotificationCatalogTests
         NotificationCatalog.TryGetTemplate(key, "en", out var en);
         NotificationCatalog.TryGetTemplate(key, "de", out var de);
 
+        NotificationCatalog.TryGetTemplate(key, "tr", out var tr);
+
         var expected = Names(ar);
         Assert.Equal(expected, Names(en));
         Assert.Equal(expected, Names(de));
+        Assert.Equal(expected, Names(tr));
+    }
+
+    [Fact]
+    public void Turkish_CoversExactlyTheSameKeys_AsTheOtherLanguages()
+    {
+        // Turkish lives in its own dictionary (NotificationCatalog.Turkish.cs); a key added to the main
+        // catalog without a Turkish entry would silently fall back to English, so it is pinned here.
+        Assert.Equal(
+            NotificationCatalog.Keys.OrderBy(k => k, StringComparer.Ordinal),
+            NotificationCatalog.TurkishKeys.OrderBy(k => k, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Turkish_IsNotJustACopyOfEnglish_ForUserFacingSentences()
+    {
+        var copies = NotificationCatalog.Keys.Count(key =>
+        {
+            NotificationCatalog.TryGetTemplate(key, "en", out var en);
+            NotificationCatalog.TryGetTemplate(key, "tr", out var tr);
+            return string.Equals(en, tr, StringComparison.Ordinal);
+        });
+
+        Assert.True(copies <= 3, $"{copies} Turkish templates are identical to English");
     }
 
     [Fact]
@@ -43,6 +69,7 @@ public sealed class NotificationCatalogTests
         Assert.Equal("تم نشر العقار 'Villa' بنجاح.", NotificationCatalog.Render(text, "ar"));
         Assert.Equal("The property 'Villa' was published successfully.", NotificationCatalog.Render(text, "en"));
         Assert.Equal("Die Immobilie 'Villa' wurde erfolgreich veröffentlicht.", NotificationCatalog.Render(text, "de"));
+        Assert.Equal("'Villa' mülkü başarıyla yayınlandı.", NotificationCatalog.Render(text, "tr"));
     }
 
     [Fact]
