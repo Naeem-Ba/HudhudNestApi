@@ -34,7 +34,7 @@ public sealed record RegisterCommand(
     // provable on its own.
     bool TermsAccepted = false,
     string? TermsVersion = null,
-    // The site language the client was showing ("ar", "en", "de"). Only picks the language
+    // The site language the client was showing ("ar", "en", "de", "tr"). Only picks the language
     // of the confirmation mail; an older client omits it and gets the bilingual message.
     string? Language = null,
     // Growth engine P4: where the visitor came from (UTM tags kept by the app from the landing URL).

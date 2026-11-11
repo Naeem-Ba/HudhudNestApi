@@ -4,7 +4,7 @@ using System.Text;
 namespace HudhudNestApi.Application.Locations;
 
 /// <summary>
-/// One comparison form for place names in Arabic, English and German, so that "المزة", "مزّة", "Al-Mazzeh"
+/// One comparison form for place names in Arabic, English, German and Turkish, so that "المزة", "مزّة", "Al-Mazzeh"
 /// and "mazzeh" can be matched without trusting exact spelling. The result is only for matching and
 /// indexing; it is never shown to a user and never replaces the official name.
 /// </summary>
@@ -99,14 +99,19 @@ public static class LocationTextNormalizer
         return 1.0 - (double)distance / Math.Max(x.Length, y.Length);
     }
 
-    /// <summary>"ar", "en", "de" or null from the script of the text (mixed or undecidable text gives null).</summary>
+    /// <summary>"ar", "en", "de", "tr" or null from the script of the text (mixed or undecidable text gives null).</summary>
     public static string? GuessLanguage(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         var arabic = value.Count(c => c is >= '؀' and <= 'ۿ' or >= 'ݐ' and <= 'ݿ');
-        var latin = value.Count(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or 'ä' or 'ö' or 'ü' or 'ß' or 'Ä' or 'Ö' or 'Ü');
+        var latin = value.Count(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or 'ä' or 'ö' or 'ü' or 'ß' or 'Ä' or 'Ö' or 'Ü' or 'ç' or 'Ç' or 'ğ' or 'Ğ' or 'ı' or 'İ' or 'ş' or 'Ş');
         if (arabic > 0 && latin == 0) return "ar";
-        if (latin > 0 && arabic == 0) return value.Any(c => c is 'ä' or 'ö' or 'ü' or 'ß' or 'Ä' or 'Ö' or 'Ü') ? "de" : "en";
+        if (latin > 0 && arabic == 0)
+        {
+            // ğ, ı, ş and İ exist in no other supported language; ö/ü alone stay German (they are shared).
+            if (value.Any(c => c is 'ğ' or 'Ğ' or 'ı' or 'İ' or 'ş' or 'Ş')) return "tr";
+            return value.Any(c => c is 'ä' or 'ö' or 'ü' or 'ß' or 'Ä' or 'Ö' or 'Ü') ? "de" : "en";
+        }
         return null;
     }
 
@@ -121,6 +126,7 @@ public static class LocationTextNormalizer
         'ى' or 'ئ' => 'ي',
         'ة' => 'ه',
         'ؤ' => 'و',
+        'ı' => 'i', // Turkish dotless i: "Iğdır" typed as "Igdir" is the same place (İ, ş, ç, ğ already decompose to plain letters)
         'ک' => 'ك',
         'ی' => 'ي',
         // Arabic-Indic and Eastern Arabic-Indic digits.

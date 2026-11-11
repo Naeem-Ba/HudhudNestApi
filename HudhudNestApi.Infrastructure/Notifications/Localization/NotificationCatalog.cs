@@ -7,12 +7,12 @@ namespace HudhudNestApi.Infrastructure.Notifications.Localization;
 
 /// <summary>
 /// Every notification sentence in every supported language, in one place. Arabic is the original
-/// wording, kept word for word. A missing translation falls back to English, then Arabic, and
-/// never produces a raw key in front of a user.
+/// wording, kept word for word. Turkish lives in NotificationCatalog.Turkish.cs. A missing translation
+/// falls back to English, then Arabic, and never produces a raw key in front of a user.
 /// Placeholders are {name}; user-written values are inserted verbatim and are never interpreted
 /// as placeholders themselves (single pass), and the result is plain text, not markup.
 /// </summary>
-public static class NotificationCatalog
+public static partial class NotificationCatalog
 {
     private sealed record Entry(string Ar, string En, string De);
 
@@ -504,8 +504,11 @@ public static class NotificationCatalog
             "Ihre Anzeige '{title}' hat eine neue Bewertung erhalten."),
     };
 
-    /// <summary>Every key, for tests that prove all three languages are filled in.</summary>
+    /// <summary>Every key, for tests that prove all four languages are filled in.</summary>
     public static IReadOnlyCollection<string> Keys => Entries.Keys;
+
+    /// <summary>The keys that have a Turkish wording, for tests that prove none is missing.</summary>
+    public static IReadOnlyCollection<string> TurkishKeys => TurkishEntries.Keys;
 
     public static bool TryGetTemplate(string key, string language, out string template)
     {
@@ -519,6 +522,7 @@ public static class NotificationCatalog
         {
             SupportedPreferences.German => entry.De,
             SupportedPreferences.English => entry.En,
+            SupportedPreferences.Turkish => TurkishEntries.GetValueOrDefault(key),
             _ => entry.Ar,
         };
 

@@ -3,9 +3,15 @@ namespace HudhudNestApi.Application.Listings.Translations;
 /// <summary>
 /// Cheap, deterministic source-language guess for listing text, so the provider is never called for text
 /// that is already in the requested language. Script decides Arabic vs Latin (reliable even for short
-/// titles); German vs English is decided by stop-words and a few listing words and returns
-/// <see cref="Latin"/> when it cannot be sure (the provider's own detection then settles it, once, and the
-/// answer is stored). Mixed or non-letter text returns null: no automatic translation.
+/// titles); German vs English vs Turkish is decided by stop-words, a few listing words and letters that only
+/// one of the languages uses, and returns <see cref="Latin"/> when it cannot be sure (the provider's own
+/// detection then settles it, once, and the answer is stored). Mixed or non-letter text returns null: no
+/// automatic translation.
+///
+/// Turkish specifics: ğ, ı, ş and İ occur in no other supported language, so they are strong evidence; ç is
+/// weaker (French loanwords); ö and ü are shared with German and therefore count for German only when a
+/// real German word or ä/ß is present as well. Words are lower-cased with the Turkish rule (I→ı, İ→i)
+/// before the Turkish word list is consulted, so "KİRALIK" and "KIRALIK" both match "kiralık".
 /// </summary>
 public static class ListingLanguageDetector
 {
@@ -27,7 +33,17 @@ public static class ListingLanguageDetector
         "furnished","new","modern","spacious","quiet","located","close","near","view","garden","kitchen","available","villa","office","shop"
     };
 
-    /// <summary>"ar", "de", "en", <see cref="Latin"/>, or null when the text cannot be classified.</summary>
+    // Words Turkish shares with German/English ("salon", "da", "de", "villa", "balkon") are left out on purpose.
+    private static readonly HashSet<string> Turkish = new(StringComparer.Ordinal)
+    {
+        "ve","ile","için","icin","bir","bu","çok","cok","gibi","olan","ama","veya","hem",
+        "daire","kiralık","kiralik","satılık","satilik","oda","odalı","odali","mutfak","banyo","asansör","asansor","otopark","bahçe","bahce",
+        "eşyalı","esyali","eşyasız","esyasiz","yeni","büyük","buyuk","güzel","guzel","geniş","genis","merkezi","sakin","manzaralı","manzarali",
+        "yakın","yakin","mahalle","mahallesi","sokak","cadde","kat","katlı","katli","ev","müstakil","mustakil","dükkan","dukkan","arsa","teras",
+        "metrekare","deniz","metro","temiz","bakımlı","bakimli","fırsat","firsat","sahibinden","emlak"
+    };
+
+    /// <summary>"ar", "de", "en", "tr", <see cref="Latin"/>, or null when the text cannot be classified.</summary>
     public static string? Detect(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
@@ -60,22 +76,41 @@ public static class ListingLanguageDetector
 
     private static string DetectLatin(string text)
     {
-        int de = 0, en = 0, words = 0;
+        int deWords = 0, deStrong = 0, deAmbiguous = 0, en = 0, tr = 0, words = 0;
         foreach (var raw in text.Split(
-                     [' ', '\t', '\r', '\n', ',', '.', ';', ':', '!', '?', '(', ')', '/', '-', '"', '\'', '·', '|'],
+                     [' ', '\t', '\r', '\n', ',', '.', ';', ':', '!', '?', '(', ')', '/', '-', '"', '\'', '’', '·', '|'],
                      StringSplitOptions.RemoveEmptyEntries))
         {
             words++;
             var w = raw.ToLowerInvariant();
-            if (German.Contains(w)) de++;
+            var turkishLower = LowerTurkish(raw);
+
+            if (German.Contains(w)) deWords++;
             if (English.Contains(w)) en++;
-            if (w.Contains('ß') || w.Contains('ä') || w.Contains('ö') || w.Contains('ü')) de += 2;
+            // Upper-case ASCII "I" is "ı" in proper Turkish ("KIRALIK") but often stands for "i" when typed without the dotted capital ("DAIRE").
+            if (Turkish.Contains(turkishLower) || Turkish.Contains(w) || Turkish.Contains(w.Replace('ı', 'i'))) tr++;
+
+            if (w.Contains('ß') || w.Contains('ä')) deStrong += 2;
+            else if (w.Contains('ö') || w.Contains('ü')) deAmbiguous += 2;
+
+            // Letters no other supported language uses.
+            if (raw.IndexOfAny(['ğ', 'Ğ', 'ı', 'ş', 'Ş', 'İ']) >= 0) tr += 2;
+            else if (raw.IndexOfAny(['ç', 'Ç']) >= 0) tr += 1;
         }
 
-        if (de >= 2 && de >= en + 2) return "de";
-        if (en >= 2 && en >= de + 2) return "en";
-        if (words >= 1 && de >= 1 && en == 0) return "de";
-        if (words >= 1 && en >= 1 && de == 0) return "en";
+        // ö/ü are shared by German and Turkish: they only count for German next to real German evidence.
+        var de = deWords + deStrong + (deWords + deStrong > 0 ? deAmbiguous : 0);
+
+        if (tr >= 2 && tr >= de + 2 && tr >= en + 2) return "tr";
+        if (de >= 2 && de >= en + 2 && de >= tr + 2) return "de";
+        if (en >= 2 && en >= de + 2 && en >= tr + 2) return "en";
+        if (words >= 1 && de >= 1 && en == 0 && tr == 0) return "de";
+        if (words >= 1 && en >= 1 && de == 0 && tr == 0) return "en";
+        if (words >= 1 && tr >= 1 && de == 0 && en == 0) return "tr";
         return Latin;
     }
+
+    /// <summary>Turkish lower-casing: I→ı and İ→i (invariant rules would give i and i̇ respectively).</summary>
+    private static string LowerTurkish(string value) =>
+        value.Replace('I', 'ı').Replace('İ', 'i').ToLowerInvariant();
 }

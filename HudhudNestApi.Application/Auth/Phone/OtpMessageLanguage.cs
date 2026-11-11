@@ -31,6 +31,7 @@ public static class OtpMessageText
         {
             SupportedPreferences.English => $"HudhudNest verification code: {otp} (valid for 5 minutes)",
             SupportedPreferences.German => $"HudhudNest Bestätigungscode: {otp} (5 Minuten gültig)",
+            SupportedPreferences.Turkish => $"HudhudNest doğrulama kodu: {otp} (5 dakika geçerli)",
             // The original wording, kept for Arabic and for a client that did not say.
             _ => $"رمز التحقق: {otp} — صالح 5 دقائق",
         };

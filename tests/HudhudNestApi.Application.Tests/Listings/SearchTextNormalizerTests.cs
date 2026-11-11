@@ -37,6 +37,43 @@ public sealed class SearchTextNormalizerTests
         Assert.Equal("modern flat in köln", SearchTextNormalizer.Normalize("Modern FLAT in Köln"));
     }
 
+    [Theory(DisplayName = "Turkish spellings fold to what people type without a Turkish keyboard, dotted and dotless I included")]
+    [InlineData("İstanbul", "istanbul")]
+    [InlineData("ISTANBUL", "istanbul")]
+    [InlineData("istanbul", "istanbul")]
+    [InlineData("İSTANBUL", "istanbul")]
+    [InlineData("Iğdır", "igdir")]
+    [InlineData("IĞDIR", "igdir")]
+    [InlineData("ığdır", "igdir")]
+    [InlineData("Çankaya", "cankaya")]
+    [InlineData("ÇANKAYA", "cankaya")]
+    [InlineData("Şişli", "sisli")]
+    [InlineData("ŞİŞLİ", "sisli")]
+    [InlineData("Güneş", "günes")]
+    [InlineData("Çağrı", "cagri")]
+    [InlineData("ÇAĞRI", "cagri")]
+    [InlineData("Üsküdar", "üsküdar")]
+    [InlineData("ÜSKÜDAR", "üsküdar")]
+    public void Turkish_IsFolded(string typed, string folded)
+    {
+        Assert.Equal(folded, SearchTextNormalizer.Normalize(typed));
+    }
+
+    [Fact(DisplayName = "The Turkish fold does not touch German, English or Arabic text")]
+    public void Turkish_Fold_LeavesOtherLanguagesAlone()
+    {
+        Assert.Equal("straße köln müller", SearchTextNormalizer.Normalize("Straße Köln Müller"));
+        Assert.Equal("modern flat in london", SearchTextNormalizer.Normalize("Modern Flat in London"));
+        Assert.Equal("شقه مفروشه", SearchTextNormalizer.Normalize("شقّة مفروشة"));
+    }
+
+    [Fact(DisplayName = "A Turkish query word and a stored Turkish word meet at the same text")]
+    public void Turkish_QueryAndStoredText_Meet()
+    {
+        Assert.Equal(["istanbul", "kadiköy"], SearchTextNormalizer.SplitWords("İstanbul Kadıköy"));
+        Assert.Equal("kadiköy", SearchTextNormalizer.Normalize("KADIKÖY"));
+    }
+
     [Fact]
     public void NullOrEmpty_IsEmpty()
     {

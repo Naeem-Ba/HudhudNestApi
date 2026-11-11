@@ -9,7 +9,7 @@ namespace HudhudNestApi.Application.Listings.Translations;
 public interface IListingTranslationService
 {
     /// <summary>
-    /// Returns the listing's title/description in <paramref name="targetLanguage"/> ("ar", "de", "en"), creating
+    /// Returns the listing's title/description in <paramref name="targetLanguage"/> ("ar", "de", "en", "tr"), creating
     /// the translation if it is missing. Null when the listing does not exist or is not publicly viewable.
     /// Never throws for provider or translation-store trouble: the client falls back to the original.
     /// </summary>
@@ -43,7 +43,7 @@ public sealed class ListingTranslationService : IListingTranslationService
         public ListingTranslationField Field;
         public string Text = string.Empty;
         public string Hash = string.Empty;
-        public string? SourceHint;          // "ar" | "de" | "en" | null (Latin, provider decides)
+        public string? SourceHint;          // "ar" | "de" | "en" | "tr" | null (Latin, provider decides)
         public ListingTranslationFieldDto Result = new();
         public TranslationClaim? Claim;
     }

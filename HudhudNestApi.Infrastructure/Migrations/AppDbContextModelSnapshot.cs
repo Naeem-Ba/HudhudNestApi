@@ -1615,7 +1615,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("text")
-                        .HasComputedColumnSql("translate(regexp_replace(coalesce(\"Title\", '') || ' ' || coalesce(\"Description\", '') || ' ' || coalesce(\"City\", '') || ' ' || coalesce(\"Region\", '') || ' ' || coalesce(\"DistrictText\", '') || ' ' || coalesce(\"NeighborhoodText\", ''), '[\\u064B-\\u065F\\u0670\\u0640]', '', 'g'), 'أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', 'اااايهوي01234567890123456789')", true);
+                        .HasComputedColumnSql("translate(regexp_replace(coalesce(\"Title\", '') || ' ' || coalesce(\"Description\", '') || ' ' || coalesce(\"City\", '') || ' ' || coalesce(\"Region\", '') || ' ' || coalesce(\"DistrictText\", '') || ' ' || coalesce(\"NeighborhoodText\", ''), '[\\u064B-\\u065F\\u0670\\u0640]', '', 'g'), 'أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹ıİşŞçÇğĞ', 'اااايهوي01234567890123456789iissccgg')", true);
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2135,7 +2135,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_ListingTranslations_Status", "\"Status\" IN (1, 2, 3, 4)");
 
-                            t.HasCheckConstraint("CK_ListingTranslations_TargetLanguage", "\"TargetLanguage\" IN ('ar', 'de', 'en')");
+                            t.HasCheckConstraint("CK_ListingTranslations_TargetLanguage", "\"TargetLanguage\" IN ('ar', 'de', 'en', 'tr')");
                         });
                 });
 
@@ -8516,7 +8516,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("GovernorateId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", "Location")
                         .WithMany()
                         .HasForeignKey("LocationId")
                         .OnDelete(DeleteBehavior.Restrict);
@@ -8542,6 +8542,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("District");
 
                     b.Navigation("Governorate");
+
+                    b.Navigation("Location");
 
                     b.Navigation("Neighborhood");
 

@@ -71,7 +71,7 @@ public sealed class CheckAppUpdateQueryHandler : IRequestHandler<CheckAppUpdateQ
     private static string? SelectReleaseNotes(EffectiveAppReleaseDto release, string? language) => language switch
     {
         // A language with no notes written falls back to English, so the dialog is never empty just because
-        // an admin filled in one language.
+        // an admin filled in one language. Turkish has no notes column yet and is served the English notes.
         "ar" => release.ReleaseNotesAr ?? release.ReleaseNotesEn,
         "de" => release.ReleaseNotesDe ?? release.ReleaseNotesEn,
         _ => release.ReleaseNotesEn,

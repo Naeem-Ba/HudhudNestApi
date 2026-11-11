@@ -14,6 +14,7 @@ public sealed class AdminActionEmailTests
     [InlineData("ar")]
     [InlineData("en")]
     [InlineData("de")]
+    [InlineData("tr")]
     public void EveryLanguageAndAudience_NamesTheActorAndTheAction(string lang)
     {
         foreach (var action in Enum.GetValues<AdminAccountAction>())

@@ -48,6 +48,7 @@ public sealed class DeepLTranslationProvider : ITranslationProvider
         "ar" => "AR",
         "de" => "DE",
         "en" => "EN-US",
+        "tr" => "TR",
         _ => null
     };
 
@@ -56,6 +57,7 @@ public sealed class DeepLTranslationProvider : ITranslationProvider
         "ar" => "AR",
         "de" => "DE",
         "en" => "EN",
+        "tr" => "TR",
         _ => null
     };
 

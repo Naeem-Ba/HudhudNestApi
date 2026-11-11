@@ -19,7 +19,12 @@ namespace HudhudNestApi.Domain.Listings;
 ///  * Alef with hamza or madda, and alef wasla, become a plain alef; alef maqsura becomes yeh;
 ///    teh marbuta becomes heh; hamza on waw and on yeh become waw and yeh.
 ///  * Arabic-Indic and Persian digits become ASCII digits.
-///  * Everything is lower-cased (Latin, German umlauts keep their letters).
+///  * Turkish letters fold to the Latin letter people type without a Turkish keyboard: ı and İ become i,
+///    ş/Ş become s, ç/Ç become c, ğ/Ğ become g (so "Istanbul", "istanbul" and "İstanbul" are one word, and
+///    "Igdir" finds "Iğdır"). The capital İ must be folded here rather than lower-cased: lower-casing it is
+///    culture-dependent, and the database stores whatever collation it was created with.
+///  * Everything is lower-cased (Latin, German umlauts keep their letters; ö and ü are deliberately NOT folded
+///    because German and Turkish both use them and a fold would merge "Schön" with "Schon").
 /// </summary>
 public static class SearchTextNormalizer
 {
@@ -36,7 +41,9 @@ public static class SearchTextNormalizer
         ('٠', '0'), ('١', '1'), ('٢', '2'), ('٣', '3'), ('٤', '4'),
         ('٥', '5'), ('٦', '6'), ('٧', '7'), ('٨', '8'), ('٩', '9'),
         ('۰', '0'), ('۱', '1'), ('۲', '2'), ('۳', '3'), ('۴', '4'),
-        ('۵', '5'), ('۶', '6'), ('۷', '7'), ('۸', '8'), ('۹', '9')
+        ('۵', '5'), ('۶', '6'), ('۷', '7'), ('۸', '8'), ('۹', '9'),
+        // Turkish (the migration AddTurkishSearchFold recreates the stored column with these).
+        ('ı', 'i'), ('İ', 'i'), ('ş', 's'), ('Ş', 's'), ('ç', 'c'), ('Ç', 'c'), ('ğ', 'g'), ('Ğ', 'g')
     ];
 
     private static readonly Dictionary<char, char> FoldMap =

@@ -54,6 +54,10 @@ public sealed class LocationTextNormalizerTests
     [InlineData("Aleppo", "en")]
     [InlineData("Köln", "de")]
     [InlineData("Aleppo حلب", null)]
+    [InlineData("Şişli", "tr")]
+    [InlineData("Iğdır", "tr")]
+    [InlineData("İstanbul", "tr")]
+    [InlineData("Üsküdar", "de")]
     public void GuessLanguage_FollowsTheScript(string input, string? expected) =>
         Assert.Equal(expected, LocationTextNormalizer.GuessLanguage(input));
 
@@ -64,4 +68,18 @@ public sealed class LocationTextNormalizerTests
     [Fact]
     public void EscapeLike_EscapesWildcards() =>
         Assert.Equal("100\\%\\_a\\\\b", LocationTextNormalizer.EscapeLike("100%_a\\b"));
+
+    [Theory(DisplayName = "Turkish place names match however they are typed (dotted/dotless I, Turkish letters or plain ASCII)")]
+    [InlineData("İstanbul", "istanbul")]
+    [InlineData("ISTANBUL", "istanbul")]
+    [InlineData("Iğdır", "igdir")]
+    [InlineData("IĞDIR", "igdir")]
+    [InlineData("Şişli", "sisli")]
+    [InlineData("ŞİŞLİ", "sisli")]
+    [InlineData("Çankaya", "cankaya")]
+    [InlineData("Güneş", "gunes")]
+    [InlineData("Çağrı", "cagri")]
+    [InlineData("Üsküdar", "uskudar")]
+    public void Normalize_FoldsTurkish(string input, string expected) =>
+        Assert.Equal(expected, LocationTextNormalizer.Normalize(input));
 }

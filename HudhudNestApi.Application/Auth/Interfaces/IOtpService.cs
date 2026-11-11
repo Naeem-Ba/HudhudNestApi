@@ -27,8 +27,8 @@ public interface ISmsService
 public interface IEmailVerificationService
 {
     /// <summary>
-    /// <paramref name="language"/> is the site language the client was showing ("ar", "en"
-    /// or "de", regional forms accepted). Null or unsupported keeps the bilingual message.
+    /// <paramref name="language"/> is the site language the client was showing ("ar", "en",
+    /// "de" or "tr", regional forms accepted). Null or unsupported keeps the bilingual message.
     /// </summary>
     Task SendVerificationLinkAsync(
         string email,

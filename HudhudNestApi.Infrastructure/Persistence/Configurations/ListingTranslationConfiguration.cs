@@ -12,7 +12,7 @@ public sealed class ListingTranslationConfiguration : IEntityTypeConfiguration<L
         {
             t.HasCheckConstraint("CK_ListingTranslations_Field", "\"Field\" IN (1, 2, 3)");
             t.HasCheckConstraint("CK_ListingTranslations_Status", "\"Status\" IN (1, 2, 3, 4)");
-            t.HasCheckConstraint("CK_ListingTranslations_TargetLanguage", "\"TargetLanguage\" IN ('ar', 'de', 'en')");
+            t.HasCheckConstraint("CK_ListingTranslations_TargetLanguage", "\"TargetLanguage\" IN ('ar', 'de', 'en', 'tr')");
             t.HasCheckConstraint(
                 "CK_ListingTranslations_ExactlyOneListing",
                 "(\"PropertyId\" IS NOT NULL AND \"ShortStayListingId\" IS NULL) OR (\"PropertyId\" IS NULL AND \"ShortStayListingId\" IS NOT NULL)");
