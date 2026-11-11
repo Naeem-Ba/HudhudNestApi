@@ -73,7 +73,7 @@ The production database collation is not known to this work; case-insensitivity 
 | Infrastructure.Tests | 706 passed (catalog parity for tr, DeepL `TR` mapping) |
 | Auth.Tests | 534 passed (Turkish e-mail, security alerts, admin notices, OTP SMS) |
 | Architecture / Concurrency / Observability | green (Architecture's source-encoding guard caught a U+FFFD literal in a new test; fixed) |
-| Integration.Tests | see final report |
+| Integration.Tests | 1315 passed |
 | Listing translation on PostgreSQL | 49 passed, including 10 new Turkish scenarios: ar→tr, tr→ar/en/de, en/de→tr, upper-case `KİRALIK`, ASCII-typed Turkish, edit invalidates only the edited field, 25 concurrent opens = 1 provider call, provider failure / exception / no provider never blocks the listing and stores no success, short-stay, HTTP contract, DB constraint |
 | `dotnet format --verify-no-changes`, migration risk gate | pass |
 
