@@ -46,6 +46,27 @@ apt_options=(
   -o Acquire::ForceIPv4=true
 )
 
+# apt's own timeouts do not cover DNS resolution, so a dead mirror can keep a single
+# apt-get running for many minutes (a first version of this script was cancelled by the
+# 40-minute job timeout while stuck in apt). Every apt-get therefore runs under
+# `timeout`, and the whole install has a hard time budget.
+budget_seconds="${APT_INSTALL_BUDGET_SECONDS:-480}"
+per_command_seconds="${APT_COMMAND_TIMEOUT_SECONDS:-150}"
+started="${SECONDS}"
+
+run_apt() {
+  local remaining=$((budget_seconds - (SECONDS - started)))
+  if [ "${remaining}" -le 20 ]; then
+    echo "::error::apt time budget (${budget_seconds}s) exhausted." >&2
+    return 124
+  fi
+  local limit="${per_command_seconds}"
+  if [ "${remaining}" -lt "${limit}" ]; then
+    limit="${remaining}"
+  fi
+  sudo timeout --kill-after=10 "${limit}" apt-get "${apt_options[@]}" "$@"
+}
+
 max_attempts=4
 for attempt in $(seq 1 "${max_attempts}"); do
   if [ "${attempt}" = "${max_attempts}" ]; then
@@ -53,9 +74,12 @@ for attempt in $(seq 1 "${max_attempts}"); do
     sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
   fi
 
-  if sudo apt-get "${apt_options[@]}" update \
-    && sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "$@"; then
+  if run_apt update && run_apt install -y --no-install-recommends "$@"; then
     exit 0
+  fi
+
+  if [ $((budget_seconds - (SECONDS - started))) -le 20 ]; then
+    break
   fi
 
   if [ "${attempt}" != "${max_attempts}" ]; then
@@ -65,5 +89,5 @@ for attempt in $(seq 1 "${max_attempts}"); do
   fi
 done
 
-echo "::error::Could not install: $* after ${max_attempts} attempts." >&2
+echo "::error::Could not install: $* within ${budget_seconds}s." >&2
 exit 1
