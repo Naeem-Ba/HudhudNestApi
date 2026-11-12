@@ -20,6 +20,9 @@ public sealed record StoredListingTranslation(
 public sealed record TranslationClaimRequest(
     ListingTranslationField Field, string? SourceLanguage, string SourceHash, int SourceCharacters);
 
+/// <summary>All the rows one listing needs in a claim: the fields of one request, claimed together.</summary>
+public sealed record ListingClaimRequest(ListingRef Listing, IReadOnlyList<TranslationClaimRequest> Requests);
+
 /// <summary>A won claim: the right to call the provider for this row until <c>ClaimedUntil</c>.</summary>
 public sealed record TranslationClaim(Guid RowId, Guid Token, int AttemptsBefore);
 
@@ -33,17 +36,29 @@ public interface IListingTranslationStore
     /// <summary>The listing's current title/description if it is publicly viewable now (the same rule as its public detail page); null if missing, deleted, unpublished, expired or taken down.</summary>
     Task<ListingTextSource?> GetPubliclyViewableTextAsync(ListingRef listing, DateTime nowUtc, CancellationToken ct);
 
+    /// <summary>Titles of the listings (of either kind) that are publicly viewable now; the others are simply absent from the result. One query per kind.</summary>
+    Task<IReadOnlyDictionary<ListingRef, string>> GetPubliclyViewableTitlesAsync(
+        IReadOnlyCollection<ListingRef> listings, DateTime nowUtc, CancellationToken ct);
+
+    /// <summary>The stored title rows (any status) of these listings in <paramref name="targetLanguage"/>; absent when there is none.</summary>
+    Task<IReadOnlyDictionary<ListingRef, StoredListingTranslation>> GetTitleTranslationsAsync(
+        IReadOnlyCollection<ListingRef> listings, string targetLanguage, CancellationToken ct);
+
+    /// <summary>Source characters of title translations completed since <paramref name="sinceUtc"/>: what result lists have spent this month.</summary>
+    Task<long> GetTitleCharactersUsedSinceAsync(DateTime sinceUtc, CancellationToken ct);
+
     Task<IReadOnlyList<StoredListingTranslation>> GetAsync(ListingRef listing, string targetLanguage, CancellationToken ct);
 
     /// <summary>
     /// Takes ownership of the rows for (listing, field, language) that are absent, stale (other hash or
-    /// policy), abandoned claims, or failures whose cooldown has passed - all fields of one request in a
-    /// single transaction under one advisory lock, so two requests can never each win a different field and
-    /// cause two provider calls. An entry is null when someone else owns the row, it is already valid, it is
-    /// cooling down, or the listing is gone/changed.
+    /// policy), abandoned claims, or failures whose cooldown has passed - the rows of ALL the listings in the call
+    /// in a single transaction under advisory locks taken in a fixed order, so two requests can never each win a
+    /// different part of the same batch and cause two provider calls (and cannot deadlock). The result has one
+    /// entry per listing and, inside it, one per requested field; an entry is null when someone else owns the row,
+    /// it is already valid, it is cooling down, or the listing is gone/changed.
     /// </summary>
-    Task<IReadOnlyList<TranslationClaim?>> TryClaimAsync(
-        ListingRef listing, string targetLanguage, IReadOnlyList<TranslationClaimRequest> requests,
+    Task<IReadOnlyList<IReadOnlyList<TranslationClaim?>>> TryClaimAsync(
+        IReadOnlyList<ListingClaimRequest> batch, string targetLanguage,
         int policyVersion, string provider, TimeSpan lease, DateTime nowUtc, CancellationToken ct);
 
     /// <summary>Stores the result. False when the claim was lost or the listing was deleted or edited meanwhile; nothing is stored then.</summary>

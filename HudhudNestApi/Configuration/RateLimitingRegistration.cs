@@ -309,6 +309,19 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Titles of a page of results: one call per list the visitor opens (plus short re-asks while another request
+            // is translating), each at most MaxTitlesPerRequest ids. Looser than a single listing because browsing is bursty.
+            options.AddPolicy("listing-title-translation", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             options.AddPolicy("visits", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: GetClientRateLimitPartitionKey(httpContext),

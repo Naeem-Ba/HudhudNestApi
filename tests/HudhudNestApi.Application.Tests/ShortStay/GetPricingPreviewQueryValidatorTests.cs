@@ -1,10 +1,13 @@
 using HudhudNestApi.Application.ShortStay.Queries.GetPricingPreview;
+using HudhudNestApi.Domain.ShortStay;
 
 namespace HudhudNestApi.Application.Tests.ShortStay;
 
 public sealed class GetPricingPreviewQueryValidatorTests
 {
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+    // The validator compares with the booking policy's local (Syria) date, which is already tomorrow between
+    // 21:00 and 24:00 UTC; the UTC date made the "today" case fail every night in that window.
+    private static readonly DateOnly Today = ShortStayBookingPolicy.LocalToday();
 
     private static GetPricingPreviewQuery Query(
         Guid? unitId = null, int checkInOffset = 1, int nights = 2, int adults = 2, int children = 0, int infants = 0) =>

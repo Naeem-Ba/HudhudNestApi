@@ -42,6 +42,19 @@ public sealed class ListingTranslationOptions
     /// <summary>Wait before re-checking after the monthly budget refused a request.</summary>
     public int QuotaCooldownMinutes { get; set; } = 10;
 
+    /// <summary>Off: lists (home, search) are not translated; opening a listing still is. Stored titles are not served either while off.</summary>
+    public bool TitleBatchEnabled { get; set; } = true;
+
+    /// <summary>Most listings one title request may ask for (a page of results). More is rejected with 400. The vendor's own batch limit is 50.</summary>
+    public int MaxTitlesPerRequest { get; set; } = 30;
+
+    /// <summary>
+    /// Characters per UTC month that result-list titles may send to the provider (0 = no separate limit). Titles are short
+    /// (about 50 characters) but every browsed listing is a candidate, so this keeps browsing from using the budget that
+    /// opening a listing (description, street) needs. Soft: it sits inside <see cref="MonthlyCharacterLimit"/>, which stays the hard stop.
+    /// </summary>
+    public long ListTitleMonthlyCharacterLimit { get; set; } = 150_000;
+
     /// <summary>Bump to invalidate every stored translation (e.g. a provider or glossary change).</summary>
     public int PolicyVersion { get; set; } = 1;
 }

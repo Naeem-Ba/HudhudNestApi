@@ -90,6 +90,7 @@ public sealed class PublicEndpointPolicyTests
             // listing is publicly viewable, and abuse is bounded by "listing-translation" plus the monthly character cap.
             "ListingTranslationsController.Ensure",
             "ListingTranslationsController.EnsureShortStay",
+            "ListingTranslationsController.EnsureTitles",
 
             // UTM / Attribution (Phase 2): recording a property view or a contact/lead action
             // that followed a (possibly attributed) link — same rationale as TrackShareEvent

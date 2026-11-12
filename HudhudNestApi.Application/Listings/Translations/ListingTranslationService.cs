@@ -14,6 +14,14 @@ public interface IListingTranslationService
     /// Never throws for provider or translation-store trouble: the client falls back to the original.
     /// </summary>
     Task<ListingTranslationDto?> EnsureAsync(ListingRef listing, string targetLanguage, CancellationToken ct);
+
+    /// <summary>
+    /// Returns the titles of several listings (the ones a visitor sees on the home page or in a result list) in
+    /// <paramref name="targetLanguage"/>, translating the missing ones with one provider call per source language
+    /// and storing them for every later visitor. Listings that do not exist or are not publicly viewable are
+    /// reported as unavailable and never translated. Never throws for provider or store trouble.
+    /// </summary>
+    Task<ListingTitleTranslationsDto> EnsureTitlesAsync(IReadOnlyList<ListingRef> listings, string targetLanguage, CancellationToken ct);
 }
 
 public sealed class ListingTranslationService : IListingTranslationService
@@ -40,6 +48,7 @@ public sealed class ListingTranslationService : IListingTranslationService
 
     private sealed class Work
     {
+        public ListingRef Listing;
         public ListingTranslationField Field;
         public string Text = string.Empty;
         public string Hash = string.Empty;
@@ -98,7 +107,7 @@ public sealed class ListingTranslationService : IListingTranslationService
             {
                 try
                 {
-                    await TranslateAsync(listing, target, pendingWork, options, ct);
+                    await TranslateAsync(target, pendingWork, options, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -115,59 +124,212 @@ public sealed class ListingTranslationService : IListingTranslationService
 
         void Resolve(ListingTranslationField field, string text, ListingTranslationFieldDto result)
         {
-            if (string.IsNullOrWhiteSpace(text)) { result.State = "empty"; return; }
-
-            var detected = ListingLanguageDetector.Detect(text);
-            if (detected is null) { Unavailable(result, "unknown_source_language", target, "unknown_language"); return; }
-            if (detected == target)
-            {
-                result.State = "same_language";
-                result.SourceLanguage = target;
-                ListingTranslationTelemetry.Outcome("same_language", target);
-                return;
-            }
-            if (text.Length > options.MaxFieldCharacters) { Unavailable(result, "too_long", target); return; }
-
-            var hash = ListingTextFingerprint.Compute(text);
-            var row = stored.FirstOrDefault(r => r.Field == field);
-            if (row is not null && row.SourceHash == hash && row.PolicyVersion == options.PolicyVersion)
-            {
-                switch (row.Status)
-                {
-                    case ListingTranslationStatus.Completed when !string.IsNullOrWhiteSpace(row.TranslatedText):
-                        result.State = "ready";
-                        result.Text = row.TranslatedText;
-                        result.SourceLanguage = row.SourceLanguage;
-                        ListingTranslationTelemetry.Outcome("reused", target);
-                        return;
-                    case ListingTranslationStatus.SameLanguage:
-                        result.State = "same_language";
-                        result.SourceLanguage = row.SourceLanguage;
-                        ListingTranslationTelemetry.Outcome("same_language", target);
-                        return;
-                    case ListingTranslationStatus.Pending when row.ClaimedUntil > now:
-                        result.State = "pending";
-                        ListingTranslationTelemetry.Outcome("pending_elsewhere", target);
-                        return;
-                    case ListingTranslationStatus.Failed when row.RetryAfter > now:
-                        Unavailable(result, row.LastError == "quota" ? "quota" : "cooldown", target, "cooldown");
-                        return;
-                }
-            }
-
-            pendingWork.Add(new Work
-            {
-                Field = field,
-                Text = text,
-                Hash = hash,
-                SourceHint = detected == ListingLanguageDetector.Latin ? null : detected,
-                Result = result
-            });
+            var work = ResolveField(listing, field, text, stored.FirstOrDefault(r => r.Field == field), target, options, now, result);
+            if (work is not null) pendingWork.Add(work);
         }
     }
 
+    public async Task<ListingTitleTranslationsDto> EnsureTitlesAsync(
+        IReadOnlyList<ListingRef> listings, string targetLanguage, CancellationToken ct)
+    {
+        var options = _options.CurrentValue;
+        var target = SupportedPreferences.NormalizeLanguage(targetLanguage)
+            ?? throw new ArgumentException("Unsupported language.", nameof(targetLanguage));
+        var refs = listings.Distinct().Take(Math.Max(1, options.MaxTitlesPerRequest)).ToList();
+        var results = refs.ToDictionary(r => r, _ => new ListingTranslationFieldDto());
+        var dto = new ListingTitleTranslationsDto { TargetLanguage = target };
+
+        if (!options.Enabled || !options.TitleBatchEnabled)
+        {
+            foreach (var r in refs) Unavailable(results[r], "disabled", target);
+            return Finish();
+        }
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        IReadOnlyDictionary<ListingRef, string> titles;
+        IReadOnlyDictionary<ListingRef, StoredListingTranslation> stored;
+        try
+        {
+            titles = await _store.GetPubliclyViewableTitlesAsync(refs, now, ct);
+            stored = await _store.GetTitleTranslationsAsync(refs, target, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError("Reading listing titles/translations failed ({ExceptionType}).", ex.GetType().Name);
+            ListingTranslationTelemetry.Outcome("store_error", target);
+            foreach (var r in refs) { results[r].State = "unavailable"; results[r].Reason = "store_error"; }
+            return Finish();
+        }
+
+        var pendingWork = new List<Work>();
+        foreach (var r in refs)
+        {
+            if (!titles.TryGetValue(r, out var title))
+            {
+                // Missing, deleted, unpublished or taken down: indistinguishable on purpose, and never translated.
+                results[r].State = "unavailable";
+                results[r].Reason = "not_found";
+                continue;
+            }
+
+            stored.TryGetValue(r, out var row);
+            var work = ResolveField(r, ListingTranslationField.Title, title, row, target, options, now, results[r]);
+            if (work is not null) pendingWork.Add(work);
+        }
+
+        if (pendingWork.Count > 0)
+        {
+            if (!options.CreationEnabled || !_provider.IsAvailable)
+            {
+                foreach (var w in pendingWork) Unavailable(w.Result, "disabled", target);
+            }
+            else
+            {
+                try
+                {
+                    pendingWork = await ApplyTitleBudgetAsync(pendingWork, target, options, now, ct);
+                    if (pendingWork.Count > 0) await TranslateAsync(target, pendingWork, options, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError("Listing title translation failed unexpectedly ({ExceptionType}).", ex.GetType().Name);
+                    foreach (var w in pendingWork.Where(w => w.Result.State is "empty" or "pending"))
+                        Unavailable(w.Result, "store_error", target);
+                }
+            }
+        }
+
+        return Finish();
+
+        ListingTitleTranslationsDto Finish()
+        {
+            foreach (var r in refs)
+            {
+                var f = results[r];
+                dto.Items.Add(new ListingTitleTranslationItemDto
+                {
+                    Kind = r.Kind == ListingTranslationSubject.ShortStay ? "short-stay" : "property",
+                    Id = r.Id,
+                    State = f.State == "empty" ? "unavailable" : f.State,
+                    SourceLanguage = f.SourceLanguage,
+                    Text = f.State == "ready" ? f.Text : null,
+                    Reason = f.State == "empty" ? "empty" : f.Reason
+                });
+            }
+
+            if (dto.Items.Any(i => i.State == "pending"))
+            {
+                dto.Status = "pending";
+                dto.RetryAfterSeconds = 2;
+            }
+            else if (dto.Items.Count > 0 && dto.Items.All(i => i.State == "unavailable" && i.Reason == "disabled"))
+            {
+                dto.Status = "unavailable";
+            }
+            else
+            {
+                dto.Status = "ready";
+            }
+            return dto;
+        }
+    }
+
+    /// <summary>
+    /// Titles of result lists may use only <see cref="ListingTranslationOptions.ListTitleMonthlyCharacterLimit"/>
+    /// characters per month, so browsing cannot use up the budget that opening a listing (description, street) needs.
+    /// A soft limit on top of the hard monthly one: a few concurrent requests may overshoot it by one batch each.
+    /// Titles that do not fit are left in their original language until next month or until the listing is opened.
+    /// </summary>
+    private async Task<List<Work>> ApplyTitleBudgetAsync(
+        List<Work> work, string target, ListingTranslationOptions options, DateTime now, CancellationToken ct)
+    {
+        if (options.ListTitleMonthlyCharacterLimit <= 0) return work;
+
+        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var used = await _store.GetTitleCharactersUsedSinceAsync(monthStart, ct);
+        var remaining = options.ListTitleMonthlyCharacterLimit - used;
+
+        var accepted = new List<Work>();
+        long total = 0;
+        foreach (var w in work)
+        {
+            if (total + w.Text.Length <= remaining)
+            {
+                accepted.Add(w);
+                total += w.Text.Length;
+            }
+            else
+            {
+                Unavailable(w.Result, "quota", target, "title_quota");
+            }
+        }
+        return accepted;
+    }
+
+    /// <summary>
+    /// Decides what a field needs: nothing (empty/same language/stored/cooling down/owned elsewhere) or a provider
+    /// call (returned as work). Shared by the detail page and the title lists so both obey the same rules and reuse the same rows.
+    /// </summary>
+    private Work? ResolveField(
+        ListingRef listing, ListingTranslationField field, string text, StoredListingTranslation? row,
+        string target, ListingTranslationOptions options, DateTime now, ListingTranslationFieldDto result)
+    {
+        if (string.IsNullOrWhiteSpace(text)) { result.State = "empty"; return null; }
+
+        var detected = ListingLanguageDetector.Detect(text);
+        if (detected is null) { Unavailable(result, "unknown_source_language", target, "unknown_language"); return null; }
+        if (detected == target)
+        {
+            result.State = "same_language";
+            result.SourceLanguage = target;
+            ListingTranslationTelemetry.Outcome("same_language", target);
+            return null;
+        }
+        if (text.Length > options.MaxFieldCharacters) { Unavailable(result, "too_long", target); return null; }
+
+        var hash = ListingTextFingerprint.Compute(text);
+        if (row is not null && row.SourceHash == hash && row.PolicyVersion == options.PolicyVersion)
+        {
+            switch (row.Status)
+            {
+                case ListingTranslationStatus.Completed when !string.IsNullOrWhiteSpace(row.TranslatedText):
+                    result.State = "ready";
+                    result.Text = row.TranslatedText;
+                    result.SourceLanguage = row.SourceLanguage;
+                    ListingTranslationTelemetry.Outcome("reused", target);
+                    return null;
+                case ListingTranslationStatus.SameLanguage:
+                    result.State = "same_language";
+                    result.SourceLanguage = row.SourceLanguage;
+                    ListingTranslationTelemetry.Outcome("same_language", target);
+                    return null;
+                case ListingTranslationStatus.Pending when row.ClaimedUntil > now:
+                    result.State = "pending";
+                    ListingTranslationTelemetry.Outcome("pending_elsewhere", target);
+                    return null;
+                case ListingTranslationStatus.Failed when row.RetryAfter > now:
+                    Unavailable(result, row.LastError == "quota" ? "quota" : "cooldown", target, "cooldown");
+                    return null;
+            }
+        }
+
+        return new Work
+        {
+            Listing = listing,
+            Field = field,
+            Text = text,
+            Hash = hash,
+            SourceHint = detected == ListingLanguageDetector.Latin ? null : detected,
+            Result = result
+        };
+    }
+
+    /// <summary>
+    /// Claims, translates and stores the given work. The claim is per listing (so two requests for one listing can never
+    /// both own it); the provider call is per source language across all claimed listings, so a list of titles costs one call.
+    /// </summary>
     private async Task TranslateAsync(
-        ListingRef listing, string target, List<Work> work, ListingTranslationOptions options, CancellationToken ct)
+        string target, List<Work> work, ListingTranslationOptions options, CancellationToken ct)
     {
         var lease = TimeSpan.FromSeconds(options.ClaimLeaseSeconds);
 
@@ -175,25 +337,33 @@ public sealed class ListingTranslationService : IListingTranslationService
         foreach (var group in work.GroupBy(w => w.SourceHint))
         {
             var now = _time.GetUtcNow().UtcDateTime;
-            var members = group.ToList();
-            var claims = await _store.TryClaimAsync(
-                listing, target,
-                members.Select(w => new TranslationClaimRequest(w.Field, w.SourceHint, w.Hash, w.Text.Length)).ToList(),
-                options.PolicyVersion, _provider.Name, lease, now, ct);
-
             var claimed = new List<Work>();
-            for (var i = 0; i < members.Count; i++)
-            {
-                members[i].Claim = claims[i];
-                if (claims[i] is not null) claimed.Add(members[i]);
-            }
 
-            // Not claimed: another request owns it, it just finished, it is cooling down, or the listing changed/vanished.
-            if (claimed.Count < members.Count)
+            // One transaction claims every listing of the group, so a concurrent request for the same page gets none of it.
+            var perListing = group.GroupBy(w => w.Listing).Select(g => (Listing: g.Key, Members: g.ToList())).ToList();
+            var claimSets = await _store.TryClaimAsync(
+                perListing.Select(p => new ListingClaimRequest(
+                    p.Listing,
+                    p.Members.Select(w => new TranslationClaimRequest(w.Field, w.SourceHint, w.Hash, w.Text.Length)).ToList())).ToList(),
+                target, options.PolicyVersion, _provider.Name, lease, now, ct);
+
+            for (var l = 0; l < perListing.Count; l++)
             {
-                var latest = await _store.GetAsync(listing, target, ct);
-                foreach (var w in members.Where(g => g.Claim is null))
-                    ApplyLatest(w, latest.FirstOrDefault(r => r.Field == w.Field), target, options);
+                var (listing, members) = perListing[l];
+                var won = 0;
+                for (var i = 0; i < members.Count; i++)
+                {
+                    members[i].Claim = claimSets[l][i];
+                    if (claimSets[l][i] is not null) { claimed.Add(members[i]); won++; }
+                }
+
+                // Not claimed: another request owns it, it just finished, it is cooling down, or the listing changed/vanished.
+                if (won < members.Count)
+                {
+                    var latest = await _store.GetAsync(listing, target, ct);
+                    foreach (var w in members.Where(g => g.Claim is null))
+                        ApplyLatest(w, latest.FirstOrDefault(r => r.Field == w.Field), target, options);
+                }
             }
 
             if (claimed.Count == 0) continue;
@@ -221,7 +391,7 @@ public sealed class ListingTranslationService : IListingTranslationService
                 if (batch.Items is not null && TryValidate(w, batch.Items[index], target, out var text, out var sourceLanguage, out var sameLanguage))
                 {
                     var stored = await _store.CompleteAsync(
-                        listing, w.Claim!, w.Field,
+                        w.Listing, w.Claim!, w.Field,
                         sameLanguage ? ListingTranslationStatus.SameLanguage : ListingTranslationStatus.Completed,
                         sameLanguage ? null : text, sourceLanguage, finishedAt, CancellationToken.None);
 
@@ -232,7 +402,7 @@ public sealed class ListingTranslationService : IListingTranslationService
                         ListingTranslationTelemetry.Outcome("source_changed", target);
                         _logger.LogInformation(
                             "Listing translation discarded: source changed or listing removed while translating. Listing {ListingId} ({Kind}), field {Field}, target {Target}.",
-                            listing.Id, listing.Kind, w.Field, target);
+                            w.Listing.Id, w.Listing.Kind, w.Field, target);
                     }
                     else if (sameLanguage)
                     {
@@ -269,8 +439,8 @@ public sealed class ListingTranslationService : IListingTranslationService
             }
 
             _logger.LogInformation(
-                "Listing translation batch finished. Listing {ListingId} ({Kind}), target {Target}, fields {Fields}, characters {Characters}, outcome {Outcome}.",
-                listing.Id, listing.Kind, target, claimed.Count, characters, outcome);
+                "Listing translation batch finished. Listings {Listings}, target {Target}, fields {Fields}, characters {Characters}, outcome {Outcome}.",
+                claimed.Select(w => w.Listing).Distinct().Count(), target, claimed.Count, characters, outcome);
         }
     }
 
