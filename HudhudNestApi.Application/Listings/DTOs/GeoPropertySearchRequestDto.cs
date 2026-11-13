@@ -45,5 +45,25 @@ public sealed class GeoPropertySearchRequestDto
     public bool? HasParkingSpace { get; set; }
 
     public Guid? OwnerId { get; set; }
+
+    // The rest of the list's filters, so "near me" answers the same question the person asked on the list page
+    // instead of silently dropping them (search audit F05). All optional; same meaning as in PropertyFilterDto.
+
+    /// <summary>One matching word is enough; also matches the names of catalog places in any language.</summary>
+    public string? SearchTerm { get; set; }
+
+    /// <summary>A place typed as text: every word must be found in the listing's text.</summary>
+    public string? PlaceText { get; set; }
+
+    public int? PropertyTypeId { get; set; }
+    public int? GovernorateId { get; set; }
+    public int? DistrictId { get; set; }
+    public int? NeighborhoodId { get; set; }
+
+    /// <summary>A catalog place at any level; matches listings placed in it or anywhere inside it.</summary>
+    public int? LocationId { get; set; }
+
+    /// <summary>Every amenity listed must be present on the listing.</summary>
+    public List<Guid>? AmenityIds { get; set; }
 }
 

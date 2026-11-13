@@ -346,7 +346,7 @@ public sealed class PropertyConfiguration : IEntityTypeConfiguration<Property>
             .IncludeProperties(p => new { p.IsFeatured, p.FeaturedUntil })
             .HasFilter("NOT \"IsDeleted\" AND \"IsPublished\" AND \"Status\" IN ('Available', 'Reserved')");
 
-        // Keyword search column (QA Phase 7, P7-D05): the title, description and place names with
+        // Keyword search column (QA Phase 7, P7-D05): the title, description, street, landmark and place names with
         // Arabic spelling variants folded together, maintained by PostgreSQL so no write path can
         // forget it. SearchTextNormalizer.ToSqlExpression and SearchTextNormalizer.Normalize are
         // the two halves of the same rule. The GIN trigram index serving it is created by the
@@ -354,7 +354,7 @@ public sealed class PropertyConfiguration : IEntityTypeConfiguration<Property>
         builder.Property(p => p.SearchText)
             .HasComputedColumnSql(
                 SearchTextNormalizer.ToSqlExpression(
-                    "\"Title\"", "\"Description\"", "\"City\"", "\"Region\"", "\"DistrictText\"", "\"NeighborhoodText\""),
+                    "\"Title\"", "\"Description\"", "\"Street\"", "\"NearestLandmark\"", "\"City\"", "\"Region\"", "\"DistrictText\"", "\"NeighborhoodText\""),
                 stored: true);
 
         // Closed-deal bookkeeping: the photo compression sweep reads exactly the closed deals that

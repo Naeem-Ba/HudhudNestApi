@@ -92,6 +92,35 @@ public sealed class SearchTextNormalizerTests
         Assert.Equal(8, SearchTextNormalizer.SplitWords("a b c d e f g h i j k l").Count);
     }
 
+    [Theory(DisplayName = "QueryWords: stop words, place-kind words, one-letter words and the Arabic article are dropped; the rest is kept (search audit S01/S05/S06)")]
+    [InlineData("شقة دمشق مفروشة", new[] { "شقه", "دمشق", "مفروشه" })]            // every real word stays: one match is enough
+    [InlineData("شقة في دمشق", new[] { "شقه", "دمشق" })]                          // "في" is inside "فيلا": noise under OR
+    [InlineData("flat in the old city", new[] { "flat", "old" })]                   // stop words and "city" (a kind of place) go
+    [InlineData("Wohnung im Zentrum von Damaskus", new[] { "wohnung", "zentrum", "damaskus" })]
+    [InlineData("İstanbul için kiralık", new[] { "istanbul", "kiralik" })]          // Turkish "için" (icin)
+    [InlineData("شارع بغداد", new[] { "بغداد" })]                                  // "شارع" only names the kind of place
+    [InlineData("Baghdad Street", new[] { "baghdad" })]
+    [InlineData("المالكي", new[] { "مالكي" })]                                      // the article is dropped: "شارع مالكي" is found too
+    [InlineData("الله", new[] { "الله" })]                                          // too short to strip: not an article here
+    [InlineData("شقة 3", new[] { "شقه" })]                                          // a lone digit next to a real word is noise
+    [InlineData("3", new[] { "3" })]                                                // ...but alone it still searches
+    [InlineData("في", new[] { "في" })]                                              // only stop words: search them rather than nothing
+    [InlineData("شارع", new[] { "شارع" })]                                          // only a place-kind word: same
+    [InlineData("المزة مزة", new[] { "مزه" })]                                      // duplicates after the article is dropped collapse
+    [InlineData("  شارع    بغداد  ", new[] { "بغداد" })]                            // extra spaces
+    public void QueryWords_KeepsTheWordsThatMeanSomething(string typed, string[] expected)
+    {
+        Assert.Equal(expected, SearchTextNormalizer.QueryWords(typed));
+    }
+
+    [Fact(DisplayName = "QueryWords of nothing is nothing, and is capped like SplitWords")]
+    public void QueryWords_EmptyAndCapped()
+    {
+        Assert.Empty(SearchTextNormalizer.QueryWords(null));
+        Assert.Empty(SearchTextNormalizer.QueryWords("   "));
+        Assert.Equal(8, SearchTextNormalizer.QueryWords("aa bb cc dd ee ff gg hh ii jj").Count);
+    }
+
     [Theory(DisplayName = "LIKE metacharacters in a typed word are matched literally")]
     [InlineData("100%", "100\\%")]
     [InlineData("a_b", "a\\_b")]

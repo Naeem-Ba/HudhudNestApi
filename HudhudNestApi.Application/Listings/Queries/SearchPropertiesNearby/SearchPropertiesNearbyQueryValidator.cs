@@ -84,6 +84,24 @@ public sealed class SearchPropertiesNearbyQueryValidator
             RuleFor(x => x.Filter.Region)
                 .Must(ListingSearchText.HasNoControlCharacters)
                 .WithMessage("Region contains characters that are not allowed.");
+
+            RuleFor(x => x.Filter.SearchTerm)
+                .MaximumLength(200)
+                .Must(ListingSearchText.HasNoControlCharacters)
+                .WithMessage("SearchTerm contains characters that are not allowed or is too long.");
+
+            RuleFor(x => x.Filter.PlaceText)
+                .MaximumLength(200)
+                .Must(ListingSearchText.HasNoControlCharacters)
+                .WithMessage("PlaceText contains characters that are not allowed or is too long.");
+
+            RuleFor(x => x.Filter.LocationId)
+                .GreaterThan(0)
+                .When(x => x.Filter.LocationId.HasValue);
+
+            RuleFor(x => x.Filter.AmenityIds)
+                .Must(ids => ids is null || ids.Count <= 40)
+                .WithMessage("AmenityIds can hold at most 40 values.");
         });
     }
 }
