@@ -43,7 +43,11 @@ public sealed record RegisterCommand(
     string? AcquisitionMedium = null,
     string? AcquisitionCampaign = null,
     // Growth engine P5: an invitation code from a "?ref=" link. An unknown code is ignored, never an error.
-    string? ReferralCode = null)
+    string? ReferralCode = null,
+    // Separate, optional marketing consent (never pre-checked, never required). True only starts a double opt-in:
+    // a confirmation e-mail is sent and nothing marketing goes out until its link is opened. The Language above is
+    // also recorded on the ConsentRecords as the language of the documents shown.
+    bool NewsletterOptIn = false)
     : IRequest<RegisterResult>;
 
 public sealed record RegisterResult
@@ -125,6 +129,8 @@ public sealed class RegisterCommandHandler
 
     private readonly HudhudNestApi.Application.Referrals.IReferralStore? _referrals;
 
+    private readonly HudhudNestApi.Application.Newsletter.INewsletterSubscriptionService? _newsletter;
+
     public RegisterCommandHandler(
         IRegisterIdentityService identity,
         IUserAccountRepository accounts,
@@ -133,8 +139,10 @@ public sealed class RegisterCommandHandler
         IConsentRecordRepository consents,
         ILogger<RegisterCommandHandler> logger,
         IGrowthEventRecorder? growth = null,
-        HudhudNestApi.Application.Referrals.IReferralStore? referrals = null)
+        HudhudNestApi.Application.Referrals.IReferralStore? referrals = null,
+        HudhudNestApi.Application.Newsletter.INewsletterSubscriptionService? newsletter = null)
     {
+        _newsletter = newsletter;
         _growth = growth ?? NullGrowthEventRecorder.Instance;
         _referrals = referrals;
         _identity = identity;
@@ -348,6 +356,30 @@ public sealed class RegisterCommandHandler
                     email,
                     request.Language);
 
+            /*
+             * 6. Optional newsletter (double opt-in). Best effort and after the commit: a failure here must never
+             * fail the registration, and the account never depends on it.
+             */
+            if (request.NewsletterOptIn && _newsletter is not null)
+            {
+                try
+                {
+                    await _newsletter.RequestAsync(
+                        new HudhudNestApi.Application.Newsletter.NewsletterRequest(
+                            email,
+                            userId,
+                            request.Language,
+                            request.PrivacyPolicyVersion ?? string.Empty,
+                            ParseSource(request.ConsentSource),
+                            ConsentMethod.UncheckedCheckbox),
+                        CancellationToken.None);
+                }
+                catch (Exception newsletterEx)
+                {
+                    _logger.LogWarning(newsletterEx, "Newsletter opt-in at registration failed for {UserId}.", userId);
+                }
+            }
+
             return RegisterResult.Ok(
                 userId,
                 confirmationEmailSent);
@@ -436,21 +468,21 @@ public sealed class RegisterCommandHandler
         RegisterCommand request,
         DateTime nowUtc)
     {
-        var source = Enum.TryParse<ConsentSource>(
-            request.ConsentSource,
-            ignoreCase: true,
-            out var parsedSource)
-                ? parsedSource
-                : ConsentSource.Web;
+        var source = ParseSource(request.ConsentSource);
 
         AddConsentIfAccepted(
             userId, ConsentPolicyType.PrivacyPolicy,
-            request.PrivacyPolicyAccepted, request.PrivacyPolicyVersion, source, nowUtc);
+            request.PrivacyPolicyAccepted, request.PrivacyPolicyVersion, source, nowUtc, request.Language);
 
         AddConsentIfAccepted(
             userId, ConsentPolicyType.TermsOfService,
-            request.TermsAccepted, request.TermsVersion, source, nowUtc);
+            request.TermsAccepted, request.TermsVersion, source, nowUtc, request.Language);
     }
+
+    private static ConsentSource ParseSource(string? value)
+        => Enum.TryParse<ConsentSource>(value, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : ConsentSource.Web;
 
     private void AddConsentIfAccepted(
         Guid userId,
@@ -458,14 +490,16 @@ public sealed class RegisterCommandHandler
         bool accepted,
         string? version,
         ConsentSource source,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        string? language)
     {
         if (!accepted || string.IsNullOrWhiteSpace(version))
         {
             return;
         }
 
-        _consents.Add(ConsentRecord.Create(userId, policyType, version, source, nowUtc));
+        _consents.Add(ConsentRecord.Create(
+            userId, policyType, version, source, nowUtc, language, ConsentMethod.UncheckedCheckbox));
     }
 }
 

@@ -53,6 +53,7 @@ public sealed class DeleteUserCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditLogService _auditLogs;
     private readonly ILogger<DeleteUserCommandHandler> _logger;
+    private readonly HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository? _newsletter;
 
     public DeleteUserCommandHandler(
         IDeleteUserIdentityService identity,
@@ -65,8 +66,10 @@ public sealed class DeleteUserCommandHandler
         IMediaStorageService storage,
         IUnitOfWork unitOfWork,
         IAuditLogService auditLogs,
-        ILogger<DeleteUserCommandHandler> logger)
+        ILogger<DeleteUserCommandHandler> logger,
+        HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository? newsletter = null)
     {
+        _newsletter = newsletter;
         _identity = identity;
         _login = login;
         _accounts = accounts;
@@ -328,6 +331,23 @@ public sealed class DeleteUserCommandHandler
             await _deviceTokens.RemoveAllForUserAsync(
                 account.Id,
                 cancellationToken);
+
+            /*
+             * Newsletter (2026-11-13 legal review): the account's marketing consent is withdrawn and the address
+             * erased in the same transaction. The row stays with the address hash and the event trail, so the
+             * withdrawal remains provable and the address stays suppressed; nothing else about the person remains.
+             */
+            if (_newsletter is not null)
+            {
+                foreach (var subscription in await _newsletter.GetByUserIdAsync(account.Id, cancellationToken))
+                {
+                    subscription.Unsubscribe(
+                        HudhudNestApi.Domain.Enums.ConsentSource.Web,
+                        HudhudNestApi.Domain.Enums.ConsentMethod.AccountDeletion,
+                        now);
+                    subscription.EraseEmail(HudhudNestApi.Domain.Enums.ConsentMethod.AccountDeletion, now);
+                }
+            }
 
             account.Anonymize(now);
 

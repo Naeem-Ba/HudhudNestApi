@@ -8,4 +8,6 @@ public sealed record ConsentRecordDto(
     DateTime ConsentedAtUtc,
     string Source,
     DateTime? WithdrawnAtUtc,
-    bool IsActive);
+    bool IsActive,
+    string? Language = null,
+    string? Method = null);

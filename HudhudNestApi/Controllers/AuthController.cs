@@ -68,7 +68,8 @@ public sealed class AuthController : ControllerBase
             AcquisitionSource: dto.AcquisitionSource,
             AcquisitionMedium: dto.AcquisitionMedium,
             AcquisitionCampaign: dto.AcquisitionCampaign,
-            ReferralCode: dto.ReferralCode), ct);
+            ReferralCode: dto.ReferralCode,
+            NewsletterOptIn: dto.NewsletterOptIn), ct);
 
         if (result.Conflict)
             return Conflict(new { message = result.Message, code = RegisterResult.EmailConflictCode });
@@ -476,7 +477,9 @@ public sealed record RegisterRequest(
     string? AcquisitionMedium = null,
     string? AcquisitionCampaign = null,
     // Growth engine P5: invitation code from a "?ref=" link (optional).
-    string? ReferralCode = null);
+    string? ReferralCode = null,
+    // Optional, separate marketing consent from an unchecked box; starts a double opt-in (default false).
+    bool NewsletterOptIn = false);
 
 public sealed record LoginRequest(
     string Email,

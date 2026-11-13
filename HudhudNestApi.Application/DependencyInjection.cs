@@ -63,6 +63,7 @@ public static class DependencyInjection
         // Electronic payments. Switched OFF by default (Payments:Enabled=false); providers are registered by Infrastructure.
         services.AddScoped<Payments.Services.PaymentAuditWriter>();
         services.AddScoped<Payments.Services.IPaymentOptionsAccessor, Payments.Services.PaymentOptionsAccessor>();
+        services.AddScoped<Newsletter.INewsletterSubscriptionService, Newsletter.NewsletterSubscriptionService>();
         services.AddScoped<Payments.Services.IPaymentPricingService, Payments.Services.PaymentPricingService>();
         services.AddScoped<Payments.Services.IPaymentProviderCatalog, Payments.Services.PaymentProviderCatalog>();
         services.AddScoped<Payments.Services.IPaymentOrderService, Payments.Services.PaymentOrderService>();

@@ -15,7 +15,9 @@ public sealed record RecordConsentCommand(
     Guid UserId,
     ConsentPolicyType PolicyType,
     string PolicyVersion,
-    ConsentSource Source)
+    ConsentSource Source,
+    string? Language = null,
+    ConsentMethod? Method = null)
     : IRequest<ConsentRecordDto>;
 
 public sealed class RecordConsentCommandValidator : AbstractValidator<RecordConsentCommand>
@@ -28,5 +30,7 @@ public sealed class RecordConsentCommandValidator : AbstractValidator<RecordCons
         RuleFor(x => x.PolicyVersion)
             .NotEmpty()
             .MaximumLength(64);
+        RuleFor(x => x.Method!.Value).IsInEnum().When(x => x.Method.HasValue);
+        RuleFor(x => x.Language).MaximumLength(16);
     }
 }

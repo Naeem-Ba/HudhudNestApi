@@ -47,7 +47,9 @@ public sealed class RecordConsentCommandHandler
             request.PolicyType,
             request.PolicyVersion,
             request.Source,
-            _clock.GetUtcNow().UtcDateTime);
+            _clock.GetUtcNow().UtcDateTime,
+            request.Language,
+            request.Method);
 
         _consents.Add(record);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -63,5 +65,7 @@ public sealed class RecordConsentCommandHandler
             record.ConsentedAtUtc.AsUtc(),
             record.Source.ToString(),
             record.WithdrawnAtUtc.AsUtc(),
-            record.IsActive);
+            record.IsActive,
+            record.Language,
+            record.Method?.ToString());
 }

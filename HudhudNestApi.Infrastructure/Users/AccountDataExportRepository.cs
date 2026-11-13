@@ -125,9 +125,39 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 PolicyVersion = c.PolicyVersion,
                 Source = c.Source.ToString(),
                 ConsentedAtUtc = c.ConsentedAtUtc,
-                WithdrawnAtUtc = c.WithdrawnAtUtc
+                WithdrawnAtUtc = c.WithdrawnAtUtc,
+                Language = c.Language,
+                Method = c.Method.HasValue ? c.Method.Value.ToString() : null
             })
             .ToListAsync(ct);
+
+        var newsletterRows = await _db.NewsletterSubscriptions
+            .AsNoTracking()
+            .Include(s => s.Events)
+            .Where(s => s.UserId == userId)
+            .ToListAsync(ct);
+        var newsletter = newsletterRows
+            .Select(s => new AccountDataExportNewsletter
+            {
+                Email = s.Email,
+                Status = s.Status.ToString(),
+                Language = s.Language,
+                RequestedAtUtc = s.RequestedAtUtc,
+                ConfirmedAtUtc = s.ConfirmedAtUtc,
+                UnsubscribedAtUtc = s.UnsubscribedAtUtc,
+                Events = s.Events
+                    .OrderBy(e => e.OccurredAtUtc)
+                    .Select(e => new AccountDataExportNewsletterEvent
+                    {
+                        Type = e.Type.ToString(),
+                        OccurredAtUtc = e.OccurredAtUtc,
+                        Source = e.Source.ToString(),
+                        Method = e.Method.ToString(),
+                        PolicyVersion = e.PolicyVersion
+                    })
+                    .ToList()
+            })
+            .ToList();
 
         var ratingsGiven = await _db.UserRatings
             .AsNoTracking()
@@ -170,6 +200,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
             Favorites = favorites,
             VisitRequestsMade = visits,
             Consents = consents,
+            Newsletter = newsletter,
             RatingsGiven = ratingsGiven,
             RatingsReceived = ratingsReceived
         };
