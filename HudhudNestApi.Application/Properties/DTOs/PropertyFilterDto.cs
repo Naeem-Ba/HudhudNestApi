@@ -12,9 +12,18 @@ public sealed class PropertyFilterDto
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 20;  // Default 20, max 100
 
-    // Free-text keyword search — matched against Title/Description (ILIKE, case-insensitive).
-    // Independent of, and AND'ed with, every other filter below (Phase 3).
+    // Free-text keyword search over the listing's text (title, description, street, landmark, city, region,
+    // district and neighborhood text) and over the names of the catalog places it matches in any language.
+    // ONE matching word is enough (search audit S01); the more words match, the higher the listing ranks in the
+    // default order. Independent of, and AND'ed with, every other filter below (Phase 3).
     public string? SearchTerm { get; set; }
+
+    /// <summary>
+    /// A place typed as text (a street, an area that is not in the catalog): unlike <see cref="SearchTerm"/> this is a
+    /// FILTER, so every word of it must be found in the listing's text (title, description, street, landmark, city,
+    /// region, district and neighborhood text). Words that only say "street" or "district" are ignored.
+    /// </summary>
+    public string? PlaceText { get; set; }
 
     // Location filters
     public string? CountryCode { get; set; }   // ISO 3166-1 alpha-2

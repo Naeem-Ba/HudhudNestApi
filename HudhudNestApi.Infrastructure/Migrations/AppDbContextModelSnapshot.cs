@@ -1615,7 +1615,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("text")
-                        .HasComputedColumnSql("translate(regexp_replace(coalesce(\"Title\", '') || ' ' || coalesce(\"Description\", '') || ' ' || coalesce(\"City\", '') || ' ' || coalesce(\"Region\", '') || ' ' || coalesce(\"DistrictText\", '') || ' ' || coalesce(\"NeighborhoodText\", ''), '[\\u064B-\\u065F\\u0670\\u0640]', '', 'g'), 'أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹ıİşŞçÇğĞ', 'اااايهوي01234567890123456789iissccgg')", true);
+                        .HasComputedColumnSql("translate(regexp_replace(coalesce(\"Title\", '') || ' ' || coalesce(\"Description\", '') || ' ' || coalesce(\"Street\", '') || ' ' || coalesce(\"NearestLandmark\", '') || ' ' || coalesce(\"City\", '') || ' ' || coalesce(\"Region\", '') || ' ' || coalesce(\"DistrictText\", '') || ' ' || coalesce(\"NeighborhoodText\", ''), '[\\u064B-\\u065F\\u0670\\u0640]', '', 'g'), 'أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹ıİşŞçÇğĞ', 'اااايهوي01234567890123456789iissccgg')", true);
 
                     b.Property<string>("Status")
                         .IsRequired()

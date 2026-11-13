@@ -56,7 +56,7 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        var property = Property.Create($"{_marker} {suffix}", description ?? "وصف كافٍ للإعلان", _ownerId, type, currencyCode: currency);
+        var property = Property.Create(suffix, description ?? "وصف كافٍ للإعلان", _ownerId, type, currencyCode: currency);
         property.Status = status;
         property.ExpiresAt = expiresAt;
         if (type == ListingType.ForRent) property.ColdRent = price; else property.PurchasePrice = price;
@@ -82,7 +82,9 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
 
     private async Task<PagedResult<Property>> ListAsync(PropertyFilterDto filter)
     {
-        filter.SearchTerm = string.IsNullOrWhiteSpace(filter.SearchTerm) ? _marker : $"{_marker} {filter.SearchTerm}";
+        // The listings of this test are told apart by their owner. (They used to carry a marker word in the title and
+        // every search term was prefixed with it; with "one word is enough" a marker would match everything.)
+        filter.OwnerId = _ownerId;
         filter.PageSize = 100;
         await using var scope = _factory.Services.CreateAsyncScope();
         return await new PropertyRepository(scope.ServiceProvider.GetRequiredService<AppDbContext>())
@@ -91,7 +93,7 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
 
     private static string[] Names(PagedResult<Property> page, bool ordered = false)
     {
-        var names = page.Items.Select(p => p.Title[(p.Title.IndexOf(' ') + 1)..]);
+        var names = page.Items.Select(p => p.Title);
         return (ordered ? names : names.OrderBy(n => n, StringComparer.Ordinal)).ToArray();
     }
 
@@ -164,7 +166,7 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
 
     // -- keyword search --------------------------------------------------------------------
 
-    [Fact(DisplayName = "Search finds Arabic spelling variants, matches every word in any order and treats % and _ literally (P7-D05)")]
+    [Fact(DisplayName = "Search finds Arabic spelling variants, in any word order, and treats % and _ literally; one matching word is enough (P7-D05, audit S01)")]
     public async Task KeywordSearch_Normalised_MultiWord_AndLiteral()
     {
         await AddAsync("one", description: "شقّة مفروشة قريبة من الجامعة، الطابق ٣");
@@ -173,9 +175,10 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
 
         Assert.Equal(["one"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "شقه" })));          // heh for teh marbuta, no vowel mark
         Assert.Equal(["one"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "مفروشه جامعه" })));
-        Assert.Equal(["one"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "الطابق 3" })));        // ASCII digit finds the Arabic-Indic one
+        Assert.Equal(["one"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "3" })));               // ASCII digit finds the Arabic-Indic one
         Assert.Equal(["two"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "kitchen MODERN" })));   // order and case do not matter
-        Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "modern castle" })));            // every word must match
+        Assert.Equal(["two"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "modern castle" })));   // one word is enough (was: every word)
+        Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "castle" })));                   // ...but a listing matching no word never shows
         Assert.Equal(["three"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "100%" })));          // not a wildcard
         Assert.Equal(["three"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "room_1" })));
         Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "room_2" })));
@@ -217,8 +220,9 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
             Assert.Equal(["uskudar"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = typed })));
 
         // Several words, in any order, and a word that is not there.
-        Assert.Equal(["istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "ŞİŞLİ kiralık istanbul" })));
-        Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "istanbul ankara" })));
+        Assert.Equal(["english", "istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "ŞİŞLİ kiralık istanbul" })));
+        Assert.Equal(["cankaya", "english", "istanbul"], Names(await ListAsync(new PropertyFilterDto { SearchTerm = "istanbul ankara" })));
+        Assert.Empty(Names(await ListAsync(new PropertyFilterDto { SearchTerm = "bursa trabzon" })));
     }
 
     [Fact(DisplayName = "PostgreSQL's generated SearchText folds Turkish letters exactly as the C# normaliser does")]
@@ -232,7 +236,7 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
         var row = await db.Properties.AsNoTracking().SingleAsync(p => p.Id == id);
 
         static string Collapse(string text) => System.Text.RegularExpressions.Regex.Replace(text.ToLowerInvariant(), @"\s+", " ").Trim();
-        var expected = SearchTextNormalizer.Normalize($"{row.Title} {row.Description} {row.City} {row.Region} {row.DistrictText} {row.NeighborhoodText}");
+        var expected = SearchTextNormalizer.Normalize($"{row.Title} {row.Description} {row.Street} {row.NearestLandmark} {row.City} {row.Region} {row.DistrictText} {row.NeighborhoodText}");
         Assert.Equal(Collapse(expected), Collapse(row.SearchText));
         Assert.Contains("istanbul igdir igdir sisli sisli cankaya günes cagri üsküdar köln straße", Collapse(row.SearchText));
     }
@@ -250,7 +254,7 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
         // PostgreSQL does not lower-case (ILIKE does at query time) and the C# side does; whitespace
         // runs are irrelevant to substring matching, so both are collapsed before comparing.
         static string Collapse(string text) => System.Text.RegularExpressions.Regex.Replace(text.ToLowerInvariant(), @"\s+", " ").Trim();
-        var expected = SearchTextNormalizer.Normalize($"{row.Title} {row.Description} {row.City} {row.Region} {row.DistrictText} {row.NeighborhoodText}");
+        var expected = SearchTextNormalizer.Normalize($"{row.Title} {row.Description} {row.Street} {row.NearestLandmark} {row.City} {row.Region} {row.DistrictText} {row.NeighborhoodText}");
         Assert.Equal(Collapse(expected), Collapse(row.SearchText));
         Assert.Contains("شقه مفروشه اراضي ايجار امنه مستشفي مسوول بييه", Collapse(row.SearchText));
         Assert.Contains("0123456789 0123", Collapse(row.SearchText));

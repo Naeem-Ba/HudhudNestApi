@@ -59,6 +59,14 @@ public sealed class PropertyFilterDtoValidator
             .Must(ListingSearchText.HasNoControlCharacters)
             .WithMessage("SearchTerm contains characters that are not allowed.");
 
+        RuleFor(filter => filter.PlaceText)
+            .MaximumLength(200)
+            .When(filter => !string.IsNullOrWhiteSpace(filter.PlaceText));
+
+        RuleFor(filter => filter.PlaceText)
+            .Must(ListingSearchText.HasNoControlCharacters)
+            .WithMessage("PlaceText contains characters that are not allowed.");
+
         RuleFor(filter => filter.City)
             .Must(ListingSearchText.HasNoControlCharacters)
             .WithMessage("City contains characters that are not allowed.");

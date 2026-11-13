@@ -87,7 +87,11 @@ public sealed class PropertyRepository : IPropertyRepository
             ? await LoadCurrencyRatesAsync(_db, ct)
             : CurrencyRates.Empty;
 
-        query = ApplyFilter(query, filter, await ResolveLocationFallbackAsync(_db, filter, ct), rates);
+        var locationFallback = await ResolveLocationFallbackAsync(_db, filter, ct);
+        query = ApplyFilter(query, filter, locationFallback, rates);
+        // With two or more typed words, listings that satisfy more of them come first (default order only).
+        var relevance = PropertyKeywordSearch.Relevance(
+            SearchTextNormalizer.QueryWords(filter.SearchTerm), locationFallback?.KeywordPlacePaths);
 
         var page = Math.Max(filter.Page, 1);
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
@@ -96,7 +100,7 @@ public sealed class PropertyRepository : IPropertyRepository
         List<(Guid Id, long Views)> pageRows;
         if (UsesTieredDefaultOrder(filter))
         {
-            (totalCount, pageRows) = await GetTieredPageAsync(query, filter, page, pageSize, ct);
+            (totalCount, pageRows) = await GetTieredPageAsync(query, filter, page, pageSize, relevance, ct);
         }
         else
         {
@@ -182,7 +186,25 @@ public sealed class PropertyRepository : IPropertyRepository
     {
         public Guid Id { get; set; }
         public int Rank { get; set; }
+        /// <summary>How many typed keywords the listing satisfies (0 when there is nothing to rank by).</summary>
+        public int Relevance { get; set; }
         public DateTime CreatedAt { get; set; }
+    }
+
+    /// <summary>The projection of one leg of the tiered page, with the keyword relevance written into the same statement.</summary>
+    private static Expression<Func<Property, RankedRow>> RankedProjection(
+        Expression<Func<Property, int>> rank, Expression<Func<Property, int>>? relevance)
+    {
+        var p = Expression.Parameter(typeof(Property), "p");
+        return Expression.Lambda<Func<Property, RankedRow>>(
+            Expression.MemberInit(
+                Expression.New(typeof(RankedRow)),
+                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.Id))!, Expression.Property(p, nameof(Property.Id))),
+                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.Rank))!, PropertyKeywordSearch.Inline(rank, p)),
+                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.Relevance))!,
+                    relevance is null ? Expression.Constant(0) : PropertyKeywordSearch.Inline(relevance, p)),
+                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.CreatedAt))!, Expression.Property(p, nameof(Property.CreatedAt)))),
+            p);
     }
 
     /// <summary>
@@ -202,6 +224,7 @@ public sealed class PropertyRepository : IPropertyRepository
         PropertyFilterDto filter,
         int page,
         int pageSize,
+        Expression<Func<Property, int>>? relevance,
         CancellationToken ct)
     {
         var now = DateTime.UtcNow;
@@ -223,25 +246,27 @@ public sealed class PropertyRepository : IPropertyRepository
         // nothing): the view-count lookup then sits in the outer SELECT over the union, so it
         // runs for the page's rows only. Left inside a single leg it ran for every row the
         // OFFSET skips (2,821 lookups for page 141).
-        var featuredLeg = query.Where(currentlyFeatured)
-            .OrderBy(p => p.GovernorateId != null && interest.Contains(p.GovernorateId.Value) ? 0 : 1)
+        Expression<Func<Property, int>> featuredRank =
+            p => p.GovernorateId != null && interest.Contains(p.GovernorateId.Value) ? 0 : 1;
+
+        // Inside a tier the listing that satisfies more of the typed words comes first, then the newest. The
+        // relevance order only exists for a keyword search of two or more words; otherwise the order is the old one.
+        var featuredOrdered = query.Where(currentlyFeatured).OrderBy(featuredRank);
+        var featuredLeg = (relevance is null ? featuredOrdered : featuredOrdered.ThenByDescending(relevance))
             .ThenByDescending(p => p.CreatedAt)
             .ThenBy(p => p.Id)
             .Skip(slice.FeaturedSkip)
             .Take(slice.FeaturedTake)
-            .Select(p => new RankedRow
-            {
-                Id = p.Id,
-                Rank = p.GovernorateId != null && interest.Contains(p.GovernorateId.Value) ? 0 : 1,
-                CreatedAt = p.CreatedAt
-            });
+            .Select(RankedProjection(featuredRank, relevance));
 
-        var ordinaryLeg = query.Where(p => !(p.IsFeatured && p.FeaturedUntil != null && p.FeaturedUntil > now))
-            .OrderByDescending(p => p.CreatedAt)
+        var ordinaryQuery = query.Where(p => !(p.IsFeatured && p.FeaturedUntil != null && p.FeaturedUntil > now));
+        var ordinaryLeg = (relevance is null
+                ? ordinaryQuery.OrderByDescending(p => p.CreatedAt)
+                : ordinaryQuery.OrderByDescending(relevance).ThenByDescending(p => p.CreatedAt))
             .ThenBy(p => p.Id)
             .Skip(slice.OrdinarySkip)
             .Take(slice.OrdinaryTake)
-            .Select(p => new RankedRow { Id = p.Id, Rank = 2, CreatedAt = p.CreatedAt });
+            .Select(RankedProjection(p => 2, relevance));
 
         var legs = featuredLeg.Concat(ordinaryLeg);
 
@@ -250,6 +275,7 @@ public sealed class PropertyRepository : IPropertyRepository
             {
                 r.Id,
                 r.Rank,
+                r.Relevance,
                 r.CreatedAt,
                 Views = _db.ListingViewCounters
                     .Where(c => c.Kind == ListingKind.Property && c.ListingId == r.Id)
@@ -260,6 +286,7 @@ public sealed class PropertyRepository : IPropertyRepository
 
         return (total, rows
             .OrderBy(r => r.Rank)
+            .ThenByDescending(r => r.Relevance)
             .ThenByDescending(r => r.CreatedAt)
             .ThenBy(r => r.Id)
             .Select(r => (r.Id, r.Views ?? 0L))
@@ -534,7 +561,8 @@ public sealed class PropertyRepository : IPropertyRepository
     public sealed record LocationTextFallback(
         string? GovernorateNameAr, string? GovernorateNameEn,
         string? DistrictNameAr, string? DistrictNameEn,
-        string? LocationPath = null);
+        string? LocationPath = null,
+        IReadOnlyList<string>? KeywordPlacePaths = null);
 
     /// <summary>
     /// Looks up the selected governorate/district names so <see cref="ApplyFilter"/> can also match
@@ -544,8 +572,17 @@ public sealed class PropertyRepository : IPropertyRepository
     public static async Task<LocationTextFallback?> ResolveLocationFallbackAsync(
         AppDbContext db, PropertyFilterDto filter, CancellationToken ct = default)
     {
+        // The catalog places the typed keywords name (any language): "Damascus" must also find a listing whose own
+        // text says "دمشق" (search audit S03). One extra query, only when there are keywords.
+        var keywords = SearchTextNormalizer.QueryWords(filter.SearchTerm);
+        var keywordPlacePaths = keywords.Count > 0
+            ? await PropertyKeywordSearch.ResolvePlacePathsAsync(db, keywords, ct)
+            : null;
+
         if (!filter.GovernorateId.HasValue && !filter.DistrictId.HasValue && !filter.LocationId.HasValue)
-            return null;
+            return keywordPlacePaths is { Count: > 0 }
+                ? new LocationTextFallback(null, null, null, null, KeywordPlacePaths: keywordPlacePaths)
+                : null;
 
         string? gAr = null, gEn = null, dAr = null, dEn = null, locationPath = null;
 
@@ -573,7 +610,7 @@ public sealed class PropertyRepository : IPropertyRepository
             dAr = d?.NameAr; dEn = d?.NameEn;
         }
 
-        return new LocationTextFallback(gAr, gEn, dAr, dEn, locationPath);
+        return new LocationTextFallback(gAr, gEn, dAr, dEn, locationPath, keywordPlacePaths);
     }
 
     /// <summary>
@@ -589,14 +626,18 @@ public sealed class PropertyRepository : IPropertyRepository
         LocationTextFallback? locationFallback = null,
         CurrencyRates? rates = null)
     {
-        // Keyword search (QA Phase 7, P7-D05): every word must appear somewhere in the title,
-        // description or place names, in any order ("modern flat" finds "Flat, modern kitchen"),
-        // after Arabic spelling variants are folded on both sides. A typed % or _ is literal text.
-        foreach (var word in SearchTextNormalizer.SplitWords(filter.SearchTerm))
-        {
-            var pattern = $"%{SearchTextNormalizer.EscapeLike(word)}%";
-            query = query.Where(p => EF.Functions.ILike(p.SearchText, pattern, "\\"));
-        }
+        // Keyword search. QA Phase 7 (P7-D05) made every word mandatory; the search audit of 2026-11-13 (S01) changed
+        // that on the owner's order: ONE word is enough, so "شقة دمشق مفروشة" finds a listing that only says "دمشق".
+        // Words are matched as parts of words in the title, description, street, landmark, city, region and the typed
+        // district/neighborhood (after Arabic spelling variants are folded on both sides), or as the name of a catalog
+        // place the listing is in, in any language (locationFallback.KeywordPlacePaths). A typed % or _ is literal.
+        // Ranking by how many words match is done by the caller (GetTieredPageAsync).
+        if (PropertyKeywordSearch.Eligible(
+                SearchTextNormalizer.QueryWords(filter.SearchTerm), locationFallback?.KeywordPlacePaths) is { } keyword)
+            query = query.Where(keyword);
+
+        // A place typed as text is a filter: all of its words must be found.
+        query = PropertyKeywordSearch.WhereAllWordsContained(query, SearchTextNormalizer.QueryWords(filter.PlaceText));
 
         if (!string.IsNullOrWhiteSpace(filter.CountryCode))
             query = query.Where(p => p.CountryCode == filter.CountryCode.ToUpperInvariant());

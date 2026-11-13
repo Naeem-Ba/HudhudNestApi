@@ -44,6 +44,7 @@ public static class OutputCacheRegistration
         "page",
         "pageSize",
         "searchTerm",
+        "placeText",
         "countryCode",
         "city",
         "region",
@@ -103,7 +104,15 @@ public static class OutputCacheRegistration
         "hasBalcony",
         "hasElevator",
         "hasParkingSpace",
-        "ownerId"
+        "ownerId",
+        "searchTerm",
+        "placeText",
+        "propertyTypeId",
+        "governorateId",
+        "districtId",
+        "neighborhoodId",
+        "locationId",
+        "amenityIds"
     ];
 
     public static IServiceCollection AddScaleOutOutputCaching(

@@ -269,7 +269,7 @@ HudhudNestApi.Infrastructure ──implements──▶ Application ; ──▶ D
 
 **إدارة الأخطاء غير الحرجة:** العمليات الثانوية (إشعار، بريد، اقتراح موقع، **تنبيه AddEmail**) داخل `try/catch` منفصل — «Fail Fast للتحقق، Best-Effort للتبعيات الثانوية».
 
-**التخزين المؤقت للمخرجات:** مطلوب Redis في Staging/Production (يُسقط الإقلاع دونه). المفتاح `HudhudNestApi:{Env}:v1:OutputCache:`، الحد 2 ميغابايت للجسم و128 ميغابايت للمجموع. السياسات: `market-insights` (5 دقائق، تتنوّع بـ `countryCode`)، `public-property-list` (30 ثانية، تتنوّع بقائمة مفاتيح الاستعلام الـ28 كاملة)، `public-property-details` (60 ثانية). **إصلاح تسمم الكاش (#254):** سقطت سابقًا مفاتيح (`searchTerm`، `governorateId`، …) فاصطدم طلبان مختلفان على مدخل واحد؛ يفرض الآن `OutputCacheVaryByQueryTests` تطابق القائمة مع `PropertyFilterDto` بالانعكاس.
+**التخزين المؤقت للمخرجات:** مطلوب Redis في Staging/Production (يُسقط الإقلاع دونه). المفتاح `HudhudNestApi:{Env}:v1:OutputCache:`، الحد 2 ميغابايت للجسم و128 ميغابايت للمجموع. السياسات: `market-insights` (5 دقائق، تتنوّع بـ `countryCode`)، `public-property-list` (30 ثانية، تتنوّع بقائمة مفاتيح الاستعلام الـ31 كاملة (منها `placeText`))، `public-property-details` (60 ثانية). **إصلاح تسمم الكاش (#254):** سقطت سابقًا مفاتيح (`searchTerm`، `governorateId`، …) فاصطدم طلبان مختلفان على مدخل واحد؛ يفرض الآن `OutputCacheVaryByQueryTests` تطابق القائمة مع `PropertyFilterDto` بالانعكاس.
 
 ### 4.4 وجهة النظر الفيزيائية/النشر
 

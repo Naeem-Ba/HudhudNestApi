@@ -94,6 +94,22 @@ END
       AND (@hasBalcony IS NULL OR p."HasBalcony" = @hasBalcony)
       AND (@hasElevator IS NULL OR p."HasElevator" = @hasElevator)
       AND (@hasParkingSpace IS NULL OR p."HasParkingSpace" = @hasParkingSpace)
+      AND (@propertyTypeId IS NULL OR p."PropertyTypeId" = @propertyTypeId)
+      AND (@governorateId IS NULL OR p."GovernorateId" = @governorateId)
+      AND (@districtId IS NULL OR p."DistrictId" = @districtId)
+      AND (@neighborhoodId IS NULL OR p."NeighborhoodId" = @neighborhoodId)
+      AND (@locationRequested = FALSE OR EXISTS (
+            SELECT 1 FROM "Locations" l WHERE l."Id" = p."LocationId" AND l."Path" LIKE @locationPath || '%'))
+      -- Keyword: one word is enough, in the listing's text or as the name of a place the listing is in.
+      AND (@wordPatterns IS NULL
+           OR p."SearchText" ILIKE ANY (@wordPatterns)
+           OR (@keywordPathPatterns IS NOT NULL AND EXISTS (
+                SELECT 1 FROM "Locations" l WHERE l."Id" = p."LocationId" AND l."Path" LIKE ANY (@keywordPathPatterns))))
+      -- A place typed as text is a filter: every word must be found.
+      AND NOT EXISTS (SELECT 1 FROM unnest(@placePatterns) AS w(pattern) WHERE p."SearchText" NOT ILIKE w.pattern)
+      AND (@amenityCount = 0 OR (
+            SELECT count(DISTINCT pa."AmenityId") FROM "PropertyAmenities" pa
+            WHERE pa."PropertyId" = p."Id" AND pa."AmenityId" = ANY (@amenityIds)) = @amenityCount)
       AND (
             @minPrice IS NULL OR
             p."ColdRent" >= @minPrice * ({priceFactor}) OR
@@ -199,6 +215,8 @@ LEFT JOIN LATERAL (
 ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
 """;
 
+        var place = await ResolvePlaceFilterAsync(filter, ct);
+
         await using var connection = _db.Database.GetDbConnection();
 
         if (connection.State != ConnectionState.Open)
@@ -207,12 +225,12 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         }
 
         var totalCount = await ExecuteCountAsync(connection, countSql, filter, latitude,
-            longitude, radiusMeters, pageSize, offset, rates, ct);
+            longitude, radiusMeters, pageSize, offset, rates, place, ct);
 
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.CommandType = CommandType.Text;
-        AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates);
+        AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates, place);
 
         var items = new List<GeoPropertySearchResultDto>();
         var stopwatch = Stopwatch.StartNew();
@@ -294,12 +312,13 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         int pageSize,
         int offset,
         CurrencyRates rates,
+        PlaceFilter place,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.CommandType = CommandType.Text;
-        AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates);
+        AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates, place);
         var stopwatch = Stopwatch.StartNew();
         try
         {
@@ -333,7 +352,8 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         double radiusMeters,
         int pageSize,
         int offset,
-        CurrencyRates rates)
+        CurrencyRates rates,
+        PlaceFilter place)
     {
         AddParameter(command, "lat", latitude, DbType.Double);
         AddParameter(command, "lng", longitude, DbType.Double);
@@ -359,6 +379,19 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         AddParameter(command, "minPrice", filter.MinPrice, DbType.Decimal);
         AddParameter(command, "maxPrice", filter.MaxPrice, DbType.Decimal);
 
+        AddParameter(command, "propertyTypeId", filter.PropertyTypeId, DbType.Int32);
+        AddParameter(command, "governorateId", filter.GovernorateId, DbType.Int32);
+        AddParameter(command, "districtId", filter.DistrictId, DbType.Int32);
+        AddParameter(command, "neighborhoodId", filter.NeighborhoodId, DbType.Int32);
+        AddParameter(command, "locationRequested", filter.LocationId.HasValue, DbType.Boolean);
+        AddParameter(command, "locationPath", place.LocationPath, DbType.String);
+        AddTextArray(command, "wordPatterns", place.WordPatterns);
+        AddTextArray(command, "keywordPathPatterns", place.KeywordPathPatterns);
+        AddTextArray(command, "placePatterns", place.PlacePatterns);
+        var amenityIds = filter.AmenityIds?.Distinct().ToArray() ?? [];
+        AddParameter(command, "amenityCount", amenityIds.Length, DbType.Int32);
+        command.Parameters.Add(new NpgsqlParameter("amenityIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = amenityIds });
+
         // Exchange rates for the currency-aware price range: parallel arrays read with unnest().
         var codes = rates.UnitsPerUsd.Keys.ToArray();
         var values = codes.Select(code => rates.UnitsPerUsd[code]).ToArray();
@@ -368,6 +401,48 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         AddParameter(command, "selectedRate", selectedRate, DbType.Decimal);
         command.Parameters.Add(new NpgsqlParameter("rateCodes", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = codes });
         command.Parameters.Add(new NpgsqlParameter("rateValues", NpgsqlDbType.Array | NpgsqlDbType.Numeric) { Value = values });
+    }
+
+    /// <summary>The text and place parts of the filter, prepared once and shared by the count and the page statements.</summary>
+    private sealed record PlaceFilter(
+        string[]? WordPatterns, string[]? KeywordPathPatterns, string[]? PlacePatterns, string? LocationPath);
+
+    /// <summary>
+    /// Turns the typed words into LIKE patterns, and finds the catalog places they (and a chosen LocationId) name, with
+    /// the same rules as the list endpoint (<see cref="PropertyKeywordSearch"/>): one query, only when there is something to resolve.
+    /// </summary>
+    private async Task<PlaceFilter> ResolvePlaceFilterAsync(GeoPropertySearchRequestDto filter, CancellationToken ct)
+    {
+        var words = SearchTextNormalizer.QueryWords(filter.SearchTerm);
+        var placeWords = SearchTextNormalizer.QueryWords(filter.PlaceText);
+
+        string[]? keywordPaths = null;
+        if (words.Count > 0)
+        {
+            var paths = await PropertyKeywordSearch.ResolvePlacePathsAsync(_db, words, ct);
+            if (paths.Count > 0)
+                keywordPaths = paths.Select(path => path + "%").ToArray();
+        }
+
+        string? locationPath = null;
+        if (filter.LocationId is { } locationId)
+        {
+            locationPath = await _db.Locations.AsNoTracking()
+                .Where(l => l.Id == locationId && l.ApprovalStatus == HudhudNestApi.Domain.Lookups.Entities.LocationApprovalStatus.Approved)
+                .Select(l => l.Path)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        return new PlaceFilter(
+            words.Count > 0 ? words.Select(PropertyKeywordSearch.Pattern).ToArray() : null,
+            keywordPaths,
+            placeWords.Count > 0 ? placeWords.Select(PropertyKeywordSearch.Pattern).ToArray() : null,
+            locationPath);
+    }
+
+    private static void AddTextArray(IDbCommand command, string name, string[]? values)
+    {
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = (object?)values ?? DBNull.Value });
     }
 
     private void RecordPerformanceDatabaseCommand(TimeSpan duration)

@@ -275,7 +275,9 @@ public sealed class FeaturedRankingPostgresTests : IAsyncLifetime
             await AddAsync("ad-five", 5, age: 60, featuredDays: 9);
             await AddAsync("plain", 3, age: 1);
             var client = _factory.WithWebHostBuilder(_ => { }).CreateClient();
-            string Url(string interest) => $"/api/Properties?searchTerm={_marker}&pageSize=20&interestGovernorateIds={interest}";
+            // The listings of this test are told apart by their owner: a keyword would add the catalog lookup that
+            // resolves place names (search audit S03), and this test is about the plain list's budget of three.
+            string Url(string interest) => $"/api/Properties?ownerId={_ownerId}&pageSize=20&interestGovernorateIds={interest}";
 
             var forThree = await client.GetAsync(Url("3"));
             var three = await JsonAsync(forThree);
@@ -283,6 +285,13 @@ public sealed class FeaturedRankingPostgresTests : IAsyncLifetime
             Assert.InRange(int.Parse(count!.Single()), 1, 3);
 
             var forFive = await JsonAsync(await client.GetAsync(Url("5")));
+
+            // A keyword search pays exactly one more command: the single indexed read of the (small) place catalog that
+            // lets "Damascus" find a listing written "دمشق". Documented here so a second extra command cannot slip in.
+            var keyword = await client.GetAsync($"/api/Properties?searchTerm={_marker}&pageSize=20&interestGovernorateIds=7");
+            Assert.Equal(HttpStatusCode.OK, keyword.StatusCode);
+            Assert.True(keyword.Headers.TryGetValues("X-Database-Command-Count", out var keywordCount));
+            Assert.InRange(int.Parse(keywordCount!.Single()), 1, 4);
 
             string[] Titles(JsonElement e) => e.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()![(_marker.Length + 1)..]).ToArray();
             bool[] Flags(JsonElement e) => e.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("matchesInterestArea").GetBoolean()).ToArray();

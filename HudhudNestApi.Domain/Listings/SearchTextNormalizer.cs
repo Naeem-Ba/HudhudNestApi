@@ -86,6 +86,68 @@ public static class SearchTextNormalizer
             .ToArray();
     }
 
+    /// <summary>
+    /// Words that carry no meaning of their own in a listing search ("in", "في", "für"), in the folded form
+    /// <see cref="Normalize"/> produces. With "any word may match" they would match half of all listings
+    /// (a plain "في" is inside "فيلا"), so they are left out of the query as long as another word remains.
+    /// </summary>
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
+    {
+        // Arabic (folded: إلى = الي, على = علي, أو = او)
+        "في", "من", "علي", "الي", "عن", "مع", "او", "هذا", "هذه", "ذات", "ذو",
+        // English
+        "in", "the", "a", "an", "of", "for", "to", "at", "on", "near", "with", "and", "or", "by", "is", "are", "from",
+        // German
+        "im", "am", "an", "der", "die", "das", "den", "dem", "ein", "eine", "und", "oder", "mit", "für", "bei", "zu", "zum", "zur", "von",
+        // Turkish (folded: için = icin)
+        "ve", "ile", "bir", "icin", "de", "da", "bu"
+    };
+
+    /// <summary>
+    /// Words that only say what KIND of place is meant ("شارع بغداد" is the place "بغداد", "Baghdad Street" the
+    /// same). Searching for them matches every listing that happens to mention a street, so they are left out
+    /// while another word remains.
+    /// </summary>
+    private static readonly HashSet<string> PlaceDescriptors = new(StringComparer.Ordinal)
+    {
+        "شارع", "طريق", "حي", "منطقه", "محافظه", "مدينه", "ناحيه",
+        "street", "road", "st", "district", "city", "quarter", "neighborhood", "neighbourhood", "governorate", "province",
+        "strasse", "straße", "str", "stadt", "viertel", "bezirk", "provinz",
+        "cadde", "sokak", "mahalle", "ilce"
+    };
+
+    /// <summary>
+    /// The words a keyword search looks for, where one match is enough: <see cref="SplitWords"/>, then
+    ///  * stop words are dropped (unless nothing else is left, so a query made only of them still searches);
+    ///  * words that only name the kind of place (street, district, city...) are dropped the same way;
+    ///  * a one-character word is dropped when another word exists (a lone "3" or "ب" is noise next to "شقة");
+    ///  * the Arabic article "ال" is removed from the start of a word (when at least three letters remain), so
+    ///    "المالكي" also finds "شارع مالكي". The comparison is a substring match, so this only widens it:
+    ///    every text that contained "المالكي" still contains "مالكي".
+    /// </summary>
+    public static IReadOnlyList<string> QueryWords(string? searchTerm, int maxWords = 8)
+    {
+        var words = SplitWords(searchTerm, maxWords);
+        if (words.Count == 0)
+            return words;
+
+        var meaningful = words.Where(word => !StopWords.Contains(word)).ToList();
+        if (meaningful.Count == 0)
+            meaningful = words.ToList();
+
+        var named = meaningful.Where(word => !PlaceDescriptors.Contains(word)).ToList();
+        if (named.Count > 0)
+            meaningful = named;
+
+        if (meaningful.Count > 1)
+            meaningful = meaningful.Where(word => word.Length > 1).DefaultIfEmpty(meaningful[0]).ToList();
+
+        return meaningful
+            .Select(word => word.Length >= 5 && word.StartsWith("ال", StringComparison.Ordinal) ? word[2..] : word)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
     /// <summary>Escapes LIKE metacharacters so a typed % or _ is matched literally (escape character: backslash).</summary>
     public static string EscapeLike(string value)
         => value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
