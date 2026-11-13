@@ -26,6 +26,9 @@ namespace HudhudNestApi.Domain.Enums
         AccountDeletion = 6,
 
         /// <summary>A retention rule acted (e.g. the e-mail address of an old withdrawal was erased).</summary>
-        RetentionPolicy = 7
+        RetentionPolicy = 7,
+
+        /// <summary>The in-app prompt shown to a signed-in user after a material change of a legal document.</summary>
+        UpdatePrompt = 8,
     }
 }
