@@ -29,6 +29,14 @@ public sealed class ConsentRecordConfiguration : IEntityTypeConfiguration<Consen
         builder.Property(x => x.ConsentedAtUtc)
             .IsRequired();
 
+        // Added 2026-11-13; null on older rows (not back-filled: the language shown then is unknown).
+        builder.Property(x => x.Language)
+            .HasMaxLength(8);
+
+        builder.Property(x => x.Method)
+            .HasConversion<string>()
+            .HasMaxLength(32);
+
         // A user may re-consent to the same policy across versions, or after withdrawing,
         // so the natural key is (UserId, PolicyType, PolicyVersion) — not unique on its
         // own, since re-recording the SAME version after a withdrawal is legitimate and

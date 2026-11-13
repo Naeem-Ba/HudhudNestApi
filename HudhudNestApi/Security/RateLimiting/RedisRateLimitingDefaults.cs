@@ -15,6 +15,8 @@ internal static class RedisRateLimitingDefaults
             ["contact"] = Policy(5, TimeSpan.FromHours(1)),
             // Landing-page waitlist / lead capture — same cadence as "contact".
             ["leads-submit"] = Policy(5, TimeSpan.FromHours(1)),
+            // Newsletter double opt-in, confirmation and unsubscribe.
+            ["newsletter-public"] = Policy(10, TimeSpan.FromHours(1)),
             // Landing-page willingness-to-pay survey — same cadence as "leads-submit".
             ["surveys-submit"] = Policy(5, TimeSpan.FromHours(1)),
             // Marketing conversion-funnel events — higher cadence, one visit fires several.

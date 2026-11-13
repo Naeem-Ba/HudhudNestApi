@@ -108,7 +108,10 @@ public sealed class ResendEmailSender
             message.Html,
             string.IsNullOrWhiteSpace(message.Text)
                 ? null
-                : message.Text);
+                : message.Text,
+            message.Headers is { Count: > 0 } headers
+                ? new Dictionary<string, string>(headers)
+                : null);
 
         using var request =
             new HttpRequestMessage(HttpMethod.Post, SendPath)
@@ -229,5 +232,6 @@ public sealed class ResendEmailSender
         [property: JsonPropertyName("to")] string[] To,
         [property: JsonPropertyName("subject")] string Subject,
         [property: JsonPropertyName("html")] string Html,
-        [property: JsonPropertyName("text")] string? Text);
+        [property: JsonPropertyName("text")] string? Text,
+        [property: JsonPropertyName("headers")] Dictionary<string, string>? Headers = null);
 }

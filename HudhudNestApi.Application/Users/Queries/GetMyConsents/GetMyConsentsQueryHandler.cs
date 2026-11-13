@@ -36,5 +36,7 @@ public sealed class GetMyConsentsQueryHandler
             record.ConsentedAtUtc.AsUtc(),
             record.Source.ToString(),
             record.WithdrawnAtUtc.AsUtc(),
-            record.IsActive);
+            record.IsActive,
+            record.Language,
+            record.Method?.ToString());
 }

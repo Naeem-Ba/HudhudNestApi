@@ -13,4 +13,7 @@ public sealed record EmailMessage(
     string To,
     string Subject,
     string Html,
-    string? Text = null);
+    string? Text = null,
+    // Extra MIME headers, e.g. List-Unsubscribe / List-Unsubscribe-Post on marketing mail (RFC 2369, RFC 8058).
+    // Senders that cannot set headers ignore them.
+    IReadOnlyDictionary<string, string>? Headers = null);

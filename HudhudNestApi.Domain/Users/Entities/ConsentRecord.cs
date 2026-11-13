@@ -42,6 +42,15 @@ public sealed class ConsentRecord
 
     public DateTime? WithdrawnAtUtc { get; private set; }
 
+    /// <summary>
+    /// Language of the document text the client showed (ar, en, de, tr). Null on rows recorded before this column
+    /// existed (2026-11-13); those rows are not back-filled because the language they showed is not known.
+    /// </summary>
+    public string? Language { get; private set; }
+
+    /// <summary>How the acceptance was expressed. Null on rows recorded before this column existed.</summary>
+    public ConsentMethod? Method { get; private set; }
+
     public bool IsActive => WithdrawnAtUtc is null;
 
     public static ConsentRecord Create(
@@ -49,7 +58,9 @@ public sealed class ConsentRecord
         ConsentPolicyType policyType,
         string policyVersion,
         ConsentSource source,
-        DateTime consentedAtUtc)
+        DateTime consentedAtUtc,
+        string? language = null,
+        ConsentMethod? method = null)
     {
         if (userId == Guid.Empty)
             throw new DomainException("UserId is required.");
@@ -64,8 +75,18 @@ public sealed class ConsentRecord
             PolicyType = policyType,
             PolicyVersion = policyVersion.Trim(),
             Source = source,
-            ConsentedAtUtc = consentedAtUtc
+            ConsentedAtUtc = consentedAtUtc,
+            Language = NormalizeLanguage(language),
+            Method = method
         };
+    }
+
+    private static string? NormalizeLanguage(string? language)
+    {
+        var code = (language ?? string.Empty).Trim().ToLowerInvariant();
+        if (code.Length > 2)
+            code = code[..2];
+        return code is "ar" or "en" or "de" or "tr" ? code : null;
     }
 
     /// <summary>
