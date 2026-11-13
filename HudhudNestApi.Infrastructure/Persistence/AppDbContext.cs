@@ -119,6 +119,9 @@ public sealed class AppDbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
+    public DbSet<HudhudNestApi.Domain.Newsletter.Entities.NewsletterSubscription> NewsletterSubscriptions => Set<HudhudNestApi.Domain.Newsletter.Entities.NewsletterSubscription>();
+    public DbSet<HudhudNestApi.Domain.Newsletter.Entities.NewsletterConsentEvent> NewsletterConsentEvents => Set<HudhudNestApi.Domain.Newsletter.Entities.NewsletterConsentEvent>();
+    public DbSet<HudhudNestApi.Domain.Compliance.Entities.LegalHold> LegalHolds => Set<HudhudNestApi.Domain.Compliance.Entities.LegalHold>();
 
     // HudhudNest Services Marketplace
     public DbSet<ServiceProvider> ServiceProviders => Set<ServiceProvider>();

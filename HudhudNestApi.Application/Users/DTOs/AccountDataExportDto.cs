@@ -24,6 +24,9 @@ public sealed class AccountDataExportDto
 
     public IReadOnlyList<AccountDataExportConsent> Consents { get; init; } = Array.Empty<AccountDataExportConsent>();
 
+    /// <summary>Newsletter (marketing e-mail) consent and its evidence trail; tokens are never exported.</summary>
+    public IReadOnlyList<AccountDataExportNewsletter> Newsletter { get; init; } = Array.Empty<AccountDataExportNewsletter>();
+
     public IReadOnlyList<AccountDataExportUserRating> RatingsGiven { get; init; } = Array.Empty<AccountDataExportUserRating>();
 
     public IReadOnlyList<AccountDataExportUserRating> RatingsReceived { get; init; } = Array.Empty<AccountDataExportUserRating>();
@@ -90,6 +93,28 @@ public sealed class AccountDataExportConsent
     public string Source { get; init; } = string.Empty;
     public DateTime ConsentedAtUtc { get; init; }
     public DateTime? WithdrawnAtUtc { get; init; }
+    public string? Language { get; init; }
+    public string? Method { get; init; }
+}
+
+public sealed class AccountDataExportNewsletter
+{
+    public string? Email { get; init; }
+    public string Status { get; init; } = string.Empty;
+    public string Language { get; init; } = string.Empty;
+    public DateTime RequestedAtUtc { get; init; }
+    public DateTime? ConfirmedAtUtc { get; init; }
+    public DateTime? UnsubscribedAtUtc { get; init; }
+    public IReadOnlyList<AccountDataExportNewsletterEvent> Events { get; init; } = Array.Empty<AccountDataExportNewsletterEvent>();
+}
+
+public sealed class AccountDataExportNewsletterEvent
+{
+    public string Type { get; init; } = string.Empty;
+    public DateTime OccurredAtUtc { get; init; }
+    public string Source { get; init; } = string.Empty;
+    public string Method { get; init; } = string.Empty;
+    public string? PolicyVersion { get; init; }
 }
 
 public sealed class AccountDataExportUserRating

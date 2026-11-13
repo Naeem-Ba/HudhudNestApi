@@ -92,6 +92,19 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Newsletter double opt-in request, confirmation and unsubscribe (public, token-bound). Generous enough
+            // for a person clicking a link twice, tight enough that the form cannot be used to mail-bomb an address.
+            options.AddPolicy("newsletter-public", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromHours(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             // Landing-page willingness-to-pay survey — same cadence as "leads-submit": one
             // anonymous, unauthenticated submission per visitor.
             options.AddPolicy("surveys-submit", httpContext =>

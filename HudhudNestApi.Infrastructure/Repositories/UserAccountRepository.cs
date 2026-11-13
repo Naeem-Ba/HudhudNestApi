@@ -59,6 +59,8 @@ public sealed class UserAccountRepository : IUserAccountRepository
         return await _db.UserAccounts
             .AsNoTracking()
             .Where(a => !a.IsDeleted && a.DeletionScheduledFor != null && a.DeletionScheduledFor <= asOfUtc)
+            // Legal hold: the request stays scheduled and runs on the first sweep after the hold is released.
+            .Where(a => !_db.LegalHolds.Any(h => h.UserAccountId == a.Id && h.ReleasedAtUtc == null))
             .OrderBy(a => a.DeletionScheduledFor)
             .Take(batchSize)
             .Select(a => a.Id)

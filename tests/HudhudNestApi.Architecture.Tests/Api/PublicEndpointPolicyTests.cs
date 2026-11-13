@@ -171,6 +171,13 @@ public sealed class PublicEndpointPolicyTests
             // Landing-page waitlist / lead capture; abuse is bounded by "leads-submit".
             "LeadsController.Submit",
 
+            // Newsletter double opt-in: request, confirm and unsubscribe without sign-in (token-bound, the answer
+            // never reveals whether an address is known); abuse is bounded by "newsletter-public".
+            "NewsletterController.Subscribe",
+            "NewsletterController.Confirm",
+            "NewsletterController.Unsubscribe",
+            "NewsletterController.OneClickUnsubscribe",
+
             // Public "current offer" card (e.g. "first 100 agencies") on the marketing
             // landing page — read-only, bounded by "public-read". No billing/payment
             // gateway is involved (FRONTEND_BACKEND_CONTRACT.md §11.5).

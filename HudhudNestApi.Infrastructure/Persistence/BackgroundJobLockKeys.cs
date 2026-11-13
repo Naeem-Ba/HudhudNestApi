@@ -62,4 +62,6 @@ public static class BackgroundJobLockKeys
     public const long AgencyPlanSuspension = 20261107_1020;
 
     public const long PaymentProcessing = 20261108_1021;
+
+    public const long ComplianceRetention = 20261113_1022;
 }

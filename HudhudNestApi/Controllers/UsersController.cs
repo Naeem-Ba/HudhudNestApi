@@ -428,7 +428,7 @@ public sealed class UsersController : ControllerBase
             return Unauthorized();
 
         var result = await _sender.Send(
-            new RecordConsentCommand(userId, dto.PolicyType, dto.PolicyVersion, dto.Source),
+            new RecordConsentCommand(userId, dto.PolicyType, dto.PolicyVersion, dto.Source, dto.Language, dto.Method),
             ct);
 
         return Ok(result);
@@ -509,7 +509,9 @@ public sealed record SelectPlanRequest(string Tier);
 public sealed record RecordConsentRequest(
     ConsentPolicyType PolicyType,
     string PolicyVersion,
-    ConsentSource Source);
+    ConsentSource Source,
+    string? Language = null,
+    ConsentMethod? Method = null);
 
 public sealed record RateUserRequest(
     int Credibility,
