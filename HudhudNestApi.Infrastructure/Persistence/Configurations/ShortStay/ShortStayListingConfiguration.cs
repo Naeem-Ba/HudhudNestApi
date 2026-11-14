@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Lookups.Entities;
 using HudhudNestApi.Domain.ShortStay.Entities;
@@ -104,6 +105,15 @@ public sealed class ShortStayListingConfiguration : IEntityTypeConfiguration<Sho
         builder.HasIndex(l => l.IsPublished);
         builder.HasIndex(l => l.City);
         builder.HasIndex(l => l.AccommodationTypeId);
+
+        // Keyword search column (short-stay search audit S01/S02): title, description and city with Arabic spelling
+        // variants folded together, maintained by PostgreSQL so no write path can forget it. Same rule and same
+        // helper as Properties.SearchText; the GIN trigram index serving it is created by the migration SQL
+        // (the model does not describe operator classes).
+        builder.Property(l => l.SearchText)
+            .HasComputedColumnSql(
+                SearchTextNormalizer.ToSqlExpression("\"Title\"", "\"Description\"", "\"City\""),
+                stored: true);
 
         builder.HasQueryFilter(l => !l.IsDeleted);
     }

@@ -89,6 +89,15 @@ internal static class PropertyKeywordSearch
     /// </summary>
     public static async Task<IReadOnlyList<string>> ResolvePlacePathsAsync(
         AppDbContext db, IReadOnlyList<string> words, CancellationToken ct)
+        => (await ResolvePlacesAsync(db, words, ct)).Select(place => place.Path).ToList();
+
+    /// <summary>A catalog place a typed word names, with the legacy ids the older listing tables (short stays) store.</summary>
+    public sealed record MatchedPlace(
+        string Path, LocationType Type, int? LegacyGovernorateId, int? LegacyDistrictId, int? LegacyNeighborhoodId);
+
+    /// <summary>Same query as <see cref="ResolvePlacePathsAsync"/>, keeping what a table without a LocationId needs.</summary>
+    public static async Task<IReadOnlyList<MatchedPlace>> ResolvePlacesAsync(
+        AppDbContext db, IReadOnlyList<string> words, CancellationToken ct)
     {
         var keys = words
             .Select(word => LocationTextNormalizer.Normalize(word))
@@ -108,16 +117,16 @@ internal static class PropertyKeywordSearch
             .Where(l => l.ApprovalStatus == LocationApprovalStatus.Approved && l.IsActive && !l.IsArchived && l.Type != LocationType.Country)
             .Where(matches)
             .OrderBy(l => l.Depth).ThenBy(l => l.Id)
-            .Select(l => l.Path)
+            .Select(l => new MatchedPlace(l.Path, l.Type, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId))
             .Take(200)
             .ToListAsync(ct);
 
-        var kept = new List<string>();
-        foreach (var path in found)
+        var kept = new List<MatchedPlace>();
+        foreach (var place in found)
         {
-            if (kept.Any(parent => path.StartsWith(parent, StringComparison.Ordinal)))
+            if (kept.Any(parent => place.Path.StartsWith(parent.Path, StringComparison.Ordinal)))
                 continue;
-            kept.Add(path);
+            kept.Add(place);
             if (kept.Count == MaxPlacePaths)
                 break;
         }
@@ -138,7 +147,7 @@ internal static class PropertyKeywordSearch
     private static Expression<Func<Property, bool>> InsidePlace(string path)
         => p => p.Location != null && p.Location.Path.StartsWith(path);
 
-    private static Expression<Func<T, bool>> OrElse<T>(Expression<Func<T, bool>> left, Expression<Func<T, bool>> right)
+    internal static Expression<Func<T, bool>> OrElse<T>(Expression<Func<T, bool>> left, Expression<Func<T, bool>> right)
     {
         var parameter = left.Parameters[0];
         var rightBody = new ParameterReplacer(right.Parameters[0], parameter).Visit(right.Body)!;

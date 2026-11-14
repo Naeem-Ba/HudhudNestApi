@@ -6573,6 +6573,12 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<bool>("RequestBookingEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("translate(regexp_replace(coalesce(\"Title\", '') || ' ' || coalesce(\"Description\", '') || ' ' || coalesce(\"City\", ''), '[\\u064B-\\u065F\\u0670\\u0640]', '', 'g'), 'أإآٱىةؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹ıİşŞçÇğĞ', 'اااايهوي01234567890123456789iissccgg')", true);
+
                     b.Property<bool>("SelfCheckInEnabled")
                         .HasColumnType("boolean");
 

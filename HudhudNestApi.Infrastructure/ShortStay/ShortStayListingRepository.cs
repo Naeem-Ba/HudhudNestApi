@@ -1,4 +1,9 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using HudhudNestApi.Application.Listings.Currencies;
+using HudhudNestApi.Domain.Listings;
+using HudhudNestApi.Domain.ShortStay;
+using HudhudNestApi.Infrastructure.Repositories;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Application.ShortStay.DTOs;
 using HudhudNestApi.Application.ShortStay.Interfaces;
@@ -86,14 +91,25 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
 
     /// <summary>
     /// Mirrors PropertyRepository.ApplyFilter's approach: a chain of conditional .Where clauses
-    /// translated entirely to SQL, never loaded into memory first. When CheckIn/CheckOut are
-    /// both supplied, results are further restricted to listings with at least one active Unit
-    /// that has no Reserved/CheckedIn range overlapping the requested dates.
+    /// translated entirely to SQL, never loaded into memory first. The room rules (an active room with space for the
+    /// guests, a free unit, the minimum stay, the instant-booking limits) are the ones the booking enforces, see
+    /// <see cref="ShortStaySearchQueries"/>.
     /// </summary>
     public async Task<PagedResult<ShortStayListing>> SearchAsync(
         ShortStayListingSearchFilter filter, CancellationToken ct = default)
     {
         var query = WithDetails().Where(l => l.IsPublished);
+
+        // One word of the typed text is enough (S01); a word may also name a catalog place the listing is in, in any
+        // language (the extra read only happens when there are words).
+        var words = SearchTextNormalizer.QueryWords(filter.SearchTerm);
+        var wordPlaces = ShortStaySearchQueries.PlaceFilter.None;
+        if (words.Count > 0)
+            wordPlaces = ShortStaySearchQueries.ToPlaceFilter(
+                await PropertyKeywordSearch.ResolvePlacesAsync(_db, words, ct));
+
+        if (ShortStaySearchQueries.Keyword(words, wordPlaces) is { } keyword)
+            query = query.Where(keyword);
 
         if (!string.IsNullOrWhiteSpace(filter.City))
         {
@@ -108,29 +124,45 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
                     && (EF.Functions.ILike(g.NameEn, pattern, LikeEscape) || EF.Functions.ILike(g.NameAr, pattern, LikeEscape)))));
         }
 
+        if (filter.GovernorateId.HasValue)
+            query = query.Where(l => l.GovernorateId == filter.GovernorateId.Value);
+
+        if (filter.DistrictId.HasValue)
+            query = query.Where(l => l.DistrictId == filter.DistrictId.Value);
+
+        if (filter.NeighborhoodId.HasValue)
+            query = query.Where(l => l.NeighborhoodId == filter.NeighborhoodId.Value);
+
+        if (filter.LocationId.HasValue)
+            query = query.Where(ShortStaySearchQueries.InPlaces(
+                await ShortStaySearchQueries.ResolveLocationAsync(_db, filter.LocationId.Value, ct)));
+
         if (filter.AccommodationTypeId.HasValue)
             query = query.Where(l => l.AccommodationTypeId == filter.AccommodationTypeId.Value);
 
-        if (filter.Guests.HasValue)
-            query = query.Where(l => l.Capacity >= filter.Guests.Value);
+        if (filter.MinBedrooms.HasValue)
+            query = query.Where(l => l.Bedrooms >= filter.MinBedrooms.Value);
 
-        if (filter.MinPrice.HasValue)
-            query = query.Where(l => l.RoomTypes.Any(rt => rt.IsActive && rt.BasePricePerNight >= filter.MinPrice.Value));
+        if (filter.InstantBooking == true)
+            query = query.Where(l => l.InstantBookingEnabled);
 
-        if (filter.MaxPrice.HasValue)
-            query = query.Where(l => l.RoomTypes.Any(rt => rt.IsActive && rt.BasePricePerNight <= filter.MaxPrice.Value));
+        if (filter.AmenityIds is { Count: > 0 })
+            query = query.Where(l => filter.AmenityIds.All(id => l.ListingAmenities.Any(a => a.AmenityId == id)));
 
-        if (filter.CheckIn.HasValue && filter.CheckOut.HasValue)
-        {
-            var checkIn = filter.CheckIn.Value;
-            var checkOut = filter.CheckOut.Value;
+        var hasDates = filter.CheckIn.HasValue && filter.CheckOut.HasValue;
+        if (hasDates || filter.Guests.HasValue)
+            query = query.Where(ShortStaySearchQueries.HasBookableRoom(filter.Guests, filter.CheckIn, filter.CheckOut));
 
-            query = query.Where(l => l.RoomTypes.Any(rt => rt.Units.Any(u =>
-                u.IsActive && !u.BookingRanges.Any(r =>
-                    (r.Status == UnitRangeStatus.Reserved || r.Status == UnitRangeStatus.CheckedIn
-                        || r.Status == UnitRangeStatus.Blocked)
-                    && r.CheckIn < checkOut && checkIn < r.CheckOut))));
-        }
+        if (hasDates && ShortStaySearchQueries.InstantLimits(
+                filter.CheckIn!.Value, filter.CheckOut!.Value, ShortStayBookingPolicy.LocalToday()) is { } instant)
+            query = query.Where(instant);
+
+        CurrencyRates? rates = null;
+        if (ShortStaySearchQueries.NeedsCurrencyRates(filter))
+            rates = await PropertyRepository.LoadCurrencyRatesAsync(_db, ct);
+
+        if (ShortStaySearchQueries.PriceRange(filter.MinPrice, filter.MaxPrice, filter.CurrencyCode, rates ?? CurrencyRates.Empty) is { } price)
+            query = query.Where(price);
 
         var totalCount = await query.CountAsync(ct);
 
@@ -143,11 +175,32 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
         // belt-and-suspenders pattern AdminListingService/AdminService use).
         var pageSize = Math.Clamp(filter.PageSize, 1, 100);
 
-        // Read-only public search: no change tracking. Id breaks PublishedAt ties so the page
-        // window is stable across the split query's statements.
-        var items = await query
-            .AsNoTracking()
-            .OrderByDescending(l => l.PublishedAt)
+        // Read-only public search: no change tracking. The order is the chosen sort, then the newest, then Id, so
+        // the page window is stable across the split query's statements.
+        IOrderedQueryable<ShortStayListing> ordered;
+        if (ShortStaySearchQueries.IsPriceSort(filter))
+        {
+            var lowest = ShortStaySearchQueries.LowestPriceInUsd(rates ?? CurrencyRates.Empty);
+            // Listings without a comparable price go last, whichever way the price is sorted. One sort key (the price,
+            // or a value beyond every price) so the price subquery runs once per listing, not once per key.
+            var beyond = Expression.Constant(filter.SortDescending ? -1m : decimal.MaxValue, typeof(decimal?));
+            var key = Expression.Lambda<Func<ShortStayListing, decimal?>>(
+                Expression.Coalesce(lowest.Body, beyond), lowest.Parameters);
+            ordered = filter.SortDescending
+                ? query.AsNoTracking().OrderByDescending(key)
+                : query.AsNoTracking().OrderBy(key);
+        }
+        else if (ShortStaySearchQueries.Relevance(words, wordPlaces) is { } relevance)
+        {
+            ordered = query.AsNoTracking().OrderByDescending(relevance);
+        }
+        else
+        {
+            ordered = query.AsNoTracking().OrderByDescending(l => l.PublishedAt);
+        }
+
+        var items = await ordered
+            .ThenByDescending(l => l.PublishedAt)
             .ThenBy(l => l.Id)
             .SkipPage(page, pageSize)
             .Take(pageSize)
