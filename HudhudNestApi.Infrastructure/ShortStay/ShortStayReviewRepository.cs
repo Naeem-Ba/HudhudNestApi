@@ -41,6 +41,21 @@ public sealed class ShortStayReviewRepository : IShortStayReviewRepository
         return (items, average, total);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, (double Average, int Count)>> GetRatingSummariesAsync(
+        IReadOnlyCollection<Guid> listingIds, CancellationToken ct = default)
+    {
+        if (listingIds.Count == 0)
+            return new Dictionary<Guid, (double, int)>();
+
+        var rows = await _db.ShortStayReviews.AsNoTracking()
+            .Where(r => listingIds.Contains(r.ShortStayListingId))
+            .GroupBy(r => r.ShortStayListingId)
+            .Select(g => new { ListingId = g.Key, Average = g.Average(r => (double)r.Rating), Count = g.Count() })
+            .ToListAsync(ct);
+
+        return rows.ToDictionary(row => row.ListingId, row => (row.Average, row.Count));
+    }
+
     public async Task<IReadOnlySet<Guid>> GetReviewedBookingIdsAsync(IReadOnlyCollection<Guid> bookingIds, CancellationToken ct = default)
     {
         if (bookingIds.Count == 0)

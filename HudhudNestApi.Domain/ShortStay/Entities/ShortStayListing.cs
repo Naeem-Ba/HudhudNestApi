@@ -51,6 +51,14 @@ public sealed class ShortStayListing : AuditableEntity
     public int? DistrictId { get; private set; }
     public int? NeighborhoodId { get; private set; }
     public string? City { get; private set; }
+
+    /// <summary>
+    /// Normalised copy of the searchable text (title, description and city), kept by the database as a stored
+    /// generated column (see ShortStayListingConfiguration) and read only by the keyword search. Never written
+    /// from code. The folding rules are <c>SearchTextNormalizer</c>, which also folds the query so both sides agree.
+    /// </summary>
+    public string SearchText { get; private set; } = string.Empty;
+
     public LocationVisibility LocationVisibility { get; private set; } = LocationVisibility.Approximate;
 
     // ── Amenity extras ────────────────────────────────────────────

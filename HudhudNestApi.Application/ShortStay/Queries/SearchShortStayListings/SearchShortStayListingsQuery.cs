@@ -14,17 +14,23 @@ public sealed class SearchShortStayListingsQueryHandler
 {
     private readonly IShortStayListingRepository _listings;
     private readonly IListingViewRepository _views;
+    private readonly IShortStayReviewRepository _reviews;
 
-    public SearchShortStayListingsQueryHandler(IShortStayListingRepository listings, IListingViewRepository views)
+    public SearchShortStayListingsQueryHandler(
+        IShortStayListingRepository listings, IListingViewRepository views, IShortStayReviewRepository reviews)
     {
         _listings = listings;
         _views = views;
+        _reviews = reviews;
     }
 
     public async Task<PagedResult<ShortStayListingSummaryDto>> Handle(
         SearchShortStayListingsQuery request, CancellationToken ct)
     {
         var page = await _listings.SearchAsync(request.Filter, ct);
+
+        // S07: the cards used to show no rating at all. One grouped read for the page.
+        var ratings = await _reviews.GetRatingSummariesAsync(page.Items.Select(l => l.Id).ToList(), ct);
 
         var items = page.Items.Select(listing =>
         {
@@ -52,8 +58,8 @@ public sealed class SearchShortStayListingsQueryHandler
                     : Domain.ShortStay.Entities.ShortStayListing.ApproximateCoordinate(listing.Longitude),
                 IsPublished: listing.IsPublished,
                 MainPhotoUrl: listing.Photos.OrderBy(p => p.SortOrder).FirstOrDefault()?.Url,
-                AverageRating: null, // wired once ShortStayReview aggregation is added (see plan follow-ups)
-                ReviewCount: 0);
+                AverageRating: ratings.TryGetValue(listing.Id, out var rating) ? Math.Round(rating.Average, 1) : null,
+                ReviewCount: ratings.TryGetValue(listing.Id, out var summary) ? summary.Count : 0);
         }).ToList();
 
         return new PagedResult<ShortStayListingSummaryDto>
