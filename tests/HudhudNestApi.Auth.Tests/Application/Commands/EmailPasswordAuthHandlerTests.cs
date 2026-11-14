@@ -826,6 +826,57 @@ public sealed class RegisterCommandHandlerTests
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    [Fact(
+        DisplayName =
+            "An identity-level password rejection keeps its stable code next to the English sentence")]
+    public async Task IdentityPasswordRejection_CarriesTheContractCode()
+    {
+        var identity =
+            new Mock<IRegisterIdentityService>();
+
+        identity
+            .Setup(
+                x => x.FindByEmailAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IdentityAccountSnapshot?)null);
+
+        identity
+            .Setup(
+                x => x.CreateAsync(
+                    It.IsAny<CreateIdentityAccount>(),
+                    It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                IdentityOperationResult.Failed(
+                    "Password must not contain your name.")
+                with
+                {
+                    ErrorCodes = new[] { "PASSWORD_CONTAINS_PERSONAL_INFO" }
+                });
+
+        var handler =
+            new RegisterCommandHandler(
+                identity.Object,
+                new Mock<IUserAccountRepository>().Object,
+                Mock.Of<IUnitOfWork>(),
+                new Mock<IEmailVerificationService>().Object,
+                Mock.Of<IConsentRecordRepository>(),
+                NullLogger<RegisterCommandHandler>.Instance);
+
+        var result =
+            await handler.Handle(
+                new RegisterCommand(
+                    "Naeem",
+                    "Bazzazeh",
+                    "naeem@example.com",
+                    "Zq7!rLm2Xw9"),
+                CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal(new[] { "Password must not contain your name." }, result.Errors);
+        Assert.Equal(new[] { "PASSWORD_CONTAINS_PERSONAL_INFO" }, result.ErrorCodes);
+    }
 }
 
 [Trait("Category", "AuthCQRS")]

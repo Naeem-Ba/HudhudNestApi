@@ -71,6 +71,14 @@ public sealed record RegisterResult
     public IReadOnlyList<string> Errors { get; init; }
         = Array.Empty<string>();
 
+    /// <summary>
+    /// Stable codes parallel to <see cref="Errors"/> (same index). Identity's own codes for a rejected
+    /// password are PASSWORD_* contract codes; a localised client translates those and never shows the
+    /// English sentence in <see cref="Errors"/>.
+    /// </summary>
+    public IReadOnlyList<string> ErrorCodes { get; init; }
+        = Array.Empty<string>();
+
     public static RegisterResult Ok(
         Guid userId,
         bool confirmationEmailSent)
@@ -97,11 +105,13 @@ public sealed record RegisterResult
     public const string EmailConflictCode = "EMAIL_ALREADY_REGISTERED";
 
     public static RegisterResult Fail(
-        IEnumerable<string> errors)
+        IEnumerable<string> errors,
+        IEnumerable<string>? errorCodes = null)
         => new()
         {
             Success = false,
-            Errors = errors.ToArray()
+            Errors = errors.ToArray(),
+            ErrorCodes = errorCodes?.ToArray() ?? Array.Empty<string>()
         };
 }
 
@@ -265,7 +275,8 @@ public sealed class RegisterCommandHandler
                         createResult.Errors));
 
                 return RegisterResult.Fail(
-                    createResult.Errors);
+                    createResult.Errors,
+                    createResult.ErrorCodes);
             }
 
             /*
