@@ -47,5 +47,7 @@ public sealed class GetMySavedSearchesQueryHandler
         s.Frequency,
         s.IsPaused,
         s.LastNotifiedAt,
-        s.NotifiedCount);
+        s.NotifiedCount,
+        s.FloorFrom,
+        s.FloorTo);
 }

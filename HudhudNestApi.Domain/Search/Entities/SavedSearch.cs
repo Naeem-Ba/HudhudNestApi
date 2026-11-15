@@ -40,6 +40,13 @@ public class SavedSearch : BaseEntity
     public bool? HasElevator { get; private set; }
     public bool? HasParkingSpace { get; private set; }
 
+    /// <summary>
+    /// Floor range (0 = ground floor). One floor is stored as from = to. Null means "any floor". The automatic
+    /// "highest/lowest available floor" is not stored: it moves with the market, so it has no fixed meaning for an alert.
+    /// </summary>
+    public int? FloorFrom { get; private set; }
+    public int? FloorTo { get; private set; }
+
     /// <summary>Instant (one notification per listing) or a daily summary.</summary>
     public SavedSearchFrequency Frequency { get; private set; } = SavedSearchFrequency.Instant;
 
@@ -81,10 +88,14 @@ public class SavedSearch : BaseEntity
         bool? hasBalcony = null,
         bool? hasElevator = null,
         bool? hasParkingSpace = null,
-        SavedSearchFrequency frequency = SavedSearchFrequency.Instant)
+        SavedSearchFrequency frequency = SavedSearchFrequency.Instant,
+        int? floorFrom = null,
+        int? floorTo = null)
     {
         return new SavedSearch
         {
+            FloorFrom = floorFrom,
+            FloorTo = floorTo,
             HasBalcony = OnlyTrue(hasBalcony),
             HasElevator = OnlyTrue(hasElevator),
             HasParkingSpace = OnlyTrue(hasParkingSpace),
@@ -134,8 +145,12 @@ public class SavedSearch : BaseEntity
         bool? hasElevator,
         bool? hasParkingSpace,
         SavedSearchFrequency frequency,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        int? floorFrom = null,
+        int? floorTo = null)
     {
+        FloorFrom = floorFrom;
+        FloorTo = floorTo;
         Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         CountryCode = countryCode;
         City = city;

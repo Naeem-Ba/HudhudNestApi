@@ -222,5 +222,7 @@ public sealed class SavedSearchMatchHostedService : BackgroundService
         HasBalcony = s.HasBalcony,
         HasElevator = s.HasElevator,
         HasParkingSpace = s.HasParkingSpace,
+        FloorFrom = s.FloorFrom,
+        FloorTo = s.FloorTo,
     };
 }

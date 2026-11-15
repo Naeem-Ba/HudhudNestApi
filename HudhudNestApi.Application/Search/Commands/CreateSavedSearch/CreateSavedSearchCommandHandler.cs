@@ -55,7 +55,9 @@ public sealed class CreateSavedSearchCommandHandler
             hasBalcony: request.HasBalcony,
             hasElevator: request.HasElevator,
             hasParkingSpace: request.HasParkingSpace,
-            frequency: request.Frequency ?? Domain.Search.Enums.SavedSearchFrequency.Instant);
+            frequency: request.Frequency ?? Domain.Search.Enums.SavedSearchFrequency.Instant,
+            floorFrom: request.FloorFrom,
+            floorTo: request.FloorTo);
 
         _repo.Add(savedSearch);
         await _uow.SaveChangesAsync(cancellationToken);

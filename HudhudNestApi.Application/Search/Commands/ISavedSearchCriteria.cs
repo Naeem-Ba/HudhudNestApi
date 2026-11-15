@@ -26,4 +26,6 @@ public interface ISavedSearchCriteria
     bool? HasElevator { get; }
     bool? HasParkingSpace { get; }
     SavedSearchFrequency? Frequency { get; }
+    int? FloorFrom { get; }
+    int? FloorTo { get; }
 }

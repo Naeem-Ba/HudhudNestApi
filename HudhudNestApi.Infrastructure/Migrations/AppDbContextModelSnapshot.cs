@@ -5280,6 +5280,12 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int?>("DistrictId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("FloorFrom")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("FloorTo")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Frequency")
                         .IsRequired()
                         .HasMaxLength(10)
