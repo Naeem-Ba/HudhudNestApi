@@ -26,12 +26,14 @@ The clock includes incident confirmation, backup selection/download, isolated da
 
 The restore workflow writes `artifacts/database-recovery/restore-drill-evidence.json` with:
 
-- backup and drill UTC timestamps;
+- backup and drill UTC timestamps and `backupSource` (`stored` for the weekly drill that restores the newest archive from the bucket, `fresh` for a backup made in the same run, as in the production gate);
 - backup age in minutes;
 - download, restore, validation, and application smoke durations;
 - total recovery duration;
 - the RPO (25 h machine threshold) and RTO (120 min) targets and explicit booleans;
 - restore, schema, data, and smoke results.
+
+The backup evidence required differs by source: a `fresh` run must also have `backup-result.json` from the backup it just made; a `stored` run has no such file (no backup ran) and is proven by `backup-verification.json` (checksum, decryption, `pg_restore` TOC) and the manifest's real age. Drills #20 and #21 (2026-11-08 and 2026-11-15) ended red only because the report step demanded `backup-result.json` after the restore itself had passed.
 
 The workflow exits non-zero when either objective is missed. Production eligibility depends on that job, so a failed objective blocks release.
 

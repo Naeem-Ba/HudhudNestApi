@@ -151,6 +151,7 @@ jobs:
             hudhudnest-database-recovery:local \
             bash /workspace/scripts/database/backup-postgres.sh
           echo "BACKUP_ID=${BACKUP_ID}" >> "${GITHUB_ENV}"
+          echo "BACKUP_SOURCE=fresh" >> "${GITHUB_ENV}"
 
       - name: Download latest encrypted backup
         # QA phase 19 (BKP-004): the weekly scheduled drill restores the newest backup that the daily
@@ -174,6 +175,7 @@ jobs:
           mv artifacts/database-recovery/manifest.json artifacts/database-recovery/downloaded.manifest.json
           mv artifacts/database-recovery/backup.dump.gpg artifacts/database-recovery/downloaded.dump.gpg
           echo "BACKUP_ID=downloaded" >> "${GITHUB_ENV}"
+          echo "BACKUP_SOURCE=stored" >> "${GITHUB_ENV}"
           echo "DOWNLOAD_DURATION_SECONDS=$(( $(date -u +%s) - download_started ))" >> "${GITHUB_ENV}"
 
       - name: Start isolated restore dependencies
@@ -281,7 +283,7 @@ jobs:
           export DOWNLOAD_DURATION_SECONDS="${DOWNLOAD_DURATION_SECONDS:-0}"
           docker compose -f ci/docker-compose.database-recovery.yml run --rm --no-deps \
             --user "$(id -u):$(id -g)" \
-            -e BACKUP_ID -e DRILL_STARTED_EPOCH -e APPLICATION_SMOKE_DURATION_SECONDS \
+            -e BACKUP_ID -e BACKUP_SOURCE -e DRILL_STARTED_EPOCH -e APPLICATION_SMOKE_DURATION_SECONDS \
             -e DOWNLOAD_DURATION_SECONDS -e RPO_TARGET_SECONDS -e RTO_TARGET_SECONDS \
             recovery-toolbox bash /workspace/scripts/database/create-recovery-report.sh
           manifest="artifacts/database-recovery/${BACKUP_ID}.manifest.json"
