@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Currencies;
@@ -88,6 +89,25 @@ public sealed class PropertyRepository : IPropertyRepository
             : CurrencyRates.Empty;
 
         var locationFallback = await ResolveLocationFallbackAsync(_db, filter, ct);
+
+        // "Highest / lowest available floor": read the extreme once (one aggregate, the same filters), then ask the page
+        // statements for that one floor. Left inside ApplyFilter the extreme is a subquery that every statement of the
+        // page (count, featured leg, ordinary leg) would compute again over the whole filtered set.
+        if (filter.FloorMode is { } floorMode)
+        {
+            var extreme = await ResolveFloorExtremeAsync(_db, filter, floorMode, locationFallback, rates, ct);
+            if (extreme is null)
+                return (new PagedResult<Property>
+                {
+                    Items = [],
+                    TotalCount = 0,
+                    Page = Math.Max(filter.Page, 1),
+                    PageSize = Math.Clamp(filter.PageSize, 1, 100)
+                }, new Dictionary<Guid, long>());
+
+            filter = CloneWithFloorRange(filter, extreme.Value);
+        }
+
         query = ApplyFilter(query, filter, locationFallback, rates);
         // With two or more typed words, listings that satisfy more of them come first (default order only).
         var relevance = PropertyKeywordSearch.Relevance(
@@ -733,6 +753,14 @@ public sealed class PropertyRepository : IPropertyRepository
         if (filter.MaxArea.HasValue)
             query = query.Where(p => p.Area <= filter.MaxArea);
 
+        // Floor range. Floor is nullable (unknown): a comparison with NULL is never true in SQL, so a listing with
+        // no floor on record is left out of every floor filter and is never read as the ground floor (0).
+        if (filter.FloorFrom.HasValue)
+            query = query.Where(p => p.Floor >= filter.FloorFrom);
+
+        if (filter.FloorTo.HasValue)
+            query = query.Where(p => p.Floor <= filter.FloorTo);
+
         if (filter.HasBalcony.HasValue)
             query = query.Where(p => p.HasBalcony == filter.HasBalcony);
 
@@ -763,7 +791,98 @@ public sealed class PropertyRepository : IPropertyRepository
             ? query.Where(Property.ClosedDealOf(filter.Status!.Value))
             : query.Where(Property.OnMarket(now));
 
+        // "Highest / lowest available floor": the extreme floor among the listings that satisfy every other filter
+        // and are on the market, taken inside the same statement (one scalar subquery, no extra round trip), so it
+        // follows the other filters. Listings without a floor are never a candidate.
+        if (filter.FloorMode is { } mode)
+        {
+            var withFloor = query.Where(p => p.Floor != null);
+            query = mode == FloorMode.Highest
+                ? withFloor.Where(p => p.Floor == withFloor.Max(x => x.Floor))
+                : withFloor.Where(p => p.Floor == withFloor.Min(x => x.Floor));
+        }
+
         return query;
+    }
+
+    /// <summary>The highest or lowest floor among the listings the filters (floor filter aside) leave; null when none has a floor.</summary>
+    private static async Task<int?> ResolveFloorExtremeAsync(
+        AppDbContext db, PropertyFilterDto filter, FloorMode mode,
+        LocationTextFallback? locationFallback, CurrencyRates rates, CancellationToken ct)
+    {
+        var scope = CloneWithFloorRange(filter, null);
+        var withFloor = ApplyFilter(db.Properties.AsNoTracking(), scope, locationFallback, rates).Where(p => p.Floor != null);
+        return mode == FloorMode.Highest
+            ? await withFloor.MaxAsync(p => p.Floor, ct)
+            : await withFloor.MinAsync(p => p.Floor, ct);
+    }
+
+    /// <summary>The same filters with the floor filter replaced by one floor (or removed when floor is null).</summary>
+    private static PropertyFilterDto CloneWithFloorRange(PropertyFilterDto f, int? floor) => new()
+    {
+        Page = f.Page,
+        PageSize = f.PageSize,
+        SearchTerm = f.SearchTerm,
+        PlaceText = f.PlaceText,
+        CountryCode = f.CountryCode,
+        City = f.City,
+        Region = f.Region,
+        GovernorateId = f.GovernorateId,
+        DistrictId = f.DistrictId,
+        NeighborhoodId = f.NeighborhoodId,
+        LocationId = f.LocationId,
+        PropertyTypeId = f.PropertyTypeId,
+        ListingType = f.ListingType,
+        Status = f.Status,
+        Condition = f.Condition,
+        MinPrice = f.MinPrice,
+        MaxPrice = f.MaxPrice,
+        CurrencyCode = f.CurrencyCode,
+        MinRooms = f.MinRooms,
+        MaxRooms = f.MaxRooms,
+        MinArea = f.MinArea,
+        MaxArea = f.MaxArea,
+        FloorFrom = floor,
+        FloorTo = floor,
+        FloorMode = null,
+        HasBalcony = f.HasBalcony,
+        HasElevator = f.HasElevator,
+        HasParkingSpace = f.HasParkingSpace,
+        AmenityIds = f.AmenityIds,
+        OwnerId = f.OwnerId,
+        AgencyId = f.AgencyId,
+        InterestGovernorateIds = f.InterestGovernorateIds,
+        SortBy = f.SortBy,
+        SortDescending = f.SortDescending
+    };
+
+    /// <summary>
+    /// The floors that exist among the listings matching every filter EXCEPT the floor filter itself (so the choices
+    /// follow the property type, price, place, ...). One grouped statement: no per-floor queries, nothing loaded
+    /// into memory beyond one row per distinct floor (at most 201).
+    /// </summary>
+    public async Task<AvailableFloorsDto> GetAvailableFloorsAsync(
+        PropertyFilterDto filter, CancellationToken ct = default)
+    {
+        // The floor filter is what is being chosen, so it must not narrow its own options.
+        var scope = CloneWithFloorRange(filter, null);
+
+        var rates = NeedsCurrencyRates(scope)
+            ? await LoadCurrencyRatesAsync(_db, ct)
+            : CurrencyRates.Empty;
+        var locationFallback = await ResolveLocationFallbackAsync(_db, scope, ct);
+
+        var rows = await ApplyFilter(_db.Properties.AsNoTracking(), scope, locationFallback, rates)
+            .Where(p => p.Floor != null)
+            .GroupBy(p => p.Floor!.Value)
+            .Select(g => new { Floor = g.Key, Count = g.Count() })
+            .OrderBy(r => r.Floor)
+            .ToListAsync(ct);
+
+        return new AvailableFloorsDto(
+            rows.Count == 0 ? null : rows[0].Floor,
+            rows.Count == 0 ? null : rows[^1].Floor,
+            rows.Select(r => new AvailableFloorDto(r.Floor, r.Count)).ToList());
     }
 
     /// <summary>

@@ -70,6 +70,20 @@ public sealed class SearchPropertiesNearbyQueryValidator
                                 filter.MinRooms <= filter.MaxRooms)
                 .WithMessage("MinRooms must be less than or equal to MaxRooms.");
 
+            RuleFor(x => x.Filter.FloorFrom)
+                .InclusiveBetween(0, HudhudNestApi.Application.Properties.Validators.PropertyFilterDtoValidator.MaxFloor)
+                .When(x => x.Filter.FloorFrom.HasValue);
+
+            RuleFor(x => x.Filter.FloorTo)
+                .InclusiveBetween(0, HudhudNestApi.Application.Properties.Validators.PropertyFilterDtoValidator.MaxFloor)
+                .When(x => x.Filter.FloorTo.HasValue);
+
+            RuleFor(x => x.Filter)
+                .Must(filter => !filter.FloorFrom.HasValue ||
+                                !filter.FloorTo.HasValue ||
+                                filter.FloorFrom <= filter.FloorTo)
+                .WithMessage("FloorFrom must be less than or equal to FloorTo.");
+
             RuleFor(x => x.Filter)
                 .Must(filter => !filter.MinArea.HasValue ||
                                 !filter.MaxArea.HasValue ||

@@ -27,6 +27,9 @@ public sealed class PropertyFilterDtoValidator
     /// </summary>
     public const int MaxResultDepth = 10_000;
 
+    /// <summary>The floors a listing can have (CreatePropertyCommandValidator: 0..200; there are no basements).</summary>
+    public const int MaxFloor = 200;
+
     public PropertyFilterDtoValidator()
     {
         RuleFor(x => x.LocationId)
@@ -120,6 +123,32 @@ public sealed class PropertyFilterDtoValidator
                             filter.MinArea <= filter.MaxArea)
             .OverridePropertyName("MinArea")
             .WithMessage("MinArea must be less than or equal to MaxArea.");
+
+        // Floor: the same domain as a listing's own floor (0 = ground floor, up to 200). A negative number is refused
+        // rather than read as a basement, which the model does not have.
+        RuleFor(filter => filter.FloorFrom)
+            .InclusiveBetween(0, MaxFloor)
+            .When(filter => filter.FloorFrom.HasValue);
+
+        RuleFor(filter => filter.FloorTo)
+            .InclusiveBetween(0, MaxFloor)
+            .When(filter => filter.FloorTo.HasValue);
+
+        RuleFor(filter => filter)
+            .Must(filter => !filter.FloorFrom.HasValue ||
+                            !filter.FloorTo.HasValue ||
+                            filter.FloorFrom <= filter.FloorTo)
+            .OverridePropertyName("FloorFrom")
+            .WithMessage("FloorFrom must be less than or equal to FloorTo.");
+
+        RuleFor(filter => filter.FloorMode)
+            .IsInEnum()
+            .When(filter => filter.FloorMode.HasValue);
+
+        RuleFor(filter => filter)
+            .Must(filter => !filter.FloorMode.HasValue || (!filter.FloorFrom.HasValue && !filter.FloorTo.HasValue))
+            .OverridePropertyName("FloorMode")
+            .WithMessage("FloorMode cannot be combined with FloorFrom or FloorTo.");
 
         // Sale prices and monthly rents are different quantities; ordering them in one list put
         // every sale first (and, descending, the listings with no price before everything) —

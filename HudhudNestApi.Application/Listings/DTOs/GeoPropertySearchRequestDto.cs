@@ -40,6 +40,10 @@ public sealed class GeoPropertySearchRequestDto
     public decimal? MinArea { get; set; }
     public decimal? MaxArea { get; set; }
 
+    /// <summary>Floor range (0 = ground floor); a listing with no floor on record never matches. Same meaning as in PropertyFilterDto.</summary>
+    public int? FloorFrom { get; set; }
+    public int? FloorTo { get; set; }
+
     public bool? HasBalcony { get; set; }
     public bool? HasElevator { get; set; }
     public bool? HasParkingSpace { get; set; }

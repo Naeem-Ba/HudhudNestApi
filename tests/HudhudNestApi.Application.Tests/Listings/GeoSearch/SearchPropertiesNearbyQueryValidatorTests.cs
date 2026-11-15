@@ -122,6 +122,28 @@ public sealed class SearchPropertiesNearbyQueryValidatorTests
         Assert.Equal(2, result.Errors.Count);
     }
 
+    [Theory(DisplayName = "Near-me floor range: 0..200 accepted; negative, above 200 or reversed refused")]
+    [InlineData(0, 0, true)]
+    [InlineData(2, 9, true)]
+    [InlineData(null, 120, true)]
+    [InlineData(-1, null, false)]
+    [InlineData(null, 201, false)]
+    [InlineData(5, 2, false)]
+    public void FloorRange(int? from, int? to, bool valid)
+    {
+        var query = new SearchPropertiesNearbyQuery(new GeoPropertySearchRequestDto
+        {
+            Latitude = 33.5m,
+            Longitude = 36.3m,
+            FloorFrom = from,
+            FloorTo = to
+        });
+
+        var result = _validator.TestValidate(query);
+
+        Assert.Equal(valid, result.IsValid);
+    }
+
     [Fact]
     public void NulInCityOrRegion_ShouldFail()
     {
