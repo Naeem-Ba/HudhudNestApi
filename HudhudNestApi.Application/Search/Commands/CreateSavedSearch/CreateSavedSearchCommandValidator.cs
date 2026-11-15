@@ -2,6 +2,7 @@
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Validation;
 using HudhudNestApi.Application.Listings.Currencies;
+using HudhudNestApi.Application.Properties.Validators;
 using HudhudNestApi.Application.Search.Commands;
 
 namespace HudhudNestApi.Application.Search.Commands.CreateSavedSearch;
@@ -82,6 +83,14 @@ public abstract class SavedSearchCriteriaValidator<T> : AbstractValidator<T>
             .GreaterThanOrEqualTo(x => x.MinArea!.Value)
             .When(x => x.MinArea.HasValue && x.MaxArea.HasValue)
             .WithMessage("الحد الأقصى للمساحة يجب ألا يقل عن الحد الأدنى.");
+        // Floor 0 is the ground floor; the upper bound is the same one the search filter uses.
+        RuleFor(x => x.FloorFrom).InclusiveBetween(0, PropertyFilterDtoValidator.MaxFloor).When(x => x.FloorFrom.HasValue);
+        RuleFor(x => x.FloorTo).InclusiveBetween(0, PropertyFilterDtoValidator.MaxFloor).When(x => x.FloorTo.HasValue);
+        RuleFor(x => x.FloorTo)
+            .GreaterThanOrEqualTo(x => x.FloorFrom!.Value)
+            .When(x => x.FloorFrom.HasValue && x.FloorTo.HasValue)
+            .WithMessage("الطابق الأعلى يجب ألا يقل عن الطابق الأدنى.");
+
         RuleFor(x => x.MaxRooms)
             .GreaterThanOrEqualTo(x => x.MinRooms!.Value)
             .When(x => x.MinRooms.HasValue && x.MaxRooms.HasValue)
@@ -105,5 +114,7 @@ public abstract class SavedSearchCriteriaValidator<T> : AbstractValidator<T>
         || c.MaxArea.HasValue
         || c.HasBalcony == true
         || c.HasElevator == true
-        || c.HasParkingSpace == true;
+        || c.HasParkingSpace == true
+        || c.FloorFrom.HasValue
+        || c.FloorTo.HasValue;
 }

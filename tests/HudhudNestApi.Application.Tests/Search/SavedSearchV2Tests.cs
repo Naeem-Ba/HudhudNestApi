@@ -24,6 +24,26 @@ public sealed class SavedSearchV2Tests
     }
 
     [Fact]
+    public void Floor_is_stored_on_create_and_replaced_on_update()
+    {
+        var s = SavedSearch.Create(Guid.NewGuid(), null, null, "x", null, null, null, null, null, null, null, null, null, null, null, null, null,
+            floorFrom: 0, floorTo: 0);
+        Assert.Equal(0, s.FloorFrom);
+        Assert.Equal(0, s.FloorTo);
+
+        s.Update(null, null, "x", null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, SavedSearchFrequency.Instant, Now, floorFrom: 2, floorTo: 4);
+        Assert.Equal(2, s.FloorFrom);
+        Assert.Equal(4, s.FloorTo);
+
+        // An edit without a floor clears it: the edit form always sends the whole criteria.
+        s.Update(null, null, "x", null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, SavedSearchFrequency.Instant, Now);
+        Assert.Null(s.FloorFrom);
+        Assert.Null(s.FloorTo);
+    }
+
+    [Fact]
     public void Defaults_are_instant_and_active()
     {
         var s = SavedSearch.Create(Guid.NewGuid(), null, null, "x", null, null, null, null, null, null, null, null, null, null, null, null, null);

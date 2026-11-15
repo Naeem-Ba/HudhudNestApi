@@ -119,6 +119,55 @@ public sealed class SavedSearchAlertsV2Tests : IAsyncLifetime
         Assert.Equal(2, mine.GetProperty("minRooms").GetInt32());
     }
 
+    [Fact(DisplayName = "Floor in a saved search: a range alerts only for listings on those floors; unknown floors and floor 0 never match a range from 2; the list returns the floor")]
+    public async Task Floor_Range_Alerts_Only_For_Matching_Floors()
+    {
+        var searchId = await SeedSearchAsync(SavedSearchFrequency.Instant);
+        var alice = await ClientAsync(_alice);
+        var body = new { city = _marker, listingType = "ForRent", frequency = "Instant", floorFrom = 2, floorTo = 3 };
+
+        Assert.Equal(HttpStatusCode.NoContent, (await alice.PutAsJsonAsync($"/api/savedsearch/{searchId}", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await alice.PutAsJsonAsync($"/api/savedsearch/{searchId}", new { city = _marker, floorFrom = 5, floorTo = 1 })).StatusCode);
+
+        await PublishAsync("ground", elevator: true, floor: 0);
+        await PublishAsync("unknown", elevator: true, floor: null);
+        await PublishAsync("high", elevator: true, floor: 9);
+        await PublishAsync("second", elevator: true, floor: 2);
+        await PublishAsync("third", elevator: true, floor: 3);
+        await Sweeper().RunOnceAsync(CancellationToken.None);
+        Assert.Equal(2, await CountAsync(NotificationType.SavedSearchMatch));
+        Assert.Equal(2, (await LoadAsync(searchId)).NotifiedCount);
+
+        var list = JsonDocument.Parse(await (await alice.GetAsync("/api/savedsearch")).Content.ReadAsStringAsync()).RootElement;
+        var mine = Assert.Single(list.EnumerateArray(), s => s.GetProperty("id").GetGuid() == searchId);
+        Assert.Equal(2, mine.GetProperty("floorFrom").GetInt32());
+        Assert.Equal(3, mine.GetProperty("floorTo").GetInt32());
+    }
+
+    [Fact(DisplayName = "Floor 0 in a saved search means the ground floor only, not unknown floors")]
+    public async Task GroundFloor_Search_Does_Not_Match_Unknown_Floor()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var search = SavedSearch.Create(_alice, "ground", null, _marker, null, null, null, null, null, ListingType.ForRent,
+                null, null, null, null, null, null, null, floorFrom: 0, floorTo: 0);
+            search.CreatedAt = DateTime.UtcNow.AddMinutes(-5);
+            db.SavedSearches.Add(search);
+            await db.SaveChangesAsync();
+        }
+
+        await PublishAsync("unknown", elevator: false, floor: null);
+        await PublishAsync("first", elevator: false, floor: 1);
+        await Sweeper().RunOnceAsync(CancellationToken.None);
+        Assert.Equal(0, await CountAsync(NotificationType.SavedSearchMatch));
+
+        await PublishAsync("ground", elevator: false, floor: 0);
+        await Sweeper().RunOnceAsync(CancellationToken.None);
+        Assert.Equal(1, await CountAsync(NotificationType.SavedSearchMatch));
+    }
+
     [Fact(DisplayName = "P18-D04: more saved searches than one batch are all processed once, across batches")]
     public async Task Sweep_ProcessesEverySearchAcrossBatches_ExactlyOnce()
     {
@@ -168,7 +217,7 @@ public sealed class SavedSearchAlertsV2Tests : IAsyncLifetime
         return search.Id;
     }
 
-    private async Task PublishAsync(string suffix, bool elevator)
+    private async Task PublishAsync(string suffix, bool elevator, int? floor = null)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -177,6 +226,7 @@ public sealed class SavedSearchAlertsV2Tests : IAsyncLifetime
         property.ColdRent = 300m;
         property.Rooms = 3;
         property.HasElevator = elevator;
+        property.Floor = floor;
         db.Properties.Add(property);
         await db.SaveChangesAsync();
     }

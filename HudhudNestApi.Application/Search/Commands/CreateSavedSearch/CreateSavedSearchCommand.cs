@@ -25,5 +25,7 @@ public sealed record CreateSavedSearchCommand(
     bool? HasBalcony = null,
     bool? HasElevator = null,
     bool? HasParkingSpace = null,
-    SavedSearchFrequency? Frequency = null
+    SavedSearchFrequency? Frequency = null,
+    int? FloorFrom = null,
+    int? FloorTo = null
 ) : IRequest<Guid>, ISavedSearchCriteria;

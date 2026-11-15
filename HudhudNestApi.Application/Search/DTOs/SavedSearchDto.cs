@@ -29,4 +29,6 @@ public sealed record SavedSearchDto(
     SavedSearchFrequency Frequency = SavedSearchFrequency.Instant,
     bool IsPaused = false,
     DateTime? LastNotifiedAt = null,
-    int NotifiedCount = 0);
+    int NotifiedCount = 0,
+    int? FloorFrom = null,
+    int? FloorTo = null);

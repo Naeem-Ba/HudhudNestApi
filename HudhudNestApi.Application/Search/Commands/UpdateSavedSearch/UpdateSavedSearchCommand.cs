@@ -30,7 +30,9 @@ public sealed record UpdateSavedSearchCommand(
     bool? HasBalcony = null,
     bool? HasElevator = null,
     bool? HasParkingSpace = null,
-    SavedSearchFrequency? Frequency = null) : IRequest<bool>, ISavedSearchCriteria
+    SavedSearchFrequency? Frequency = null,
+    int? FloorFrom = null,
+    int? FloorTo = null) : IRequest<bool>, ISavedSearchCriteria
 {
     [JsonIgnore] public Guid Id { get; init; }
     [JsonIgnore] public Guid UserId { get; init; }
@@ -71,7 +73,8 @@ public sealed class UpdateSavedSearchCommandHandler : IRequestHandler<UpdateSave
             request.MinRooms, request.MaxRooms, request.MinArea, request.MaxArea,
             request.HasBalcony, request.HasElevator, request.HasParkingSpace,
             request.Frequency ?? search.Frequency,
-            _time.GetUtcNow().UtcDateTime);
+            _time.GetUtcNow().UtcDateTime,
+            request.FloorFrom, request.FloorTo);
 
         await _uow.SaveChangesAsync(cancellationToken);
         return true;

@@ -33,6 +33,27 @@ public sealed class CreateSavedSearchCommandValidatorTests
     }
 
     [Fact]
+    public void FloorAlone_IsACriterion_AndGroundFloorIsValid()
+    {
+        var ground = Command() with { FloorFrom = 0, FloorTo = 0 };
+        Assert.True(Validator.Validate(ground).IsValid);
+        Assert.True(Validator.Validate(Command() with { FloorFrom = 3 }).IsValid);
+        Assert.True(Validator.Validate(Command() with { FloorTo = 120 }).IsValid);
+    }
+
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(null, 201)]
+    [InlineData(5, 2)]
+    public void FloorOutOfRangeOrInverted_IsRejected(int? from, int? to)
+    {
+        var result = Validator.Validate(Command(city: "دمشق") with { FloorFrom = from, FloorTo = to });
+
+        Assert.False(result.IsValid);
+        Assert.All(result.Errors, e => Assert.StartsWith("Floor", e.PropertyName));
+    }
+
+    [Fact]
     public void NoCriteria_IsRejected()
     {
         var result = Validator.Validate(Command());
