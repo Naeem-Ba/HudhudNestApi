@@ -101,6 +101,24 @@ public sealed class DatabaseRecoveryAssetsTests
     }
 
     [Fact]
+    public void Recovery_report_must_not_demand_a_backup_result_for_a_stored_backup()
+    {
+        // The weekly drill restores the newest stored archive, so no backup ran in that job and
+        // backup-result.json does not exist. Drill #20 and #21 ended red on exactly that file after a
+        // fully successful restore. Fresh backups (the production gate) must still require it.
+        var script = Read("scripts/database/create-recovery-report.sh");
+        var workflow = Read(".github/workflows/database-restore-drill.yml");
+
+        Assert.Contains("BACKUP_SOURCE:-fresh", script);
+        Assert.Contains("fresh) REQUIRED_EVIDENCE=\"backup-result.json backup-verification.json", script);
+        Assert.Contains("stored) REQUIRED_EVIDENCE=\"backup-verification.json restore-result.json", script);
+        Assert.Contains("BACKUP_SOURCE must be 'fresh' or 'stored'", script);
+        Assert.Contains("echo \"BACKUP_SOURCE=fresh\"", workflow);
+        Assert.Contains("echo \"BACKUP_SOURCE=stored\"", workflow);
+        Assert.Contains("-e BACKUP_ID -e BACKUP_SOURCE", workflow);
+    }
+
+    [Fact]
     public void Database_rollback_must_not_be_part_of_application_rollback()
     {
         var text = Read("scripts/deployment/rollback-application.sh");
