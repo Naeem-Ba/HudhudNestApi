@@ -164,6 +164,58 @@ public sealed class PropertyFilterDtoValidatorTests
         _validator.TestValidate(filter).ShouldHaveValidationErrorFor("MinRooms");
     }
 
+    [Theory(DisplayName = "A floor from 0 (ground) to 200 is accepted, including floors above the 0-50 the screen offers")]
+    [InlineData(0, 0)]
+    [InlineData(1, 5)]
+    [InlineData(51, 120)]
+    [InlineData(200, 200)]
+    [InlineData(null, 7)]
+    [InlineData(3, null)]
+    public void ValidFloors_ShouldPass(int? from, int? to)
+    {
+        _validator.TestValidate(new PropertyFilterDto { FloorFrom = from, FloorTo = to }).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Theory(DisplayName = "A negative floor or one above 200 is refused (the model has no basements)")]
+    [InlineData(-1, null)]
+    [InlineData(null, -5)]
+    [InlineData(201, null)]
+    [InlineData(null, 1000)]
+    public void FloorsOutOfRange_ShouldFail(int? from, int? to)
+    {
+        var result = _validator.TestValidate(new PropertyFilterDto { FloorFrom = from, FloorTo = to });
+
+        if (from.HasValue) result.ShouldHaveValidationErrorFor(f => f.FloorFrom);
+        if (to.HasValue) result.ShouldHaveValidationErrorFor(f => f.FloorTo);
+    }
+
+    [Fact(DisplayName = "FloorFrom above FloorTo is a validation error, not a silent empty list")]
+    public void ReversedFloors_ShouldFail()
+    {
+        _validator.TestValidate(new PropertyFilterDto { FloorFrom = 6, FloorTo = 2 }).ShouldHaveValidationErrorFor("FloorFrom");
+    }
+
+    [Theory(DisplayName = "Highest / lowest available floor cannot be combined with an explicit floor or range")]
+    [InlineData(FloorMode.Highest, 1, null)]
+    [InlineData(FloorMode.Lowest, null, 4)]
+    public void FloorModeWithExplicitFloor_ShouldFail(FloorMode mode, int? from, int? to)
+    {
+        _validator.TestValidate(new PropertyFilterDto { FloorMode = mode, FloorFrom = from, FloorTo = to })
+            .ShouldHaveValidationErrorFor("FloorMode");
+    }
+
+    [Theory(DisplayName = "Highest / lowest available floor alone is valid; an undefined mode is not")]
+    [InlineData(FloorMode.Highest, true)]
+    [InlineData(FloorMode.Lowest, true)]
+    [InlineData((FloorMode)9, false)]
+    public void FloorModeAlone(FloorMode mode, bool valid)
+    {
+        var result = _validator.TestValidate(new PropertyFilterDto { FloorMode = mode });
+
+        if (valid) result.ShouldNotHaveAnyValidationErrors();
+        else result.ShouldHaveValidationErrorFor(f => f.FloorMode);
+    }
+
     [Fact(DisplayName = "MinArea above MaxArea is a validation error, not a silent empty list (P7-D07)")]
     public void ReversedArea_ShouldFail()
     {

@@ -61,6 +61,21 @@ public sealed class PropertyFilterDto
     public decimal? MinArea { get; set; }
     public decimal? MaxArea { get; set; }
 
+    // Floor. 0 is the ground floor (the write rules allow 0..200, no basements). A listing with no floor on record is
+    // never matched by any floor filter: unknown is not the ground floor.
+
+    /// <summary>Lowest floor wanted. With <see cref="FloorTo"/> equal to it, one specific floor.</summary>
+    public int? FloorFrom { get; set; }
+
+    /// <summary>Highest floor wanted.</summary>
+    public int? FloorTo { get; set; }
+
+    /// <summary>
+    /// The highest or the lowest floor that exists among the listings matching every other filter, resolved by the
+    /// database in the same statement as the list. Cannot be combined with <see cref="FloorFrom"/>/<see cref="FloorTo"/>.
+    /// </summary>
+    public FloorMode? FloorMode { get; set; }
+
     // Features
     public bool? HasBalcony { get; set; }
     public bool? HasElevator { get; set; }

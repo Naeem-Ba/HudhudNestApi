@@ -27,6 +27,15 @@ public interface IPropertyRepository
     async Task<(PagedResult<Property> Page, IReadOnlyDictionary<Guid, long> ViewCounts)> GetPagedWithViewCountsAsync(
         PropertyFilterDto filter, CancellationToken ct = default)
         => (await GetPagedAsync(filter, ct), new Dictionary<Guid, long>());
+
+    /// <summary>
+    /// The distinct floors (with listing counts) among the listings matching every filter except the floor filter,
+    /// in one grouped statement. Feeds the floor filter's choices.
+    /// </summary>
+    Task<HudhudNestApi.Application.Listings.DTOs.AvailableFloorsDto> GetAvailableFloorsAsync(
+        PropertyFilterDto filter, CancellationToken ct = default)
+        => throw new NotSupportedException($"{GetType().Name} does not implement the floor choices.");
+
     Task<IReadOnlyList<Property>> GetByOwnerAsync(Guid ownerId, CancellationToken ct = default);
     Task<bool> ExistsAsync(Guid id, CancellationToken ct = default);
 

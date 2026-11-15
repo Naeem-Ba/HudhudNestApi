@@ -132,6 +132,7 @@ public sealed class RateLimitingGuardTests
     [InlineData(typeof(AuthController), nameof(AuthController.SocialLoginGoogle), "auth-login")]
     [InlineData(typeof(AuthController), nameof(AuthController.SocialLoginApple), "auth-login")]
     [InlineData(typeof(PropertiesController), nameof(PropertiesController.GetAll), "public-search")]
+    [InlineData(typeof(PropertiesController), nameof(PropertiesController.GetAvailableFloors), "public-search")]
     [InlineData(typeof(PropertiesController), nameof(PropertiesController.SearchNearby), "geo-search")]
     [InlineData(typeof(AgenciesController), nameof(AgenciesController.GetBySlug), "agencies-public")]
     public void Endpoint_Should_Have_Specific_RateLimit_Policy(Type controller, string methodName, string expectedPolicy)

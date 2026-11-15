@@ -21,6 +21,7 @@ using HudhudNestApi.Application.Listings.Commands.DeleteProperty;
 using HudhudNestApi.Application.Listings.Commands.UpdateProperty;
 using HudhudNestApi.Application.Listings.Commands.PublishProperty;
 using HudhudNestApi.Application.Listings.Commands.UnpublishProperty;
+using HudhudNestApi.Application.Listings.Queries.GetAvailableFloors;
 using HudhudNestApi.Application.Listings.Queries.GetPropertiesList;
 using HudhudNestApi.Application.Listings.Queries.GetPropertyById;
 using HudhudNestApi.Application.Listings.Queries.GetPropertyPriceHistory;
@@ -70,6 +71,24 @@ public sealed class PropertiesController : ControllerBase
         SetPublicCacheControl(OutputCacheRegistration.PublicPropertyListMaxAge);
 
         var result = await _mediator.Send(new GetPropertiesListQuery(filter), ct);
+        return Ok(result);
+    }
+
+    // ── GET /api/properties/floors?propertyTypeId=3&listingType=ForSale ──
+    // The floors that exist among the listings matching the same filters as the list (the floor filter itself is
+    // ignored), so the floor filter only offers floors that can return something. Same query object as GetAll.
+    [HttpGet("floors")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-search")]
+    [OutputCache(PolicyName = OutputCacheRegistration.PublicPropertyFloorsPolicy)]
+    [ProducesResponseType(typeof(AvailableFloorsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> GetAvailableFloors(
+        [FromQuery] PropertyFilterDto filter,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetAvailableFloorsQuery(filter), ct);
+        SetPublicCacheControl(OutputCacheRegistration.PublicPropertyListMaxAge);
         return Ok(result);
     }
 

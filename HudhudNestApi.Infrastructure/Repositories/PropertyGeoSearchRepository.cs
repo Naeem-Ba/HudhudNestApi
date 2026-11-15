@@ -91,6 +91,8 @@ END
       AND (@maxRooms IS NULL OR p."Rooms" <= @maxRooms)
       AND (@minArea IS NULL OR p."Area" >= @minArea)
       AND (@maxArea IS NULL OR p."Area" <= @maxArea)
+      AND (@floorFrom IS NULL OR p."Floor" >= @floorFrom)
+      AND (@floorTo IS NULL OR p."Floor" <= @floorTo)
       AND (@hasBalcony IS NULL OR p."HasBalcony" = @hasBalcony)
       AND (@hasElevator IS NULL OR p."HasElevator" = @hasElevator)
       AND (@hasParkingSpace IS NULL OR p."HasParkingSpace" = @hasParkingSpace)
@@ -373,6 +375,8 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         AddParameter(command, "maxRooms", filter.MaxRooms, DbType.Int32);
         AddParameter(command, "minArea", filter.MinArea, DbType.Decimal);
         AddParameter(command, "maxArea", filter.MaxArea, DbType.Decimal);
+        AddParameter(command, "floorFrom", filter.FloorFrom, DbType.Int32);
+        AddParameter(command, "floorTo", filter.FloorTo, DbType.Int32);
         AddParameter(command, "hasBalcony", filter.HasBalcony, DbType.Boolean);
         AddParameter(command, "hasElevator", filter.HasElevator, DbType.Boolean);
         AddParameter(command, "hasParkingSpace", filter.HasParkingSpace, DbType.Boolean);

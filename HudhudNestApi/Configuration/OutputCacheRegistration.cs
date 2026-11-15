@@ -11,6 +11,7 @@ public static class OutputCacheRegistration
     public const string PublicPropertyListPolicy = "public-property-list";
     public const string PublicPropertyDetailsPolicy = "public-property-details";
     public const string PublicPropertyGeoSearchPolicy = "public-property-geo-search";
+    public const string PublicPropertyFloorsPolicy = "public-property-floors";
 
     public const string AnalyticsTag = "analytics";
 
@@ -63,6 +64,9 @@ public static class OutputCacheRegistration
         "maxRooms",
         "minArea",
         "maxArea",
+        "floorFrom",
+        "floorTo",
+        "floorMode",
         "hasBalcony",
         "hasElevator",
         "hasParkingSpace",
@@ -101,6 +105,8 @@ public static class OutputCacheRegistration
         "maxRooms",
         "minArea",
         "maxArea",
+        "floorFrom",
+        "floorTo",
         "hasBalcony",
         "hasElevator",
         "hasParkingSpace",
@@ -114,6 +120,15 @@ public static class OutputCacheRegistration
         "locationId",
         "amenityIds"
     ];
+
+    /// <summary>
+    /// The query keys that change the answer of GET /api/properties/floors: the list's filters without paging, ordering,
+    /// the interest ranking and the floor filter itself (it is what is being chosen, so it never narrows its own
+    /// options). Derived from the list's keys so a new list filter is part of this key too.
+    /// </summary>
+    public static readonly string[] PublicPropertyFloorsVaryByQueryParams = PublicPropertyListVaryByQueryParams
+        .Except(["page", "pageSize", "sortBy", "sortDescending", "interestGovernorateIds", "floorFrom", "floorTo", "floorMode"])
+        .ToArray();
 
     public static IServiceCollection AddScaleOutOutputCaching(
         this IServiceCollection services,
@@ -247,6 +262,13 @@ public static class OutputCacheRegistration
         // Same TTL and the same "properties" tag as the list, so every property write that
         // evicts the list also evicts this. The key is the exact query string (coordinates
         // included), so only byte-identical requests share an entry.
+        options.AddPolicy(
+            PublicPropertyFloorsPolicy,
+            policy => policy
+                .Expire(PublicPropertyListMaxAge)
+                .SetVaryByQuery(PublicPropertyFloorsVaryByQueryParams)
+                .Tag(OutputCacheTags.Properties));
+
         options.AddPolicy(
             PublicPropertyGeoSearchPolicy,
             policy => policy

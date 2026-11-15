@@ -73,6 +73,8 @@ public sealed class PublicEndpointPolicyTests
 
             // Public catalogue: the listings a visitor browses before signing up.
             "PropertiesController.GetAll",
+            // The floors that exist for the list's filters (the floor filter's choices): same data as GetAll, same "public-search" limit.
+            "PropertiesController.GetAvailableFloors",
             "PropertiesController.SearchNearby",
             "PropertiesController.GetById",
             "PropertiesController.GetPriceHistory",
