@@ -58,8 +58,15 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
         await service.RunOnceAsync(CancellationToken.None);
     }
 
+    /// <param name="reopenedAfterClosing">
+    /// Closes the deal <paramref name="closedAt"/> and returns it to Available (the buyer backed out) BEFORE the first
+    /// save, so the row is only ever stored in its final state. Every web host of this test project starts the listing
+    /// expiry service, which sweeps the shared database at once; a row committed as "sold 30 days ago" for even a few
+    /// milliseconds can be compacted by another host's sweep, which made this class fail now and then.
+    /// </param>
     private async Task<Guid> SeedAsync(
-        string name, PropertyStatus status, DateTime? expiresAt = null, DateTime? closedAt = null, int images = 0)
+        string name, PropertyStatus status, DateTime? expiresAt = null, DateTime? closedAt = null, int images = 0,
+        bool reopenedAfterClosing = false)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -69,6 +76,16 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
         property.ChangeStatus(status);
         for (var i = 0; i < images; i++)
             property.Images.Add(new PropertyImage { Url = $"https://cdn.test/{name}-{i}.jpg", PublicId = $"{_marker}/{name}-{i}", IsMain = i == 0, SortOrder = i });
+        if (reopenedAfterClosing)
+        {
+            // Closed in the past, then reopened: ChangeStatus(Available) must clear the closing date (domain rule under test).
+            db.Properties.Add(property);
+            db.Entry(property).Property(p => p.ClosedAt).CurrentValue = closedAt ?? throw new ArgumentException("closedAt is required.");
+            property.ChangeStatus(PropertyStatus.Available);
+            await db.SaveChangesAsync();
+            return property.Id;
+        }
+
         db.Properties.Add(property);
         await db.SaveChangesAsync();
 
@@ -143,17 +160,12 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
     public async Task Sweep_DoesNotCompactRecentOrReopenedListings()
     {
         var recent = await SeedAsync("recent-sold", PropertyStatus.Sold, closedAt: DateTime.UtcNow.AddDays(-3), images: 1);
-        var reopened = await SeedAsync("reopened", PropertyStatus.Sold, closedAt: DateTime.UtcNow.AddDays(-30), images: 1);
+        // The buyer backed out: the owner returned it to Available, which clears the closing date (see SeedAsync).
+        var reopened = await SeedAsync(
+            "reopened", PropertyStatus.Sold, closedAt: DateTime.UtcNow.AddDays(-30), images: 1, reopenedAfterClosing: true);
         var live = await SeedAsync("live", PropertyStatus.Available, images: 1);
 
-        // The buyer backed out: the owner returns it to Available, which clears the closing date.
-        await using (var scope = _factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var property = await db.Properties.SingleAsync(p => p.Id == reopened);
-            property.ChangeStatus(PropertyStatus.Available);
-            await db.SaveChangesAsync();
-        }
+        Assert.Null((await LoadAsync(reopened)).ClosedAt);
 
         await SweepAsync();
 
