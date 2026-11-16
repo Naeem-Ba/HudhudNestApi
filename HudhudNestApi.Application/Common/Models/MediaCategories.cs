@@ -7,6 +7,7 @@ namespace HudhudNestApi.Application.Common.Models;
 public static class MediaCategories
 {
     public const string Logo = "logo";
+    public const string Cover = "cover";
     public const string Profile = "profile";
     public const string Images = "images";
     public const string Photos = "photos";

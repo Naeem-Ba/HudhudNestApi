@@ -38,7 +38,14 @@ public static class AgencyMapper
             NeighborhoodId: agency.NeighborhoodId,
             VerificationStatus: agency.VerificationStatus,
             VerifiedAt: agency.VerifiedAt,
-            ActiveListingCount: activeListingCount);
+            ActiveListingCount: activeListingCount,
+            CoverImageUrl: agency.CoverImageUrl,
+            Website: agency.Website,
+            SocialLinks: agency.GetSocialLinks()
+                .OrderBy(link => link.Key)
+                .Select(link => new AgencySocialLinkDto(link.Key, link.Value))
+                .ToList(),
+            WorkingHours: agency.GetWorkingHours());
 
     public static AgencyMemberDto ToMemberDto(UserAccount member, Guid ownerUserId)
         => new(

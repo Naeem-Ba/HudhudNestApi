@@ -20,6 +20,7 @@ public sealed class SetAgencyLogoCommandHandler
     : IRequestHandler<SetAgencyLogoCommand, SetAgencyLogoResult>
 {
     private const long MaxLogoSize = 2_000_000; // 2 MB — same limit as the user avatar upload
+    public const long MaxCoverSize = 5_000_000; // 5 MB: a wide banner photo
 
     private static readonly HashSet<string> AllowedImageTypes =
         new(StringComparer.OrdinalIgnoreCase)
@@ -70,9 +71,10 @@ public sealed class SetAgencyLogoCommandHandler
         // every other owner-only Agency handler makes; the [Authorize(Roles=...)] gate on
         // the endpoint only proves the caller owns *an* agency, not this one.
         if (agency.OwnerUserId != request.RequestingUserId)
-            return SetAgencyLogoResult.Forbidden("Only the agency owner can change the logo.");
+            return SetAgencyLogoResult.Forbidden("Only the agency owner can change the office images.");
 
-        var validationMessage = await ValidateLogoFileAsync(request.File, cancellationToken);
+        var isCover = request.Slot == AgencyImageSlot.Cover;
+        var validationMessage = await ValidateLogoFileAsync(request.File, isCover ? MaxCoverSize : MaxLogoSize, cancellationToken);
         if (validationMessage is not null)
             return SetAgencyLogoResult.ValidationFailed(validationMessage);
 
@@ -83,7 +85,8 @@ public sealed class SetAgencyLogoCommandHandler
 
         await using var content = request.File.Content;
 
-        var folder = _folderBuilder.BuildFolder(MediaEntityType.Agency, agency.Id, MediaCategories.Logo);
+        var folder = _folderBuilder.BuildFolder(
+            MediaEntityType.Agency, agency.Id, isCover ? MediaCategories.Cover : MediaCategories.Logo);
         var uploadResult = await _storage.UploadImageAsync(
             content,
             request.File.FileName,
@@ -94,13 +97,16 @@ public sealed class SetAgencyLogoCommandHandler
         if (!uploadResult.Succeeded)
             return SetAgencyLogoResult.StorageFailed(uploadResult.ErrorMessage);
 
-        var previousPublicId = agency.LogoPublicId;
+        var previousPublicId = isCover ? agency.CoverImagePublicId : agency.LogoPublicId;
         var now = DateTime.UtcNow;
 
         // Domain update + persistence happen only after the upload above already
         // succeeded — never delete or forget the old logo before the new one is safely
         // stored, and never touch the database on a failed upload.
-        agency.SetLogo(uploadResult.Url, uploadResult.PublicId, now);
+        if (isCover)
+            agency.SetCover(uploadResult.Url, uploadResult.PublicId, now);
+        else
+            agency.SetLogo(uploadResult.Url, uploadResult.PublicId, now);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -121,14 +127,16 @@ public sealed class SetAgencyLogoCommandHandler
             {
                 _logger.LogWarning(
                     ex,
-                    "Failed to delete previous agency logo from storage. AgencyId={AgencyId}, PreviousPublicId={PreviousPublicId}",
+                    "Failed to delete previous agency {Slot} from storage. AgencyId={AgencyId}, PreviousPublicId={PreviousPublicId}",
+                    request.Slot,
                     agency.Id,
                     previousPublicId);
             }
         }
 
         _logger.LogInformation(
-            "Agency logo updated. AgencyId={AgencyId}, By={RequestingUserId}",
+            "Agency {Slot} updated. AgencyId={AgencyId}, By={RequestingUserId}",
+            request.Slot,
             agency.Id,
             request.RequestingUserId);
 
@@ -139,13 +147,14 @@ public sealed class SetAgencyLogoCommandHandler
 
     private static async Task<string?> ValidateLogoFileAsync(
         SetAgencyLogoFileDto file,
+        long maxSize,
         CancellationToken cancellationToken)
     {
         if (file.Length == 0)
             return "لم يتم رفع أي صورة.";
 
-        if (file.Length > MaxLogoSize)
-            return "حجم الشعار أكبر من 2 ميجابايت.";
+        if (file.Length > maxSize)
+            return maxSize == MaxLogoSize ? "حجم الشعار أكبر من 2 ميجابايت." : "حجم صورة الغلاف أكبر من 5 ميجابايت.";
 
         if (!AllowedImageTypes.Contains(file.ContentType))
             return "نوع الملف غير مدعوم — يُسمح فقط بصور PNG وJPEG.";

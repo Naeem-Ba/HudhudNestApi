@@ -13,4 +13,15 @@ namespace HudhudNestApi.Application.Agencies.Commands.SetAgencyLogo;
 public sealed record SetAgencyLogoCommand(
     Guid AgencyId,
     Guid RequestingUserId,
-    SetAgencyLogoFileDto File) : IRequest<SetAgencyLogoResult>;
+    SetAgencyLogoFileDto File,
+    AgencyImageSlot Slot = AgencyImageSlot.Logo) : IRequest<SetAgencyLogoResult>;
+
+/// <summary>
+/// Which office image an upload replaces. The cover (offices directory P4) goes through the same validation,
+/// storage and cleanup order as the logo; only the size limit, the folder and the field differ.
+/// </summary>
+public enum AgencyImageSlot
+{
+    Logo = 0,
+    Cover = 1
+}

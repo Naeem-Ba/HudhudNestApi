@@ -41,14 +41,18 @@ public sealed class AgencyProfileEvent
         {
             AgencyProfileEventType.ProfileView => channel == AgencyEventChannel.None && source != AgencyEventSource.None,
             AgencyProfileEventType.QrScan => channel == AgencyEventChannel.None && source == AgencyEventSource.Qr,
-            AgencyProfileEventType.ContactClick => channel is AgencyEventChannel.Phone or AgencyEventChannel.WhatsApp or AgencyEventChannel.Email
-                                                   && source == AgencyEventSource.None,
+            AgencyProfileEventType.ContactClick => IsContactChannel(channel) && source == AgencyEventSource.None,
             AgencyProfileEventType.ListingClick => channel == AgencyEventChannel.None && source == AgencyEventSource.None,
             AgencyProfileEventType.Share => channel is AgencyEventChannel.NativeShare or AgencyEventChannel.CopyLink
                                             && source == AgencyEventSource.None,
             _ => false
         };
     }
+
+    /// <summary>Channels a contact click can have: the direct ones, the website and the social networks.</summary>
+    public static bool IsContactChannel(AgencyEventChannel channel)
+        => channel is AgencyEventChannel.Phone or AgencyEventChannel.WhatsApp or AgencyEventChannel.Email
+            or (>= AgencyEventChannel.Website and <= AgencyEventChannel.TikTok);
 
     public static AgencyProfileEvent Create(
         Guid agencyId, AgencyProfileEventType type, AgencyEventChannel channel, AgencyEventSource source,

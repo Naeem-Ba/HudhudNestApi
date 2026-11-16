@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using HudhudNestApi.Domain.Agencies.Enums;
+using HudhudNestApi.Domain.Agencies.Profile;
 using HudhudNestApi.Domain.Common.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Lookups.Entities;
@@ -161,6 +164,77 @@ public sealed class Agency : AuditableEntity
 
     public static bool IsValidQrCode(string? code)
         => code is { Length: QrCodeLength } && code.All(c => QrCodeAlphabet.Contains(c));
+
+    // ── Profile extras (offices directory P4, 2026-11-16) ──
+    //
+    // Cover image, website, social links and weekly hours. All optional. The links and hours are stored
+    // as jsonb text written only by the methods below, which run every value through the rules in
+    // Agencies/Profile, so nothing unchecked can reach the public page.
+    private static readonly JsonSerializerOptions ProfileJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public string? CoverImageUrl { get; private set; }
+
+    public string? CoverImagePublicId { get; private set; }
+
+    public string? Website { get; private set; }
+
+    /// <summary>Network name to normalised link (jsonb). Read with <see cref="GetSocialLinks"/>.</summary>
+    public string? SocialLinksJson { get; private set; }
+
+    /// <summary>Seven days of opening periods (jsonb). Read with <see cref="GetWorkingHours"/>.</summary>
+    public string? WorkingHoursJson { get; private set; }
+
+    public void SetCover(string? coverUrl, string? coverPublicId, DateTime utcNow)
+    {
+        CoverImageUrl = string.IsNullOrWhiteSpace(coverUrl) ? null : coverUrl.Trim();
+        CoverImagePublicId = string.IsNullOrWhiteSpace(coverPublicId) ? null : coverPublicId.Trim();
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// Replaces the website and every social link at once. Empty values remove a link. An invalid value is
+    /// refused as a whole, so a save never half-applies.
+    /// </summary>
+    public void SetContactLinks(string? website, IReadOnlyDictionary<AgencySocialNetwork, string?> links, DateTime utcNow)
+    {
+        if (!AgencyContactLinks.TryNormalizeWebsite(website, out var normalizedWebsite))
+            throw new DomainException("رابط الموقع الإلكتروني غير صالح.");
+
+        var stored = new SortedDictionary<AgencySocialNetwork, string>();
+        foreach (var (network, raw) in links)
+        {
+            if (!Enum.IsDefined(network) || !AgencyContactLinks.TryNormalize(network, raw, out var normalized))
+                throw new DomainException($"رابط {network} غير صالح.");
+            if (normalized is not null) stored[network] = normalized;
+        }
+
+        Website = normalizedWebsite;
+        SocialLinksJson = stored.Count == 0 ? null : JsonSerializer.Serialize(stored, ProfileJson);
+        UpdatedAt = utcNow;
+    }
+
+    public IReadOnlyDictionary<AgencySocialNetwork, string> GetSocialLinks()
+        => string.IsNullOrEmpty(SocialLinksJson)
+            ? new Dictionary<AgencySocialNetwork, string>()
+            : JsonSerializer.Deserialize<Dictionary<AgencySocialNetwork, string>>(SocialLinksJson, ProfileJson)
+              ?? new Dictionary<AgencySocialNetwork, string>();
+
+    /// <summary>Sets all seven days, or clears the hours with null.</summary>
+    public void SetWorkingHours(IReadOnlyList<AgencyWorkingDay>? days, DateTime utcNow)
+    {
+        var error = AgencyWorkingHours.Validate(days);
+        if (error is not null) throw new DomainException(error);
+        WorkingHoursJson = days is null ? null : JsonSerializer.Serialize(AgencyWorkingHours.Ordered(days), ProfileJson);
+        UpdatedAt = utcNow;
+    }
+
+    public IReadOnlyList<AgencyWorkingDay>? GetWorkingHours()
+        => string.IsNullOrEmpty(WorkingHoursJson)
+            ? null
+            : JsonSerializer.Deserialize<List<AgencyWorkingDay>>(WorkingHoursJson, ProfileJson);
 
     /// <summary>
     /// Moves the office to <paramref name="status"/> and returns the history row the caller must store in

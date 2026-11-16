@@ -13,6 +13,7 @@ using HudhudNestApi.Application.Agencies.Commands.DeclineAgencyInvitation;
 using HudhudNestApi.Application.Agencies.Commands.ReactivateAgency;
 using HudhudNestApi.Application.Agencies.Commands.RemoveAgencyMember;
 using HudhudNestApi.Application.Agencies.Commands.SetAgencyLogo;
+using HudhudNestApi.Application.Agencies.Profile;
 using HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 using HudhudNestApi.Application.Agencies.Commands.UpdateAgency;
 using HudhudNestApi.Application.Agencies.Analytics;
@@ -517,6 +518,88 @@ public sealed class AgenciesController : ControllerBase
         };
     }
 
+    // ── POST/DELETE /api/agencies/{agencyId}/cover ─────────────────
+    // Offices directory P4. Owner-only banner image: the logo's upload path with a 5 MB limit and its own
+    // folder (SetAgencyLogoCommand with Slot = Cover), so validation and cleanup cannot drift apart.
+    [HttpPost("{agencyId:guid}/cover")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [RequestSizeLimit(5_500_000)]
+    [ProducesResponseType(typeof(AgencyDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetCover(Guid agencyId, IFormFile? file, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        if (file is null || file.Length == 0)
+            return BadRequest(new { message = "لم يتم رفع أي صورة." });
+
+        var fileDto = new SetAgencyLogoFileDto(file.OpenReadStream(), file.FileName, file.ContentType, file.Length);
+        var result = await _mediator.Send(
+            new SetAgencyLogoCommand(agencyId, userId.Value, fileDto, AgencyImageSlot.Cover), ct);
+
+        return result.Status switch
+        {
+            SetAgencyLogoStatus.Success => Ok(result.Agency),
+            SetAgencyLogoStatus.NotFound => NotFound(),
+            SetAgencyLogoStatus.Forbidden => Forbid(),
+            _ => BadRequest(new { message = result.Message })
+        };
+    }
+
+    [HttpDelete("{agencyId:guid}/cover")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AgencyDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RemoveCover(Guid agencyId, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(new RemoveAgencyCoverCommand(agencyId, userId.Value), ct));
+    }
+
+    // ── PUT /api/agencies/{agencyId}/links ─────────────────────────
+    // Offices directory P4. Owner-only: website and social links, replaced as a whole. Invalid links get 422
+    // with a code per field; only https links on each network's own domain (and an international WhatsApp
+    // number) are stored.
+    [HttpPut("{agencyId:guid}/links")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AgencyDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetContactLinks(
+        Guid agencyId, [FromBody] SetAgencyContactLinksRequest request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(
+            new SetAgencyContactLinksCommand(agencyId, userId.Value, request.Website, request.Links ?? []), ct));
+    }
+
+    // ── PUT /api/agencies/{agencyId}/hours ─────────────────────────
+    // Offices directory P4. Owner-only weekly hours: all seven days, or null to clear.
+    [HttpPut("{agencyId:guid}/hours")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AgencyDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetWorkingHours(
+        Guid agencyId, [FromBody] SetAgencyWorkingHoursRequest request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(new SetAgencyWorkingHoursCommand(agencyId, userId.Value, request.Days), ct));
+    }
+
     // ── POST /api/agencies/{agencyId}/invitations ─────────────────
     // Owner invites a user to join. B-2 (RELEASE-BLOCKERS-AR.md): this used to be
     // POST .../members, which attached the user immediately with no consent step. It now
@@ -770,3 +853,9 @@ public sealed record AgencyProfileEventRequest(
     AgencyProfileEventType Type,
     AgencyEventChannel? Channel,
     AgencyEventSource? Source);
+
+/// <summary>PUT /api/agencies/{id}/links body (offices directory P4).</summary>
+public sealed record SetAgencyContactLinksRequest(string? Website, IReadOnlyList<AgencySocialLinkInput>? Links);
+
+/// <summary>PUT /api/agencies/{id}/hours body: all seven days, or null to clear the hours.</summary>
+public sealed record SetAgencyWorkingHoursRequest(IReadOnlyList<HudhudNestApi.Domain.Agencies.Profile.AgencyWorkingDay>? Days);
