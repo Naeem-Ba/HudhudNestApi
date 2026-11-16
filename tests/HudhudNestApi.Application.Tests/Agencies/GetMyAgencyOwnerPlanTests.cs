@@ -32,7 +32,7 @@ public sealed class GetMyAgencyOwnerPlanTests
         agencies.Setup(x => x.GetMembersAsync(agency.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<UserAccount> { owner, member });
 
-        return (new GetMyAgencyQueryHandler(agencies.Object), member.Id, owner);
+        return (new GetMyAgencyQueryHandler(agencies.Object, Mock.Of<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader>()), member.Id, owner);
     }
 
     [Fact]

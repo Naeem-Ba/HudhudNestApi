@@ -72,6 +72,8 @@ public sealed class GetAgencyBySlugQueryHandler
 
         var activeListings = await _directory.CountActiveListingsAsync(agency.Id, cancellationToken);
 
-        return AgencyMapper.ToDto(agency, publicMembers, members.Count, activeListings);
+        var branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken);
+
+        return AgencyMapper.ToDto(agency, publicMembers, members.Count, activeListings) with { Branches = branches };
     }
 }

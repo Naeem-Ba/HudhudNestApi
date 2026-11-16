@@ -54,7 +54,10 @@ public sealed record AgencyDto(
 
     /// <summary>Live listings attributed to the office (on-market properties plus published short stays).
     /// Filled on the public page; null where it was not computed.</summary>
-    int? ActiveListingCount = null);
+    int? ActiveListingCount = null,
+
+    /// <summary>The office's branches, main first. Filled on the public page and for the owner's own office.</summary>
+    IReadOnlyList<HudhudNestApi.Application.Agencies.Directory.AgencyBranchDto>? Branches = null);
 
 /// <summary>
 /// A member of an agency. Deliberately thin: name, avatar, and whether they own the

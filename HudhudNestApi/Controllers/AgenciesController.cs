@@ -15,6 +15,7 @@ using HudhudNestApi.Application.Agencies.Commands.RemoveAgencyMember;
 using HudhudNestApi.Application.Agencies.Commands.SetAgencyLogo;
 using HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 using HudhudNestApi.Application.Agencies.Commands.UpdateAgency;
+using HudhudNestApi.Application.Agencies.Branches;
 using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Properties.DTOs;
@@ -72,10 +73,30 @@ public sealed class AgenciesController : ControllerBase
         [FromQuery] AgencyDirectorySort sort = AgencyDirectorySort.MostListings,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] double? latitude = null,
+        [FromQuery] double? longitude = null,
+        [FromQuery] double? radiusKm = null,
         CancellationToken ct = default)
         => Ok(await _mediator.Send(new SearchAgencyDirectoryQuery(new AgencyDirectoryFilter(
             search, governorateId, districtId, neighborhoodId, propertyTypeId, deal,
-            verifiedOnly, minRating, sort, page, pageSize)), ct));
+            verifiedOnly, minRating, sort, page, pageSize, latitude, longitude, radiusKm)), ct));
+
+    // ── GET /api/agencies/directory/map?minLat=&minLng=&maxLat=&maxLng=&verifiedOnly= ──
+    // Branches with coordinates of listed offices inside the box (at most 500). Two segments for the same
+    // reason as the facets: a single segment would shadow an office whose slug is "map".
+    [HttpGet("directory/map")]
+    [AllowAnonymous]
+    [EnableRateLimiting("agencies-public")]
+    [ProducesResponseType(typeof(AgencyMapResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> GetDirectoryMap(
+        [FromQuery] double minLat,
+        [FromQuery] double minLng,
+        [FromQuery] double maxLat,
+        [FromQuery] double maxLng,
+        [FromQuery] bool verifiedOnly = false,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetAgencyMapQuery(minLat, minLng, maxLat, maxLng, verifiedOnly), ct));
 
     // ── GET /api/agencies/directory/facets?governorateId=&districtId= ──
     // Places that hold listed offices, with counts, so the directory only offers places with results.
@@ -265,6 +286,54 @@ public sealed class AgenciesController : ControllerBase
             ct);
 
         return Ok(agency);
+    }
+
+    // ── POST /api/agencies/{agencyId}/branches ─────────────────────
+    // Owner-only branch management. Each call answers with the office's whole branch list, so the client
+    // never has to guess which branch became main.
+    [HttpPost("{agencyId:guid}/branches")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(IReadOnlyList<AgencyBranchDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> AddBranch(Guid agencyId, [FromBody] AgencyBranchInput request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(new AddAgencyBranchCommand(agencyId, userId.Value, request), ct));
+    }
+
+    // ── PUT /api/agencies/{agencyId}/branches/{branchId} ───────────
+    [HttpPut("{agencyId:guid}/branches/{branchId:guid}")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(IReadOnlyList<AgencyBranchDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateBranch(
+        Guid agencyId, Guid branchId, [FromBody] AgencyBranchInput request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(new UpdateAgencyBranchCommand(agencyId, branchId, userId.Value, request), ct));
+    }
+
+    // ── DELETE /api/agencies/{agencyId}/branches/{branchId} ────────
+    [HttpDelete("{agencyId:guid}/branches/{branchId:guid}")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(IReadOnlyList<AgencyBranchDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteBranch(Guid agencyId, Guid branchId, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+        return Ok(await _mediator.Send(new DeleteAgencyBranchCommand(agencyId, branchId, userId.Value), ct));
     }
 
     // ── DELETE /api/agencies/{agencyId} ───────────────────────────

@@ -170,6 +170,93 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("Agencies", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyBranch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("NeighborhoodId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId")
+                        .HasDatabaseName("IX_AgencyBranches_AgencyId")
+                        .HasFilter("NOT \"IsDeleted\"");
+
+                    b.HasIndex("DistrictId")
+                        .HasDatabaseName("IX_AgencyBranches_DistrictId")
+                        .HasFilter("NOT \"IsDeleted\"");
+
+                    b.HasIndex("GovernorateId")
+                        .HasDatabaseName("IX_AgencyBranches_GovernorateId")
+                        .HasFilter("NOT \"IsDeleted\"");
+
+                    b.HasIndex("NeighborhoodId")
+                        .HasDatabaseName("IX_AgencyBranches_NeighborhoodId")
+                        .HasFilter("NOT \"IsDeleted\"");
+
+                    b.HasIndex("AgencyId", "IsMain")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AgencyBranches_AgencyId_Main")
+                        .HasFilter("\"IsMain\" AND NOT \"IsDeleted\"");
+
+                    b.ToTable("AgencyBranches", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyInvitation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8500,6 +8587,31 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("Governorate");
 
                     b.Navigation("Neighborhood");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyBranch", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.District", null)
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Neighborhood", null)
+                        .WithMany()
+                        .HasForeignKey("NeighborhoodId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyInvitation", b =>

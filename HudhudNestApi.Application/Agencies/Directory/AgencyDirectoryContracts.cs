@@ -28,6 +28,9 @@ public enum AgencyDirectorySort
     MostListings = 0,
     TopRated = 1,
     Newest = 2,
+
+    /// <summary>Nearest branch first. Needs a point (latitude and longitude); the default when one is given.</summary>
+    Nearest = 3,
 }
 
 public sealed record AgencyDirectoryFilter(
@@ -41,7 +44,14 @@ public sealed record AgencyDirectoryFilter(
     double? MinRating = null,
     AgencyDirectorySort Sort = AgencyDirectorySort.MostListings,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = 20,
+    double? Latitude = null,
+    double? Longitude = null,
+    double? RadiusKm = null)
+{
+    /// <summary>"Near me": only offices with a branch within <see cref="RadiusKm"/> of the point.</summary>
+    public bool IsNearby => Latitude.HasValue && Longitude.HasValue;
+}
 
 /// <summary>One office card in the public directory. Only data the public office page already shows.</summary>
 public sealed record AgencyDirectoryItemDto(
@@ -60,7 +70,40 @@ public sealed record AgencyDirectoryItemDto(
     int ActiveListingCount,
     double RatingAverage,
     int RatingCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+
+    /// <summary>Near me only: distance in metres to the office's nearest branch, and that branch's name.</summary>
+    double? DistanceMeters = null,
+    string? NearestBranchName = null);
+
+/// <summary>A branch as shown on the office page and in the owner's branch list.</summary>
+public sealed record AgencyBranchDto(
+    Guid Id,
+    string Name,
+    bool IsMain,
+    int GovernorateId,
+    int? DistrictId,
+    int? NeighborhoodId,
+    string? Address,
+    string? ContactPhone,
+    decimal? Latitude,
+    decimal? Longitude);
+
+/// <summary>One branch on the offices map (only branches with coordinates, of listed offices).</summary>
+public sealed record AgencyMapMarkerDto(
+    Guid AgencyId,
+    string Slug,
+    string Name,
+    string? LogoUrl,
+    bool IsVerified,
+    Guid BranchId,
+    string BranchName,
+    bool IsMain,
+    decimal Latitude,
+    decimal Longitude);
+
+/// <summary>Markers inside the asked box; <see cref="IsTruncated"/> when there were more than the cap.</summary>
+public sealed record AgencyMapResultDto(IReadOnlyList<AgencyMapMarkerDto> Markers, bool IsTruncated);
 
 /// <summary>How many listed offices sit in each place, so the client only offers places with results.</summary>
 public sealed record AgencyDirectoryFacetsDto(
@@ -133,6 +176,13 @@ public interface IAgencyDirectoryReader
     /// <summary>Name, link, logo, verification and rating of an ACTIVE office, for the office card on a listing
     /// page; null for an unknown or deactivated office. One database command.</summary>
     Task<AgencyListingBadgeDto?> GetListingBadgeAsync(Guid agencyId, CancellationToken ct = default);
+
+    /// <summary>An office's current branches, main first then oldest first. One database command.</summary>
+    Task<IReadOnlyList<AgencyBranchDto>> GetBranchesAsync(Guid agencyId, CancellationToken ct = default);
+
+    /// <summary>Branches with coordinates of listed offices inside the box, at most <paramref name="limit"/>.</summary>
+    Task<AgencyMapResultDto> GetMapMarkersAsync(
+        double minLat, double minLng, double maxLat, double maxLng, bool verifiedOnly, int limit, CancellationToken ct = default);
 
     /// <summary>Live listings attributed to one office: on-market properties plus published short stays.</summary>
     Task<int> CountActiveListingsAsync(Guid agencyId, CancellationToken ct = default);

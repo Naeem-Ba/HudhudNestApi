@@ -53,6 +53,17 @@ public sealed class AgencyRepository : IAgencyRepository
     public async Task AddVerificationEventAsync(AgencyVerificationEvent verificationEvent, CancellationToken ct = default)
         => await _db.AgencyVerificationEvents.AddAsync(verificationEvent, ct);
 
+    public Task<List<AgencyBranch>> GetBranchesForUpdateAsync(Guid agencyId, CancellationToken ct = default)
+        => _db.AgencyBranches
+            .Where(b => b.AgencyId == agencyId)
+            .OrderByDescending(b => b.IsMain)
+            .ThenBy(b => b.CreatedAt)
+            .ThenBy(b => b.Id)
+            .ToListAsync(ct);
+
+    public async Task AddBranchAsync(AgencyBranch branch, CancellationToken ct = default)
+        => await _db.AgencyBranches.AddAsync(branch, ct);
+
     public void Update(Agency agency)
         => _db.Agencies.Update(agency);
 
