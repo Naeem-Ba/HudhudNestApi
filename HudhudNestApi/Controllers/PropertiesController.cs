@@ -19,6 +19,7 @@ using HudhudNestApi.Application.Listings.Queries.CheckPotentialDuplicateProperty
 using HudhudNestApi.Application.Listings.Queries.GetSocialPerformance;
 using HudhudNestApi.Application.Listings.Commands.DeleteProperty;
 using HudhudNestApi.Application.Listings.Commands.UpdateProperty;
+using HudhudNestApi.Application.Listings.Offices;
 using HudhudNestApi.Application.Listings.Commands.PublishProperty;
 using HudhudNestApi.Application.Listings.Commands.UnpublishProperty;
 using HudhudNestApi.Application.Listings.Queries.GetAvailableFloors;
@@ -294,6 +295,44 @@ public sealed class PropertiesController : ControllerBase
 
         var success = await _mediator.Send(cmd, ct);
         return success ? NoContent() : NotFound();
+    }
+
+    // ── PUT /api/properties/{id}/branch ──────────────────────────
+    // Sets (or clears, with null) the branch of the publisher's office the listing is handled from.
+    [HttpPut("{id:guid}/branch")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [EnableRateLimiting("user-write")]
+    public async Task<IActionResult> SetBranch(Guid id, [FromBody] SetPropertyBranchRequest request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        await _mediator.Send(new SetPropertyBranchCommand(id, userId.Value, request.BranchId), ct);
+        return NoContent();
+    }
+
+    // ── POST /api/properties/{id}/office ─────────────────────────
+    // Publishes one of the caller's own older listings under the office they belong to now (manual linking).
+    [HttpPost("{id:guid}/office")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [EnableRateLimiting("user-write")]
+    public async Task<IActionResult> LinkToOffice(Guid id, [FromBody] LinkPropertyToOfficeRequest? request, CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        await _mediator.Send(new LinkPropertyToOfficeCommand(id, userId.Value, request?.BranchId), ct);
+        return NoContent();
     }
 
     // ── DELETE /api/properties/{id} ──────────────────────────────
@@ -592,3 +631,7 @@ public sealed class PropertiesController : ControllerBase
     private string? GetClientIp()
         => HttpContext.Connection.RemoteIpAddress?.ToString();
 }
+
+public sealed record SetPropertyBranchRequest(Guid? BranchId);
+
+public sealed record LinkPropertyToOfficeRequest(Guid? BranchId);

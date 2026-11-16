@@ -36,6 +36,9 @@ public interface IAgencyRepository
     /// <summary>The office's current branches, main first then oldest first. Tracked, so a handler can change them.</summary>
     Task<List<AgencyBranch>> GetBranchesForUpdateAsync(Guid agencyId, CancellationToken ct = default);
 
+    /// <summary>True when <paramref name="branchId"/> is a current (not removed) branch of <paramref name="agencyId"/>.</summary>
+    Task<bool> IsCurrentBranchOfAsync(Guid agencyId, Guid branchId, CancellationToken ct = default);
+
     /// <summary>Stages a new branch; persisted by the caller's SaveChanges.</summary>
     Task AddBranchAsync(AgencyBranch branch, CancellationToken ct = default);
 

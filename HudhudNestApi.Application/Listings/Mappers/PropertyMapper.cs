@@ -113,6 +113,7 @@ public static class PropertyMapper
 
         // See PropertyDto.AgencyId's doc comment (RELEASE-BLOCKERS-AR.md B-5).
         AgencyId = p.AgencyId,
+        AgencyBranchId = p.AgencyBranchId,
 
         // Publishing
         IsPublished = p.IsPublished,

@@ -1634,6 +1634,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<decimal?>("AdditionalCosts")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<Guid?>("AgencyBranchId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("AgencyId")
                         .HasColumnType("uuid");
 
@@ -1988,6 +1991,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AgencyBranchId")
+                        .HasDatabaseName("IX_Properties_AgencyBranchId")
+                        .HasFilter("\"AgencyBranchId\" IS NOT NULL");
 
                     b.HasIndex("AgencyId")
                         .HasDatabaseName("IX_Properties_AgencyId")
@@ -8984,6 +8991,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
             modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.Property", b =>
                 {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.AgencyBranch", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyBranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
                         .WithMany()
                         .HasForeignKey("AgencyId")

@@ -61,6 +61,10 @@ public sealed class AgencyRepository : IAgencyRepository
             .ThenBy(b => b.Id)
             .ToListAsync(ct);
 
+    // The branch query filter already leaves removed branches out.
+    public Task<bool> IsCurrentBranchOfAsync(Guid agencyId, Guid branchId, CancellationToken ct = default)
+        => _db.AgencyBranches.AsNoTracking().AnyAsync(b => b.Id == branchId && b.AgencyId == agencyId, ct);
+
     public async Task AddBranchAsync(AgencyBranch branch, CancellationToken ct = default)
         => await _db.AgencyBranches.AddAsync(branch, ct);
 

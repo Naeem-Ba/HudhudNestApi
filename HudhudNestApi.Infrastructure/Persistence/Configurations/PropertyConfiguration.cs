@@ -293,6 +293,17 @@ public sealed class PropertyConfiguration : IEntityTypeConfiguration<Property>
             .HasDatabaseName("IX_Properties_AgencyId")
             .HasFilter("\"AgencyId\" IS NOT NULL");
 
+        // Branch of the listing's office (P4). Branches are soft-deleted, so the row is normally never removed;
+        // SetNull only covers a hard delete done by hand.
+        builder.HasOne<AgencyBranch>()
+            .WithMany()
+            .HasForeignKey(p => p.AgencyBranchId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(p => p.AgencyBranchId)
+            .HasDatabaseName("IX_Properties_AgencyBranchId")
+            .HasFilter("\"AgencyBranchId\" IS NOT NULL");
+
         // Composite index للبحث في السوق السوري
         builder.HasIndex(p => new { p.GovernorateId, p.PropertyTypeId, p.Status, p.IsPublished })
             .HasDatabaseName("IX_Properties_Syrian_Search");
