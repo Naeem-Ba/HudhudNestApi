@@ -33,6 +33,12 @@ public interface IAgencyRepository
     /// <summary>Stages a verification history row; persisted by the caller's SaveChanges.</summary>
     Task AddVerificationEventAsync(AgencyVerificationEvent verificationEvent, CancellationToken ct = default);
 
+    /// <summary>The office's current branches, main first then oldest first. Tracked, so a handler can change them.</summary>
+    Task<List<AgencyBranch>> GetBranchesForUpdateAsync(Guid agencyId, CancellationToken ct = default);
+
+    /// <summary>Stages a new branch; persisted by the caller's SaveChanges.</summary>
+    Task AddBranchAsync(AgencyBranch branch, CancellationToken ct = default);
+
     void Update(Agency agency);
 
     Task<UserAccount?> GetUserAccountAsync(Guid userId, CancellationToken ct = default);

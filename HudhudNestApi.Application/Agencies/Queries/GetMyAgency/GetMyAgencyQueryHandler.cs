@@ -1,5 +1,6 @@
 using MediatR;
 using HudhudNestApi.Application.Common;
+using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
@@ -14,10 +15,12 @@ public sealed class GetMyAgencyQueryHandler
     : IRequestHandler<GetMyAgencyQuery, AgencyDto?>
 {
     private readonly IAgencyRepository _agencies;
+    private readonly IAgencyDirectoryReader _directory;
 
-    public GetMyAgencyQueryHandler(IAgencyRepository agencies)
+    public GetMyAgencyQueryHandler(IAgencyRepository agencies, IAgencyDirectoryReader directory)
     {
         _agencies = agencies;
+        _directory = directory;
     }
 
     public async Task<AgencyDto?> Handle(
@@ -36,7 +39,10 @@ public sealed class GetMyAgencyQueryHandler
 
         var members = await _agencies.GetMembersAsync(agency.Id, cancellationToken);
 
-        var dto = AgencyMapper.ToDto(agency, members, members.Count);
+        var dto = AgencyMapper.ToDto(agency, members, members.Count) with
+        {
+            Branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken)
+        };
 
         // The owner is a member of the agency; fall back to a lookup only if the list lacks them.
         var owner = members.FirstOrDefault(member => member.Id == agency.OwnerUserId)

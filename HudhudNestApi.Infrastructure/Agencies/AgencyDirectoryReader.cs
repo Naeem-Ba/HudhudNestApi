@@ -83,12 +83,24 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
             agencies = agencies.Where(a => EF.Functions.ILike(a.Name, like, LikeEscape));
         }
 
+        // A place matches the office's own address or any of its branches.
         if (filter.GovernorateId is { } governorateId)
-            agencies = agencies.Where(a => a.GovernorateId == governorateId);
+            agencies = agencies.Where(a => a.GovernorateId == governorateId
+                                           || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && b.GovernorateId == governorateId));
         if (filter.DistrictId is { } districtId)
-            agencies = agencies.Where(a => a.DistrictId == districtId);
+            agencies = agencies.Where(a => a.DistrictId == districtId
+                                           || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && b.DistrictId == districtId));
         if (filter.NeighborhoodId is { } neighborhoodId)
-            agencies = agencies.Where(a => a.NeighborhoodId == neighborhoodId);
+            agencies = agencies.Where(a => a.NeighborhoodId == neighborhoodId
+                                           || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && b.NeighborhoodId == neighborhoodId));
+
+        Dictionary<Guid, NearestBranchRow>? nearest = null;
+        if (filter.IsNearby)
+        {
+            nearest = await NearestBranchesAsync(filter.Latitude!.Value, filter.Longitude!.Value, filter.RadiusKm!.Value, ct);
+            var ids = nearest.Keys.ToList();
+            agencies = agencies.Where(a => ids.Contains(a.Id));
+        }
 
         if (filter.VerifiedOnly)
             agencies = agencies.Where(a => a.VerificationStatus == AgencyVerificationStatus.Verified);
@@ -99,6 +111,9 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
 
         if (filter.MinRating is { } minRating)
             rows = rows.Where(r => r.RatingAverage != null && r.RatingAverage >= minRating);
+
+        if (nearest is not null && filter.Sort == AgencyDirectorySort.Nearest)
+            return await NearestPageAsync(rows, nearest, filter, ct);
 
         var total = await rows.CountAsync(ct);
 
@@ -118,10 +133,19 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 .ThenBy(r => r.Agency.Id),
         };
 
-        var page = await rows
-            .SkipPage(filter.Page, filter.PageSize)
-            .Take(filter.PageSize)
-            .Select(r => new AgencyDirectoryItemDto(
+        var page = await Project(rows.SkipPage(filter.Page, filter.PageSize).Take(filter.PageSize)).ToListAsync(ct);
+
+        return new PagedResult<AgencyDirectoryItemDto>
+        {
+            Items = nearest is null ? page : page.Select(item => WithDistance(item, nearest)).ToList(),
+            TotalCount = total,
+            Page = filter.Page,
+            PageSize = filter.PageSize,
+        };
+    }
+
+    private static IQueryable<AgencyDirectoryItemDto> Project(IQueryable<Row> rows)
+        => rows.Select(r => new AgencyDirectoryItemDto(
                 r.Agency.Id,
                 r.Agency.Name,
                 r.Agency.Slug,
@@ -137,17 +161,84 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 r.ActiveCount,
                 Math.Round(r.RatingAverage ?? 0, 1),
                 r.RatingCount,
-                r.Agency.CreatedAt))
-            .ToListAsync(ct);
+                r.Agency.CreatedAt,
+                null,
+                null));
+
+    private sealed class NearestBranchRow
+    {
+        public Guid AgencyId { get; init; }
+        public string BranchName { get; init; } = string.Empty;
+        public double DistanceMeters { get; init; }
+    }
+
+    /// <summary>Most offices "near me" ever considers. Inside 50 km this is far above any real count; it only
+    /// bounds the work if the data ever grows past it.</summary>
+    internal const int NearbyCandidateCap = 2000;
+
+    /// <summary>
+    /// The nearest branch of every office with a branch inside the radius. Same geography functions as the
+    /// listings' nearby search (ST_DWithin on the GiST-indexed generated column, distance in metres on the
+    /// spheroid). One row per office: DISTINCT ON keeps its nearest branch.
+    /// </summary>
+    private async Task<Dictionary<Guid, NearestBranchRow>> NearestBranchesAsync(
+        double latitude, double longitude, double radiusKm, CancellationToken ct)
+    {
+        var radiusMeters = radiusKm * 1000d;
+        var rows = await _db.Database.SqlQuery<NearestBranchRow>($$"""
+            SELECT n."AgencyId", n."BranchName", n."DistanceMeters"
+            FROM (
+                SELECT DISTINCT ON (b."AgencyId")
+                       b."AgencyId" AS "AgencyId",
+                       b."Name" AS "BranchName",
+                       ST_Distance(b."GeoLocation", ST_SetSRID(ST_MakePoint({{longitude}}, {{latitude}}), 4326)::geography) AS "DistanceMeters"
+                FROM "AgencyBranches" b
+                WHERE NOT b."IsDeleted"
+                  AND b."GeoLocation" IS NOT NULL
+                  AND ST_DWithin(b."GeoLocation", ST_SetSRID(ST_MakePoint({{longitude}}, {{latitude}}), 4326)::geography, {{radiusMeters}})
+                ORDER BY b."AgencyId", "DistanceMeters"
+            ) n
+            -- Past the cap, the nearest offices are the ones kept, not the lowest ids.
+            ORDER BY n."DistanceMeters", n."AgencyId"
+            LIMIT {{NearbyCandidateCap}}
+            """).ToListAsync(ct);
+        return rows.ToDictionary(r => r.AgencyId);
+    }
+
+    /// <summary>Nearest first: the matching ids are ordered by distance in memory (bounded by the candidate cap),
+    /// then only the page's offices are projected.</summary>
+    private static async Task<PagedResult<AgencyDirectoryItemDto>> NearestPageAsync(
+        IQueryable<Row> rows, Dictionary<Guid, NearestBranchRow> nearest, AgencyDirectoryFilter filter, CancellationToken ct)
+    {
+        var matching = await rows.Select(r => r.Agency.Id).ToListAsync(ct);
+        var pageIds = matching
+            .OrderBy(id => nearest[id].DistanceMeters)
+            .ThenBy(id => id)
+            .Skip((filter.Page - 1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToList();
+
+        var items = pageIds.Count == 0
+            ? new List<AgencyDirectoryItemDto>()
+            : await Project(rows.Where(r => pageIds.Contains(r.Agency.Id))).ToListAsync(ct);
 
         return new PagedResult<AgencyDirectoryItemDto>
         {
-            Items = page,
-            TotalCount = total,
+            Items = items
+                .Select(item => WithDistance(item, nearest))
+                .OrderBy(item => item.DistanceMeters)
+                .ThenBy(item => item.Id)
+                .ToList(),
+            TotalCount = matching.Count,
             Page = filter.Page,
             PageSize = filter.PageSize,
         };
     }
+
+    private static AgencyDirectoryItemDto WithDistance(AgencyDirectoryItemDto item, Dictionary<Guid, NearestBranchRow> nearest)
+        => nearest.TryGetValue(item.Id, out var branch)
+            ? item with { DistanceMeters = Math.Round(branch.DistanceMeters), NearestBranchName = branch.BranchName }
+            : item;
 
     /// <summary>
     /// Deal and property type describe ONE listing: "offices with a flat for rent" needs a single listing
@@ -189,6 +280,14 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
             && (propertyTypeId == null || p.PropertyTypeId == propertyTypeId)));
     }
 
+    private sealed class PlaceRow
+    {
+        public Guid AgencyId { get; init; }
+        public int? GovernorateId { get; init; }
+        public int? DistrictId { get; init; }
+        public int? NeighborhoodId { get; init; }
+    }
+
     private sealed class FacetRow
     {
         public int Id { get; init; }
@@ -200,24 +299,39 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
     {
         var listed = Listed(DateTime.UtcNow);
 
-        var governorates = await listed
-            .Where(a => a.GovernorateId != null)
-            .GroupBy(a => a.GovernorateId!.Value)
+        // Every place an office is in: its own address and each branch, one row per (office, place) pair so an
+        // office with two branches in one district counts once there.
+        var places = listed
+            .Select(a => new PlaceRow { AgencyId = a.Id, GovernorateId = a.GovernorateId, DistrictId = a.DistrictId, NeighborhoodId = a.NeighborhoodId })
+            .Concat(
+                from b in _db.AgencyBranches.AsNoTracking()
+                join a in listed on b.AgencyId equals a.Id
+                select new PlaceRow { AgencyId = b.AgencyId, GovernorateId = b.GovernorateId, DistrictId = b.DistrictId, NeighborhoodId = b.NeighborhoodId });
+
+        var governorates = await places
+            .Where(p => p.GovernorateId != null)
+            .Select(p => new { p.AgencyId, Place = p.GovernorateId!.Value })
+            .Distinct()
+            .GroupBy(p => p.Place)
             .Select(g => new FacetRow { Id = g.Key, Count = g.Count() })
             .ToListAsync(ct);
 
         var districts = governorateId is { } gid
-            ? await listed
-                .Where(a => a.GovernorateId == gid && a.DistrictId != null)
-                .GroupBy(a => a.DistrictId!.Value)
+            ? await places
+                .Where(p => p.GovernorateId == gid && p.DistrictId != null)
+                .Select(p => new { p.AgencyId, Place = p.DistrictId!.Value })
+                .Distinct()
+                .GroupBy(p => p.Place)
                 .Select(g => new FacetRow { Id = g.Key, Count = g.Count() })
                 .ToListAsync(ct)
             : new List<FacetRow>();
 
         var neighborhoods = districtId is { } did
-            ? await listed
-                .Where(a => a.DistrictId == did && a.NeighborhoodId != null)
-                .GroupBy(a => a.NeighborhoodId!.Value)
+            ? await places
+                .Where(p => p.DistrictId == did && p.NeighborhoodId != null)
+                .Select(p => new { p.AgencyId, Place = p.NeighborhoodId!.Value })
+                .Distinct()
+                .GroupBy(p => p.Place)
                 .Select(g => new FacetRow { Id = g.Key, Count = g.Count() })
                 .ToListAsync(ct)
             : new List<FacetRow>();
@@ -242,6 +356,44 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 Math.Round(r.RatingAverage ?? 0, 1),
                 r.RatingCount))
             .FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<AgencyBranchDto>> GetBranchesAsync(Guid agencyId, CancellationToken ct = default)
+        => await _db.AgencyBranches.AsNoTracking()
+            .Where(b => b.AgencyId == agencyId)
+            .OrderByDescending(b => b.IsMain)
+            .ThenBy(b => b.CreatedAt)
+            .ThenBy(b => b.Id)
+            .Select(b => new AgencyBranchDto(
+                b.Id, b.Name, b.IsMain, b.GovernorateId, b.DistrictId, b.NeighborhoodId,
+                b.Address, b.ContactPhone, b.Latitude, b.Longitude))
+            .ToListAsync(ct);
+
+    public async Task<AgencyMapResultDto> GetMapMarkersAsync(
+        double minLat, double minLng, double maxLat, double maxLng, bool verifiedOnly, int limit, CancellationToken ct = default)
+    {
+        var listed = Listed(DateTime.UtcNow);
+        if (verifiedOnly)
+            listed = listed.Where(a => a.VerificationStatus == AgencyVerificationStatus.Verified);
+
+        decimal south = (decimal)minLat, north = (decimal)maxLat, west = (decimal)minLng, east = (decimal)maxLng;
+
+        var markers = await (
+                from b in _db.AgencyBranches.AsNoTracking()
+                join a in listed on b.AgencyId equals a.Id
+                where b.Latitude != null && b.Longitude != null
+                      && b.Latitude >= south && b.Latitude <= north
+                      && b.Longitude >= west && b.Longitude <= east
+                orderby b.IsMain descending, a.CreatedAt, b.CreatedAt, b.Id
+                select new AgencyMapMarkerDto(
+                    a.Id, a.Slug, a.Name, a.LogoUrl,
+                    a.VerificationStatus == AgencyVerificationStatus.Verified,
+                    b.Id, b.Name, b.IsMain, b.Latitude!.Value, b.Longitude!.Value))
+            .Take(limit + 1)
+            .ToListAsync(ct);
+
+        var truncated = markers.Count > limit;
+        return new AgencyMapResultDto(truncated ? markers.Take(limit).ToList() : markers, truncated);
+    }
 
     public Task<int> CountActiveListingsAsync(Guid agencyId, CancellationToken ct = default)
     {

@@ -127,6 +127,7 @@ public sealed class PublicEndpointPolicyTests
             // Offices directory (2026-11-16): the public list of offices and its place counts.
             "AgenciesController.SearchDirectory",
             "AgenciesController.GetDirectoryFacets",
+            "AgenciesController.GetDirectoryMap",
 
             // Public seller profile: "who am I about to contact?".
             "UsersController.GetProfile",
