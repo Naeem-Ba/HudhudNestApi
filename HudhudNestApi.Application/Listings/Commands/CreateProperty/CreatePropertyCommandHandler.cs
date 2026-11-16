@@ -6,6 +6,7 @@ using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Listings.Offices;
 using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -76,6 +77,14 @@ public sealed class CreatePropertyCommandHandler
         var location = _locationApplier is null
             ? null
             : await _locationApplier.PrepareAsync(request.LocationId, request.GovernorateId, request.DistrictId, request.NeighborhoodId, cancellationToken);
+
+        // Also before the transaction: a branch that is not one of the publisher's office is refused up front.
+        if (request.AgencyBranchId is { } branchId && branchId != Guid.Empty)
+        {
+            if (verifiedAccount.AgencyId is null)
+                throw new ConflictException("لست عضوًا في مكتب، فلا يمكن اختيار فرع.", ListingOfficeCodes.NoOffice);
+            await ListingBranchRule.EnsureBranchOfAsync(_agencies, verifiedAccount.AgencyId, branchId, cancellationToken);
+        }
 
         var property = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, location, cancellationToken);
 
@@ -233,6 +242,8 @@ public sealed class CreatePropertyCommandHandler
         if (ownerAccount.AgencyId is { } agencyId)
         {
             property.SetAgency(agencyId);
+            if (request.AgencyBranchId is { } branchId && branchId != Guid.Empty)
+                property.SetBranch(branchId);
         }
 
         return property;

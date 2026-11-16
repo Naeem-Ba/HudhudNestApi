@@ -75,6 +75,10 @@ public sealed record CreatePropertyCommand(
 
     // The most specific place chosen in the location catalog (any level, governorate down to street). When it is
     // sent, the governorate/district/neighborhood ids and the city text follow from it.
-    int? LocationId = null
+    int? LocationId = null,
+
+    // The branch of the publisher's office the listing is handled from (P4). Optional; must be a current branch of
+    // the office the listing is attributed to, which is always the publisher's own (never taken from the request).
+    Guid? AgencyBranchId = null
 ) : IRequest<Guid>;
 

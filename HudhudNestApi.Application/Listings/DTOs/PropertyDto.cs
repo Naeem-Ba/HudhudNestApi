@@ -105,6 +105,12 @@ public sealed class PropertyDto
     public double? AgencyRatingAverage { get; set; }
     public int? AgencyRatingCount { get; set; }
 
+    // The office branch the listing is handled from (P4). The id is sent wherever the DTO is; the name and place are
+    // filled only by the public detail endpoint, and only while the branch still exists.
+    public Guid? AgencyBranchId { get; set; }
+    public string? AgencyBranchName { get; set; }
+    public string? AgencyBranchAddress { get; set; }
+
     // Publishing
     public bool IsPublished { get; set; }
     public DateTime? PublishedAt { get; set; }

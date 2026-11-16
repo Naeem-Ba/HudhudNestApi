@@ -54,6 +54,15 @@ public sealed class GetPropertyByIdQueryHandler
             dto.AgencyIsVerified = office.IsVerified;
             dto.AgencyRatingAverage = office.RatingAverage;
             dto.AgencyRatingCount = office.RatingCount;
+
+            // A removed branch is no longer among the office's branches: the listing then simply shows none.
+            if (property.AgencyBranchId is { } branchId)
+            {
+                var branch = (await _agencies.GetBranchesAsync(agencyId, cancellationToken)).FirstOrDefault(b => b.Id == branchId);
+                dto.AgencyBranchName = branch?.Name;
+                dto.AgencyBranchAddress = branch?.Address;
+                if (branch is null) dto.AgencyBranchId = null;
+            }
         }
 
         return dto;

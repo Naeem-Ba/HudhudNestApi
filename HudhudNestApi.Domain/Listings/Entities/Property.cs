@@ -104,6 +104,13 @@ public class Property : AuditableEntity
     /// </summary>
     public Guid? AgencyId { get; private set; }
 
+    /// <summary>
+    /// The branch of <see cref="AgencyId"/> the listing is handled from, chosen by its publisher. Optional, and only
+    /// ever a branch of the listing's own office (checked by the commands that set it). Cleared whenever the office
+    /// attribution changes. A branch removed later simply stops being shown (branches are soft-deleted).
+    /// </summary>
+    public Guid? AgencyBranchId { get; private set; }
+
     // -- Publishing ---------------------------------------------
     public bool IsPublished { get; private set; } = true;
     public DateTime? PublishedAt { get; private set; }
@@ -680,7 +687,23 @@ public class Property : AuditableEntity
     /// </remarks>
     public void SetAgency(Guid? agencyId)
     {
-        AgencyId = agencyId == Guid.Empty ? null : agencyId;
+        var next = agencyId == Guid.Empty ? null : agencyId;
+        if (next != AgencyId) AgencyBranchId = null;
+        AgencyId = next;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Sets or clears the branch the listing is handled from. The caller checks that the branch belongs to
+    /// <see cref="AgencyId"/>; here only the invariant that a branch needs an office is enforced.
+    /// </summary>
+    public void SetBranch(Guid? branchId)
+    {
+        var next = branchId == Guid.Empty ? null : branchId;
+        if (next is not null && AgencyId is null)
+            throw new DomainException("لا يمكن ربط إعلان غير منسوب إلى مكتب بفرع.");
+
+        AgencyBranchId = next;
         UpdatedAt = DateTime.UtcNow;
     }
 
