@@ -137,6 +137,31 @@ public sealed class Agency : AuditableEntity
 
     public bool IsVerified => VerificationStatus == AgencyVerificationStatus.Verified;
 
+    // ── QR code (offices directory P3, 2026-11-16) ──
+    //
+    // A short permanent code for the printed QR (/o/{code}). It never changes with the name or the slug,
+    // so printed signs keep working. Created the first time the owner opens the QR panel, not backfilled.
+    public const int QrCodeLength = 8;
+
+    /// <summary>Lowercase letters and digits without look-alikes (0/o, 1/l/i), so a code can also be typed.</summary>
+    public const string QrCodeAlphabet = "23456789abcdefghjkmnpqrstuvwxyz";
+
+    public string? QrCode { get; private set; }
+
+    /// <summary>Sets the QR code once. A second call is refused: the code printed on signs must not change.</summary>
+    public void AssignQrCode(string code, DateTime utcNow)
+    {
+        if (QrCode is not null)
+            throw new DomainException("للمكتب رمز QR أصلًا.");
+        if (!IsValidQrCode(code))
+            throw new DomainException("رمز QR غير صالح.");
+        QrCode = code;
+        UpdatedAt = utcNow;
+    }
+
+    public static bool IsValidQrCode(string? code)
+        => code is { Length: QrCodeLength } && code.All(c => QrCodeAlphabet.Contains(c));
+
     /// <summary>
     /// Moves the office to <paramref name="status"/> and returns the history row the caller must store in
     /// the same unit of work. Setting the status it already has is refused, so the history never holds a

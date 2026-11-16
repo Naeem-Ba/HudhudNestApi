@@ -97,6 +97,8 @@ public sealed class AppDbContext
     public DbSet<UserRating> UserRatings => Set<UserRating>();
     public DbSet<AgencyRating> AgencyRatings => Set<AgencyRating>();
     public DbSet<AgencyVerificationEvent> AgencyVerificationEvents => Set<AgencyVerificationEvent>();
+    public DbSet<AgencyProfileEvent> AgencyProfileEvents => Set<AgencyProfileEvent>();
+    public DbSet<AgencyProfileDailyStat> AgencyProfileDailyStats => Set<AgencyProfileDailyStat>();
     public DbSet<AgencyBranch> AgencyBranches => Set<AgencyBranch>();
     public DbSet<Currency> Currencies => Set<Currency>();
     public DbSet<Governorate> Governorates => Set<Governorate>();

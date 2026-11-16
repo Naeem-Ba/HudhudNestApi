@@ -68,6 +68,15 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         // Unique among live agencies only. Filtered rather than plain, so a deleted
         // agency's slug is released instead of being reserved forever by a soft-deleted row
         // that no query can even see.
+        // P3: short permanent code for the printed QR. Unique across all rows (deleted ones too): a code
+        // that was printed once must never point at another office.
+        builder.Property(a => a.QrCode)
+            .HasMaxLength(12);
+        builder.HasIndex(a => a.QrCode)
+            .IsUnique()
+            .HasDatabaseName("UX_Agencies_QrCode")
+            .HasFilter("\"QrCode\" IS NOT NULL");
+
         builder.HasIndex(a => a.Slug)
             .IsUnique()
             .HasDatabaseName("IX_Agencies_Slug")

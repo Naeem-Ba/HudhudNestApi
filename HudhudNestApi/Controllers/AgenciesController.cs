@@ -15,7 +15,9 @@ using HudhudNestApi.Application.Agencies.Commands.RemoveAgencyMember;
 using HudhudNestApi.Application.Agencies.Commands.SetAgencyLogo;
 using HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 using HudhudNestApi.Application.Agencies.Commands.UpdateAgency;
+using HudhudNestApi.Application.Agencies.Analytics;
 using HudhudNestApi.Application.Agencies.Branches;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Properties.DTOs;
@@ -46,10 +48,12 @@ namespace HudhudNestApi.Controllers;
 public sealed class AgenciesController : ControllerBase
 {
     private readonly IMediator _mediator;
+    private readonly IConfiguration _configuration;
 
-    public AgenciesController(IMediator mediator)
+    public AgenciesController(IMediator mediator, IConfiguration configuration)
     {
         _mediator = mediator;
+        _configuration = configuration;
     }
 
     // ── GET /api/agencies?search=&governorateId=&...&sort=&page=&pageSize= ──
@@ -339,6 +343,67 @@ public sealed class AgenciesController : ControllerBase
     // ── DELETE /api/agencies/{agencyId} ───────────────────────────
     // "Delete" maps to the agency's existing reversible Deactivate() — see B-4's decision
     // note on DeactivateAgencyCommand. Idempotent: deactivating twice is not an error.
+    // ── Office QR code and statistics (P3) ──────────────────────────────────────────────────────
+
+    // GET /api/agencies/qr/{code} — public. Resolves a printed QR code to the office slug and records the
+    // scan (same counting rules as listing views). Never cached: every call is a scan.
+    [HttpGet("qr/{code}")]
+    [AllowAnonymous]
+    [EnableRateLimiting("listing-views")]
+    [ProducesResponseType(typeof(AgencyQrResolutionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResolveQrCode(string code, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new ResolveAgencyQrCodeCommand(code, AudienceRequest.From(HttpContext, _configuration)), ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(result);
+    }
+
+    // POST /api/agencies/{agencyId}/events — public. One action on the office page: a view (with where it
+    // came from), a contact button, a listing opened, a share. Deduped per visitor and cooldown window.
+    [HttpPost("{agencyId:guid}/events")]
+    [AllowAnonymous]
+    [EnableRateLimiting("listing-views")]
+    [ProducesResponseType(typeof(AgencyEventResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> RecordProfileEvent(Guid agencyId, [FromBody] AgencyProfileEventRequest body, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new RecordAgencyProfileEventCommand(
+            agencyId, body.Type, body.Channel ?? AgencyEventChannel.None, body.Source ?? AgencyEventSource.None,
+            AudienceRequest.From(HttpContext, _configuration)), ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(result);
+    }
+
+    // GET /api/agencies/{agencyId}/qr — owner only. The office's permanent QR code, created on first call.
+    [HttpGet("{agencyId:guid}/qr")]
+    [Authorize]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AgencyQrCodeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetQrCode(Guid agencyId, CancellationToken ct)
+    {
+        if (GetCurrentUserId() is not { } userId)
+            return Unauthorized();
+        return Ok(await _mediator.Send(new GetOrCreateAgencyQrCodeCommand(agencyId, userId), ct));
+    }
+
+    // GET /api/agencies/{agencyId}/stats?days=7|30|90 — owner only.
+    [HttpGet("{agencyId:guid}/stats")]
+    [Authorize]
+    [ProducesResponseType(typeof(AgencyStatsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> GetStats(Guid agencyId, [FromQuery] int days = 30, CancellationToken ct = default)
+    {
+        if (GetCurrentUserId() is not { } userId)
+            return Unauthorized();
+        return Ok(await _mediator.Send(new GetAgencyStatsQuery(agencyId, userId, days), ct));
+    }
+
     [HttpDelete("{agencyId:guid}")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -699,3 +764,9 @@ public sealed record UpdateAgencyRequest(
     int? GovernorateId = null,
     int? DistrictId = null,
     int? NeighborhoodId = null);
+
+/// <summary>Body of POST /api/agencies/{id}/events. Enums travel as strings.</summary>
+public sealed record AgencyProfileEventRequest(
+    AgencyProfileEventType Type,
+    AgencyEventChannel? Channel,
+    AgencyEventSource? Source);

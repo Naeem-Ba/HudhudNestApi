@@ -109,6 +109,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("QrCode")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
                     b.Property<bool>("RequiresManualReview")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -150,6 +154,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_Agencies_OwnerUserId")
                         .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("QrCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Agencies_QrCode")
+                        .HasFilter("\"QrCode\" IS NOT NULL");
 
                     b.HasIndex("RequiresManualReview")
                         .HasDatabaseName("IX_Agencies_RequiresManualReview");
@@ -307,6 +316,84 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasFilter("\"Status\" = 0");
 
                     b.ToTable("AgencyInvitations", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyProfileDailyStat", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Type")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.HasKey("AgencyId", "Day", "Type", "Channel", "Source");
+
+                    b.ToTable("AgencyProfileDailyStats", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyProfileEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Bucket")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("ViewerKeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("IX_AgencyProfileEvents_OccurredAt");
+
+                    b.HasIndex("AgencyId", "OccurredAt")
+                        .HasDatabaseName("IX_AgencyProfileEvents_Agency_OccurredAt");
+
+                    b.HasIndex("AgencyId", "Type", "Channel", "ViewerKeyHash", "Bucket")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AgencyProfileEvents_Dedupe");
+
+                    b.ToTable("AgencyProfileEvents", (string)null);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyRating", b =>

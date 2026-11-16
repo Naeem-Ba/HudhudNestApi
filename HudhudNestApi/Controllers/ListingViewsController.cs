@@ -1,8 +1,4 @@
-using System.Net;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,10 +16,10 @@ namespace HudhudNestApi.Controllers;
 /// looking at the page). The client never sends a count; the server decides what counts.
 /// </summary>
 [ApiController]
-public sealed partial class ListingViewsController : ControllerBase
+public sealed class ListingViewsController : ControllerBase
 {
-    public const string VisitorHeader = "X-Visitor-Id";
-    public const string TestTrafficHeader = "X-HN-Test-Traffic";
+    public const string VisitorHeader = AudienceRequest.VisitorHeader;
+    public const string TestTrafficHeader = AudienceRequest.TestTrafficHeader;
 
     private readonly ISender _mediator;
     private readonly IConfiguration _configuration;
@@ -90,19 +86,18 @@ public sealed partial class ListingViewsController : ControllerBase
 
     private async Task<IActionResult> Record(ListingKind kind, Guid id, CancellationToken ct)
     {
-        var userAgent = Request.Headers.UserAgent.ToString();
-        var visitor = Request.Headers[VisitorHeader].ToString();
+        var audience = AudienceRequest.From(HttpContext, _configuration);
 
         var result = await _mediator.Send(
             new RecordListingViewCommand(
                 kind,
                 id,
-                GetUserId(),
-                User.IsInRole(RoleNames.Admin),
-                string.IsNullOrWhiteSpace(visitor) ? null : visitor.Trim(),
-                Fingerprint(userAgent),
-                IsAutomatedClient(userAgent),
-                IsTestTraffic()),
+                audience.UserId,
+                audience.IsAdmin,
+                audience.VisitorToken,
+                audience.Fingerprint,
+                audience.IsAutomated,
+                audience.IsTestTraffic),
             ct);
 
         // Never cacheable: the answer is per request.
@@ -113,48 +108,6 @@ public sealed partial class ListingViewsController : ControllerBase
     private Guid? GetUserId()
         => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
-    /// <summary>Coarse server-side fallback identity (network + user agent) for clients that sent no visitor id.</summary>
-    private string Fingerprint(string userAgent)
-    {
-        var ip = HttpContext.Connection.RemoteIpAddress;
-        var network = ip is null
-            ? "unknown"
-            : ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
-                ? string.Join('.', ip.ToString().Split('.').Take(3))   // /24
-                : ip.ToString().Split(':').Take(4).Aggregate(string.Empty, (a, b) => a + b + ":"); // /64
-        return $"{network}|{userAgent}";
-    }
-
-    /// <summary>
-    /// Known crawlers, headless browsers, HTTP libraries and uptime probes. This is a courtesy filter
-    /// against honest bots, not a defence: anyone can fake a browser user agent, which is what the
-    /// per-viewer cooldown and the rate limit are for. An empty user agent counts as automated -
-    /// every real browser and our Capacitor shells send one.
-    /// </summary>
-    internal static bool IsAutomatedClient(string? userAgent)
-        => string.IsNullOrWhiteSpace(userAgent) || AutomatedClientPattern().IsMatch(userAgent);
-
-    [GeneratedRegex(
-        @"bot\b|crawl|spider|slurp|headless|lighthouse|pagespeed|facebookexternalhit|whatsapp|telegram|preview|monitor|uptime|curl/|wget/|python-requests|python-urllib|aiohttp|httpclient|okhttp/\d.*\(compatible|go-http-client|java/|libwww|postman|insomnia|playwright|puppeteer|selenium|cypress",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex AutomatedClientPattern();
-
-    /// <summary>
-    /// E2E and smoke traffic announces itself with the shared secret in <c>ListingViews:TestTrafficSecret</c>.
-    /// With no secret configured the header is ignored, so nobody can switch counting off by guessing a header name.
-    /// </summary>
-    private bool IsTestTraffic()
-    {
-        var secret = _configuration["ListingViews:TestTrafficSecret"];
-        if (string.IsNullOrEmpty(secret))
-            return false;
-
-        var supplied = Request.Headers[TestTrafficHeader].ToString();
-        if (string.IsNullOrEmpty(supplied))
-            return false;
-
-        return CryptographicOperations.FixedTimeEquals(
-            SHA256.HashData(Encoding.UTF8.GetBytes(supplied)),
-            SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
-    }
+    /// <summary>The honest-bot filter, shared with the office events; kept here for existing callers.</summary>
+    internal static bool IsAutomatedClient(string? userAgent) => AudienceRequest.IsAutomatedClient(userAgent);
 }
