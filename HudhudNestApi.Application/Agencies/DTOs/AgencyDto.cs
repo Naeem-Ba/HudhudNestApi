@@ -57,7 +57,20 @@ public sealed record AgencyDto(
     int? ActiveListingCount = null,
 
     /// <summary>The office's branches, main first. Filled on the public page and for the owner's own office.</summary>
-    IReadOnlyList<HudhudNestApi.Application.Agencies.Directory.AgencyBranchDto>? Branches = null);
+    IReadOnlyList<HudhudNestApi.Application.Agencies.Directory.AgencyBranchDto>? Branches = null,
+
+    /// <summary>Offices directory P4: a wide banner image, the website (https), the social links and the
+    /// weekly opening hours. All optional; empty lists and nulls mean the office has not set them.</summary>
+    string? CoverImageUrl = null,
+    string? Website = null,
+    IReadOnlyList<AgencySocialLinkDto>? SocialLinks = null,
+    IReadOnlyList<Domain.Agencies.Profile.AgencyWorkingDay>? WorkingHours = null);
+
+/// <summary>
+/// One social link. <c>Value</c> is an https URL on that network, except for WhatsApp, where it is a phone
+/// number in international form ("+9639…") and the client builds the wa.me link.
+/// </summary>
+public sealed record AgencySocialLinkDto(Domain.Agencies.Profile.AgencySocialNetwork Network, string Value);
 
 /// <summary>
 /// A member of an agency. Deliberately thin: name, avatar, and whether they own the

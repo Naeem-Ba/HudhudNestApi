@@ -51,6 +51,14 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasColumnType("character(2)")
                         .IsFixedLength();
 
+                    b.Property<string>("CoverImagePublicId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("CoverImageUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -123,6 +131,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<string>("SocialLinksJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("SocialLinks");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -141,6 +153,14 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<Guid?>("VerifiedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("WorkingHoursJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("WorkingHours");
 
                     b.HasKey("Id");
 

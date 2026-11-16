@@ -77,6 +77,20 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
             .HasDatabaseName("UX_Agencies_QrCode")
             .HasFilter("\"QrCode\" IS NOT NULL");
 
+        // P4: profile extras. The jsonb columns are written only by Agency.SetContactLinks/SetWorkingHours.
+        builder.Property(a => a.CoverImageUrl)
+            .HasMaxLength(2048);
+        builder.Property(a => a.CoverImagePublicId)
+            .HasMaxLength(255);
+        builder.Property(a => a.Website)
+            .HasMaxLength(300);
+        builder.Property(a => a.SocialLinksJson)
+            .HasColumnName("SocialLinks")
+            .HasColumnType("jsonb");
+        builder.Property(a => a.WorkingHoursJson)
+            .HasColumnName("WorkingHours")
+            .HasColumnType("jsonb");
+
         builder.HasIndex(a => a.Slug)
             .IsUnique()
             .HasDatabaseName("IX_Agencies_Slug")
