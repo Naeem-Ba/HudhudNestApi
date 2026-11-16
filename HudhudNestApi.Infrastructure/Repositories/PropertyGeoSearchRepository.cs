@@ -87,6 +87,7 @@ END
       AND (@status IS NULL OR p."Status" = @status)
       AND (@condition IS NULL OR p."Condition" = @condition)
       AND (@ownerId IS NULL OR p."OwnerId" = @ownerId)
+      AND (@agencyId IS NULL OR p."AgencyId" = @agencyId)
       AND (@minRooms IS NULL OR p."Rooms" >= @minRooms)
       AND (@maxRooms IS NULL OR p."Rooms" <= @maxRooms)
       AND (@minArea IS NULL OR p."Area" >= @minArea)
@@ -371,6 +372,7 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         AddParameter(command, "status", filter.Status?.ToString(), DbType.String);
         AddParameter(command, "condition", filter.Condition?.ToString(), DbType.String);
         AddParameter(command, "ownerId", filter.OwnerId, DbType.Guid);
+        AddParameter(command, "agencyId", filter.AgencyId, DbType.Guid);
         AddParameter(command, "minRooms", filter.MinRooms, DbType.Int32);
         AddParameter(command, "maxRooms", filter.MaxRooms, DbType.Int32);
         AddParameter(command, "minArea", filter.MinArea, DbType.Decimal);

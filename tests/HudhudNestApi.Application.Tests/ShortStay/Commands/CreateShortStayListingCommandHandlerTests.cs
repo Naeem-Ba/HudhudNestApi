@@ -141,6 +141,39 @@ public sealed class CreateShortStayListingCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_HostInAnOffice_StampsTheOffice_AndAnIndependentHostGetsNone()
+    {
+        // Offices directory (2026-11-16): a short stay is attributed to the host's office exactly like a
+        // Property, read from the account and never from the request.
+        var memberId = Guid.NewGuid();
+        var agencyId = Guid.NewGuid();
+        var agencies = new Mock<IAgencyRepository>();
+        agencies
+            .Setup(x => x.GetUserAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) =>
+            {
+                var account = BuildAccountWithPlan(id);
+                if (id == memberId)
+                    account.JoinAgency(agencyId, DateTime.UtcNow);
+                return account;
+            });
+
+        var listings = new Mock<IShortStayListingRepository>();
+        var saved = new List<ShortStayListing>();
+        listings.Setup(x => x.AddAsync(It.IsAny<ShortStayListing>(), It.IsAny<CancellationToken>()))
+            .Callback<ShortStayListing, CancellationToken>((l, _) => saved.Add(l));
+        var counter = new Mock<IActiveListingCounter>();
+
+        var handler = MakeHandler(listings, counter, limit: 5, agencies: agencies);
+
+        await handler.Handle(ValidCommand(memberId), CancellationToken.None);
+        await handler.Handle(ValidCommand(Guid.NewGuid()), CancellationToken.None);
+
+        Assert.Equal(agencyId, saved[0].AgencyId);
+        Assert.Null(saved[1].AgencyId);
+    }
+
+    [Fact]
     public async Task Handle_WithMismatchedDistrict_IsRejectedBeforeAnythingIsPersisted()
     {
         var ownerId = Guid.NewGuid();

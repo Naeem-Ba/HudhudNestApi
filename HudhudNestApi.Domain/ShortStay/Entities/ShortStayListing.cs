@@ -16,6 +16,14 @@ public sealed class ShortStayListing : AuditableEntity
     // ── References ────────────────────────────────────────────────
     public Guid OwnerId { get; private set; }
     public Guid? PropertyId { get; private set; }
+
+    /// <summary>
+    /// The office the listing was published under, stamped once at creation from the host's membership,
+    /// exactly like <c>Property.AgencyId</c>. Null for independent hosts and for every listing created
+    /// before this column existed (no backfill: linking those now would be a guess). Attribution only:
+    /// ownership, visibility and permissions still follow <see cref="OwnerId"/>.
+    /// </summary>
+    public Guid? AgencyId { get; private set; }
     public int AccommodationTypeId { get; private set; }
 
     /// <summary>ISO 4217 code all of this listing's prices (nightly rates, fees, booking totals)
@@ -107,6 +115,13 @@ public sealed class ShortStayListing : AuditableEntity
     public ICollection<ShortStayListingPhoto> Photos { get; private set; } = new List<ShortStayListingPhoto>();
 
     private ShortStayListing() { }
+
+    /// <summary>Attributes the listing to an office, or clears it when passed null. See <see cref="AgencyId"/>.</summary>
+    public void SetAgency(Guid? agencyId)
+    {
+        AgencyId = agencyId == Guid.Empty ? null : agencyId;
+        UpdatedAt = DateTime.UtcNow;
+    }
 
     public static ShortStayListing Create(
         Guid ownerId,

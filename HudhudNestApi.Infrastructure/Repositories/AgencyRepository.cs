@@ -50,6 +50,9 @@ public sealed class AgencyRepository : IAgencyRepository
     public async Task AddAsync(Agency agency, CancellationToken ct = default)
         => await _db.Agencies.AddAsync(agency, ct);
 
+    public async Task AddVerificationEventAsync(AgencyVerificationEvent verificationEvent, CancellationToken ct = default)
+        => await _db.AgencyVerificationEvents.AddAsync(verificationEvent, ct);
+
     public void Update(Agency agency)
         => _db.Agencies.Update(agency);
 
@@ -95,7 +98,17 @@ public sealed class AgencyRepository : IAgencyRepository
             listing.SetAgency(null);
         }
 
-        return listings.Count;
+        // Short stays carry the same attribution since the offices directory (2026-11-16).
+        var shortStays = await _db.ShortStayListings
+            .Where(l => l.AgencyId == agencyId)
+            .ToListAsync(ct);
+
+        foreach (var listing in shortStays)
+        {
+            listing.SetAgency(null);
+        }
+
+        return listings.Count + shortStays.Count;
     }
 
     public async Task<int> TransferListingsAsync(

@@ -125,6 +125,19 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("VerificationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unverified");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DistrictId");
@@ -145,6 +158,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_Agencies_Slug")
                         .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("VerificationStatus")
+                        .HasDatabaseName("IX_Agencies_VerificationStatus");
+
+                    b.HasIndex("VerifiedByUserId");
 
                     b.HasIndex("CountryCode", "City")
                         .HasDatabaseName("IX_Agencies_CountryCode_City");
@@ -265,6 +283,55 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_AgencyRatings_Service", "\"Service\" BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyVerificationEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("AgencyId", "CreatedAt")
+                        .HasDatabaseName("IX_AgencyVerificationEvents_AgencyId_CreatedAt");
+
+                    b.ToTable("AgencyVerificationEvents", (string)null);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.AppUpdates.Entities.AppRelease", b =>
@@ -6454,6 +6521,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int>("AccommodationTypeId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("AgencyId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("AllowsParties")
                         .HasColumnType("boolean");
 
@@ -6618,6 +6688,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AccommodationTypeId");
+
+                    b.HasIndex("AgencyId")
+                        .HasDatabaseName("IX_ShortStayListings_AgencyId")
+                        .HasFilter("\"AgencyId\" IS NOT NULL");
 
                     b.HasIndex("City");
 
@@ -8416,6 +8490,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("VerifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("District");
 
                     b.Navigation("Governorate");
@@ -8461,6 +8540,21 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("Agency");
 
                     b.Navigation("Rater");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.AgencyVerificationEvent", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Audit.Entities.AuditLog", b =>
@@ -9588,6 +9682,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("AccommodationTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("HudhudNestApi.Domain.Lookups.Entities.District", null)
                         .WithMany()

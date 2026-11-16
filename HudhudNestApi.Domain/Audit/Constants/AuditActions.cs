@@ -73,6 +73,7 @@ public static class AuditActions
     public const string ServiceProviderReactivatedByAdmin = "ServiceProviderReactivatedByAdmin";
     public const string ServiceProviderRevokedByAdmin = "ServiceProviderRevokedByAdmin";
     public const string ServiceProviderVerificationChangedByAdmin = "ServiceProviderVerificationChangedByAdmin";
+    public const string AgencyVerificationChangedByAdmin = "AgencyVerificationChangedByAdmin";
 
     // -- Admin dashboard: service requests and service reviews -----------
     public const string ServiceRequestOutcomeSetByAdmin = "ServiceRequestOutcomeSetByAdmin";

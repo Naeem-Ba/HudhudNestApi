@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Common.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Lookups.Entities;
@@ -121,6 +122,56 @@ public sealed class Agency : AuditableEntity
     public string? ManualReviewReason { get; private set; }
 
     public DateTime? ManualReviewFlaggedAt { get; private set; }
+
+    // ── Administrative verification (offices directory, 2026-11-16) ──
+    //
+    // Only an administrator changes these, through SetVerification, which also returns the history row
+    // to store. A plan, a payment or a licence number never verifies an office.
+    public AgencyVerificationStatus VerificationStatus { get; private set; } = AgencyVerificationStatus.Unverified;
+
+    /// <summary>When the office last became <see cref="AgencyVerificationStatus.Verified"/>; null otherwise.</summary>
+    public DateTime? VerifiedAt { get; private set; }
+
+    /// <summary>The administrator who verified it; null unless currently verified.</summary>
+    public Guid? VerifiedByUserId { get; private set; }
+
+    public bool IsVerified => VerificationStatus == AgencyVerificationStatus.Verified;
+
+    /// <summary>
+    /// Moves the office to <paramref name="status"/> and returns the history row the caller must store in
+    /// the same unit of work. Setting the status it already has is refused, so the history never holds a
+    /// change that changed nothing.
+    /// </summary>
+    public AgencyVerificationEvent SetVerification(
+        AgencyVerificationStatus status,
+        Guid adminUserId,
+        string reason,
+        DateTime utcNow)
+    {
+        if (!Enum.IsDefined(status))
+            throw new DomainException("حالة التوثيق غير معروفة.");
+
+        if (status == VerificationStatus)
+            throw new DomainException("المكتب في هذه الحالة أصلًا.");
+
+        // Built first: it validates the actor and the reason before anything on the office changes.
+        var history = AgencyVerificationEvent.Record(Id, VerificationStatus, status, adminUserId, reason, utcNow);
+
+        VerificationStatus = status;
+        if (status == AgencyVerificationStatus.Verified)
+        {
+            VerifiedAt = utcNow;
+            VerifiedByUserId = adminUserId;
+        }
+        else
+        {
+            VerifiedAt = null;
+            VerifiedByUserId = null;
+        }
+
+        UpdatedAt = utcNow;
+        return history;
+    }
 
     public static Agency Create(
         string name,

@@ -43,7 +43,18 @@ public sealed record AgencyDto(
     /// after the owner's plan ends, for the owner and for every member alike.
     /// </summary>
     string? OwnerPlanStatus = null,
-    DateTime? OwnerPlanExpiresAt = null);
+    DateTime? OwnerPlanExpiresAt = null,
+
+    /// <summary>
+    /// Administrative verification (offices directory). Only <c>Verified</c> may show a badge; it is set by an
+    /// administrator after a real check, never by a plan or a payment.
+    /// </summary>
+    Domain.Agencies.Enums.AgencyVerificationStatus VerificationStatus = Domain.Agencies.Enums.AgencyVerificationStatus.Unverified,
+    DateTime? VerifiedAt = null,
+
+    /// <summary>Live listings attributed to the office (on-market properties plus published short stays).
+    /// Filled on the public page; null where it was not computed.</summary>
+    int? ActiveListingCount = null);
 
 /// <summary>
 /// A member of an agency. Deliberately thin: name, avatar, and whether they own the

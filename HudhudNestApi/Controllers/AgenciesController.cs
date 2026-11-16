@@ -15,7 +15,9 @@ using HudhudNestApi.Application.Agencies.Commands.RemoveAgencyMember;
 using HudhudNestApi.Application.Agencies.Commands.SetAgencyLogo;
 using HudhudNestApi.Application.Agencies.Commands.TransferAgencyOwnership;
 using HudhudNestApi.Application.Agencies.Commands.UpdateAgency;
+using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
+using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Application.Agencies.Ratings.Commands.RateAgency;
 using HudhudNestApi.Application.Agencies.Ratings.DTOs;
 using HudhudNestApi.Application.Agencies.Ratings.Queries.GetAgencyRatingEligibility;
@@ -48,6 +50,45 @@ public sealed class AgenciesController : ControllerBase
     {
         _mediator = mediator;
     }
+
+    // ── GET /api/agencies?search=&governorateId=&...&sort=&page=&pageSize= ──
+    // Public offices directory. Anonymous by design (listed in PublicEndpointPolicyTests), same rate
+    // limit as the office page. Only active offices whose owner's plan is current or inside the grace
+    // period are listed; see AgencyDirectoryReader.
+    [HttpGet]
+    [AllowAnonymous]
+    [EnableRateLimiting("agencies-public")]
+    [ProducesResponseType(typeof(PagedResult<AgencyDirectoryItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SearchDirectory(
+        [FromQuery] string? search,
+        [FromQuery] int? governorateId,
+        [FromQuery] int? districtId,
+        [FromQuery] int? neighborhoodId,
+        [FromQuery] int? propertyTypeId,
+        [FromQuery] AgencyDirectoryDeal? deal,
+        [FromQuery] bool verifiedOnly = false,
+        [FromQuery] double? minRating = null,
+        [FromQuery] AgencyDirectorySort sort = AgencyDirectorySort.MostListings,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new SearchAgencyDirectoryQuery(new AgencyDirectoryFilter(
+            search, governorateId, districtId, neighborhoodId, propertyTypeId, deal,
+            verifiedOnly, minRating, sort, page, pageSize)), ct));
+
+    // ── GET /api/agencies/directory/facets?governorateId=&districtId= ──
+    // Places that hold listed offices, with counts, so the directory only offers places with results.
+    // Two segments on purpose: a single segment would be shadowed by, or shadow, an office slug.
+    [HttpGet("directory/facets")]
+    [AllowAnonymous]
+    [EnableRateLimiting("agencies-public")]
+    [ProducesResponseType(typeof(AgencyDirectoryFacetsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDirectoryFacets(
+        [FromQuery] int? governorateId,
+        [FromQuery] int? districtId,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetAgencyDirectoryFacetsQuery(governorateId, districtId), ct));
 
     // ── GET /api/agencies/{slug} ─────────────────────────────────
     // Public agency page. Anonymous by design; must be registered in

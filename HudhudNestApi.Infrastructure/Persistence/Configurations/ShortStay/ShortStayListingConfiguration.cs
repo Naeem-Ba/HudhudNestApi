@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Agencies.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using HudhudNestApi.Domain.Listings;
@@ -71,6 +72,17 @@ public sealed class ShortStayListingConfiguration : IEntityTypeConfiguration<Sho
             .WithMany()
             .HasForeignKey(l => l.PropertyId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        // Office attribution (offices directory, 2026-11-16): same shape as Properties.AgencyId. Null for
+        // every listing that existed before; SetNull keeps the listing if the office row is ever removed.
+        builder.HasOne<Agency>()
+            .WithMany()
+            .HasForeignKey(l => l.AgencyId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(l => l.AgencyId)
+            .HasDatabaseName("IX_ShortStayListings_AgencyId")
+            .HasFilter("\"AgencyId\" IS NOT NULL");
 
         // Owner and location ids had no foreign key (DB audit 2026-10-29). Users and lookups are
         // never hard-deleted (accounts are anonymised), so Restrict only blocks a mistake.

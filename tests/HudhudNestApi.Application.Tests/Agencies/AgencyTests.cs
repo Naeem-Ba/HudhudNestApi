@@ -386,7 +386,7 @@ public sealed class AgencyTests
         repo.Setup(x => x.GetMembersAsync(agency.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync([owner, memberOne, memberTwo]);
 
-        var handler = new GetAgencyBySlugQueryHandler(repo.Object);
+        var handler = new GetAgencyBySlugQueryHandler(repo.Object, Mock.Of<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader>());
 
         var dto = await handler.Handle(
             new GetAgencyBySlugQuery(agency.Slug),
@@ -411,7 +411,7 @@ public sealed class AgencyTests
         // slug validity the handler's own doc comment says it must not. Both must answer the
         // same way now.
         var repo = new Mock<IAgencyRepository>();
-        var handler = new GetAgencyBySlugQueryHandler(repo.Object);
+        var handler = new GetAgencyBySlugQueryHandler(repo.Object, Mock.Of<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader>());
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(
             new GetAgencyBySlugQuery("---"),
@@ -431,7 +431,7 @@ public sealed class AgencyTests
         repo.Setup(x => x.GetBySlugAsync("no-such-office", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Agency?)null);
 
-        var handler = new GetAgencyBySlugQueryHandler(repo.Object);
+        var handler = new GetAgencyBySlugQueryHandler(repo.Object, Mock.Of<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader>());
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(
             new GetAgencyBySlugQuery("no-such-office"),

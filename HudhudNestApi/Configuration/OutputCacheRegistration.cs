@@ -111,6 +111,7 @@ public static class OutputCacheRegistration
         "hasElevator",
         "hasParkingSpace",
         "ownerId",
+        "agencyId",
         "searchTerm",
         "placeText",
         "propertyTypeId",

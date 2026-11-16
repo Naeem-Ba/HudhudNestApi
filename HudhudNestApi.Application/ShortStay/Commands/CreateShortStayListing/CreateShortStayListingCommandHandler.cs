@@ -148,6 +148,10 @@ public sealed class CreateShortStayListingCommandHandler
             defaultRoomType.Units.Add(new AccommodationUnit { Label = "الوحدة الوحيدة" });
             listing.RoomTypes.Add(defaultRoomType);
 
+            // Same rule as CreatePropertyCommandHandler: a member of an office publishes under it.
+            if (ownerAccount.AgencyId is { } agencyId)
+                listing.SetAgency(agencyId);
+
             await _listings.AddAsync(listing, ct);
             await _uow.SaveChangesAsync(ct);
             await _uow.CommitTransactionAsync(ct);

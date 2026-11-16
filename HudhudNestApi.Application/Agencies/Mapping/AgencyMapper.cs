@@ -13,7 +13,8 @@ public static class AgencyMapper
     public static AgencyDto ToDto(
         Agency agency,
         IReadOnlyList<UserAccount> members,
-        int memberCount)
+        int memberCount,
+        int? activeListingCount = null)
         => new(
             Id: agency.Id,
             Name: agency.Name,
@@ -34,7 +35,10 @@ public static class AgencyMapper
                 .ToList(),
             GovernorateId: agency.GovernorateId,
             DistrictId: agency.DistrictId,
-            NeighborhoodId: agency.NeighborhoodId);
+            NeighborhoodId: agency.NeighborhoodId,
+            VerificationStatus: agency.VerificationStatus,
+            VerifiedAt: agency.VerifiedAt,
+            ActiveListingCount: activeListingCount);
 
     public static AgencyMemberDto ToMemberDto(UserAccount member, Guid ownerUserId)
         => new(

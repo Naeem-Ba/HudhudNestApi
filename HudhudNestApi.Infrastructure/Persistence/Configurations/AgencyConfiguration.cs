@@ -114,6 +114,26 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         builder.HasIndex(a => a.RequiresManualReview)
             .HasDatabaseName("IX_Agencies_RequiresManualReview");
 
+        // Offices directory (2026-11-16): administrative verification. Stored as text like every other
+        // status here, defaulting to Unverified so every existing office starts unverified.
+        builder.Property(a => a.VerificationStatus)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsRequired()
+            .HasDefaultValue(Domain.Agencies.Enums.AgencyVerificationStatus.Unverified)
+            .HasSentinel(Domain.Agencies.Enums.AgencyVerificationStatus.Unverified);
+
+        builder.Ignore(a => a.IsVerified);
+
+        builder.HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(a => a.VerifiedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // The directory's "verified only" filter and the admin queue both filter on it.
+        builder.HasIndex(a => a.VerificationStatus)
+            .HasDatabaseName("IX_Agencies_VerificationStatus");
+
         // Same soft-delete convention every other entity here follows, so a deleted agency
         // disappears from every read path without each query having to remember.
         builder.HasQueryFilter(a => !a.IsDeleted);
