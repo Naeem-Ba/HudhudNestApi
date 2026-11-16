@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Agencies.Analytics;
 using HudhudNestApi.Application.Listings.Views;
 using HudhudNestApi.Infrastructure.Persistence;
 
@@ -9,7 +10,8 @@ namespace HudhudNestApi.Infrastructure.Listings;
 
 /// <summary>
 /// Removes view-ledger rows older than <c>ListingViews:RetentionDays</c> (default 90) so the table
-/// stays bounded. The listing totals are columns on the listings and are not touched, so the public
+/// stays bounded. The office profile event ledger (AgencyProfileEvents) follows the same window; its
+/// per-day totals (AgencyProfileDailyStats) are kept. The listing totals are columns on the listings and are not touched, so the public
 /// counter never goes down; only the windowed/daily history is limited to the retention window.
 /// Postgres advisory lock: one instance sweeps at a time.
 /// </summary>
@@ -60,6 +62,7 @@ public sealed class ListingViewRetentionHostedService : BackgroundService
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var views = scope.ServiceProvider.GetRequiredService<IListingViewRepository>();
         var policy = scope.ServiceProvider.GetRequiredService<IListingViewPolicy>();
+        var officeEvents = scope.ServiceProvider.GetRequiredService<IAgencyAnalyticsRepository>();
 
         var removed = 0;
         await db.Database.OpenConnectionAsync(ct);
@@ -72,9 +75,18 @@ public sealed class ListingViewRetentionHostedService : BackgroundService
                 _logger,
                 async () =>
                 {
+                    var cutoff = now.AddDays(-policy.RetentionDays);
                     for (var i = 0; i < MaxBatchesPerSweep; i++)
                     {
-                        var n = await views.PurgeOlderThanAsync(now.AddDays(-policy.RetentionDays), BatchSize, ct);
+                        var n = await views.PurgeOlderThanAsync(cutoff, BatchSize, ct);
+                        removed += n;
+                        if (n < BatchSize)
+                            break;
+                    }
+
+                    for (var i = 0; i < MaxBatchesPerSweep; i++)
+                    {
+                        var n = await officeEvents.PurgeOlderThanAsync(cutoff, BatchSize, ct);
                         removed += n;
                         if (n < BatchSize)
                             break;

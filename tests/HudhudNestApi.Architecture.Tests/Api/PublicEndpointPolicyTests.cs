@@ -128,6 +128,8 @@ public sealed class PublicEndpointPolicyTests
             "AgenciesController.SearchDirectory",
             "AgenciesController.GetDirectoryFacets",
             "AgenciesController.GetDirectoryMap",
+            "AgenciesController.ResolveQrCode",
+            "AgenciesController.RecordProfileEvent",
 
             // Public seller profile: "who am I about to contact?".
             "UsersController.GetProfile",

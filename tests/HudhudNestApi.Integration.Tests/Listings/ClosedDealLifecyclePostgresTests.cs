@@ -151,7 +151,7 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
         Assert.All(row.Images, image => Assert.EndsWith("?compact=1", image.Url));
 
         // A second sweep does not touch them again.
-        _compactor.Calls.Clear();
+        _compactor.ClearCalls();
         await SweepAsync();
         Assert.Empty(_compactor.Calls);
     }
@@ -181,7 +181,7 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
     public async Task Sweep_RetriesAfterProviderFailure()
     {
         var id = await SeedAsync("flaky", PropertyStatus.Rented, closedAt: DateTime.UtcNow.AddDays(-20), images: 2);
-        _compactor.FailPublicIds.Add($"{_marker}/flaky-1");
+        _compactor.FailOn($"{_marker}/flaky-1");
 
         // The sweep takes the 20 oldest candidates per run and other classes leave old closed deals on the shared
         // test database, so this row may need a few runs to be reached (see the compaction test above). Sweep until
@@ -191,7 +191,7 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
         Assert.Contains(_compactor.Calls, c => c.PublicId == $"{_marker}/flaky-1");
         Assert.Null((await LoadAsync(id)).ImagesCompactedAt);
 
-        _compactor.FailPublicIds.Clear();
+        _compactor.StopFailing();
         var row = await LoadAsync(id);
         for (var run = 0; run < 15 && row.ImagesCompactedAt is null; run++)
         {
@@ -239,13 +239,37 @@ public sealed class ClosedDealLifecyclePostgresTests : IAsyncLifetime
 
     private sealed class RecordingCompactor : IListingImageCompactor
     {
-        public List<(string PublicId, string Url)> Calls { get; } = new();
-        public HashSet<string> FailPublicIds { get; } = new();
+        // The host's own ListingExpiryHostedService shares this instance and can sweep while a test reads it,
+        // so every read is a snapshot taken under the lock (enumerating the live list threw "Collection was modified").
+        private readonly List<(string PublicId, string Url)> _calls = new();
+        private readonly HashSet<string> _failPublicIds = new();
+
+        public IReadOnlyList<(string PublicId, string Url)> Calls
+        {
+            get { lock (_calls) return _calls.ToArray(); }
+        }
+
+        public void ClearCalls()
+        {
+            lock (_calls) _calls.Clear();
+        }
+
+        public void FailOn(string publicId)
+        {
+            lock (_failPublicIds) _failPublicIds.Add(publicId);
+        }
+
+        public void StopFailing()
+        {
+            lock (_failPublicIds) _failPublicIds.Clear();
+        }
 
         public Task<ImageCompactionResult> CompactAsync(string publicId, string currentUrl, CancellationToken cancellationToken = default)
         {
-            lock (Calls) Calls.Add((publicId, currentUrl));
-            return Task.FromResult(FailPublicIds.Contains(publicId)
+            lock (_calls) _calls.Add((publicId, currentUrl));
+            bool fail;
+            lock (_failPublicIds) fail = _failPublicIds.Contains(publicId);
+            return Task.FromResult(fail
                 ? ImageCompactionResult.Failure("simulated provider failure")
                 : ImageCompactionResult.Success(currentUrl + "?compact=1"));
         }
