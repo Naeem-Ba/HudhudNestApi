@@ -82,6 +82,7 @@ public static class PropertyMapper
         WarmRent = p.WarmRent,
         PurchasePrice = p.PurchasePrice,
         Deposit = p.Deposit,
+        AdditionalCosts = p.AdditionalCosts,
         IsPriceNegotiable = p.IsPriceNegotiable,
         CurrencyCode = p.CurrencyCode,
 
@@ -96,6 +97,7 @@ public static class PropertyMapper
         RentalStartDate = p.RentalStartDate,
         RentalEndDate = p.RentalEndDate,
         RentalDurationType = p.RentalDurationType?.ToString(),
+        AvailableFrom = p.AvailableFrom,
         LegalStatus = p.LegalStatus.ToString(),
         FurnishingStatus = p.FurnishingStatus.ToString(),
         HeatingType = p.HeatingType.ToString(),

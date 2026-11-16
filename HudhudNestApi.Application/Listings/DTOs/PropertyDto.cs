@@ -55,6 +55,10 @@ public sealed class PropertyDto
     public decimal? WarmRent { get; set; }
     public decimal? PurchasePrice { get; set; }
     public decimal? Deposit { get; set; }
+
+    /// <summary>Monthly additional costs (rent only). Saved by the listing form but was never returned, so the detail
+    /// page could not show it and the edit form opened with it empty.</summary>
+    public decimal? AdditionalCosts { get; set; }
     public string CurrencyCode { get; set; } = string.Empty;
 
     /// <summary>Owner is open to negotiating the price. Null in list/card payloads — detail and management views only.</summary>
@@ -70,6 +74,10 @@ public sealed class PropertyDto
     public DateOnly? RentalStartDate { get; set; }
     public DateOnly? RentalEndDate { get; set; }
     public string? RentalDurationType { get; set; }
+
+    /// <summary>The date the property can be moved into. Saved by the listing form; returned for the same reason as
+    /// <see cref="AdditionalCosts"/>.</summary>
+    public DateTime? AvailableFrom { get; set; }
 
     // Ownership document type ("OwnershipType" in the UI — see LegalStatusType).
     public string LegalStatus { get; set; } = string.Empty;
