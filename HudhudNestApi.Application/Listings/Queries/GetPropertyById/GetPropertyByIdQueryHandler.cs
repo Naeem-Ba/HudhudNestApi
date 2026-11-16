@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Mappers;
@@ -20,11 +21,16 @@ public sealed class GetPropertyByIdQueryHandler
 {
     private readonly IPropertyRepository _repo;
     private readonly IListingViewRepository _views;
+    private readonly IAgencyDirectoryReader _agencies;
 
-    public GetPropertyByIdQueryHandler(IPropertyRepository repo, IListingViewRepository views)
+    public GetPropertyByIdQueryHandler(
+        IPropertyRepository repo,
+        IListingViewRepository views,
+        IAgencyDirectoryReader agencies)
     {
         _repo = repo;
         _views = views;
+        _agencies = agencies;
     }
 
     public async Task<PropertyDto?> Handle(
@@ -37,6 +43,19 @@ public sealed class GetPropertyByIdQueryHandler
 
         var dto = PropertyMapper.ToDto(property);
         await _views.ApplyViewCountsAsync(new[] { dto }, cancellationToken);
+
+        // Office card: one extra command, and only for a listing published under an office.
+        if (property.AgencyId is { } agencyId
+            && await _agencies.GetListingBadgeAsync(agencyId, cancellationToken) is { } office)
+        {
+            dto.AgencyName = office.Name;
+            dto.AgencySlug = office.Slug;
+            dto.AgencyLogoUrl = office.LogoUrl;
+            dto.AgencyIsVerified = office.IsVerified;
+            dto.AgencyRatingAverage = office.RatingAverage;
+            dto.AgencyRatingCount = office.RatingCount;
+        }
+
         return dto;
     }
 }

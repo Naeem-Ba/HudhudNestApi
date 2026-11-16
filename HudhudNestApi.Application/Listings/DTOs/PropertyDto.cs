@@ -95,6 +95,16 @@ public sealed class PropertyDto
     // listings" — see PropertyFilterDto.AgencyId.
     public Guid? AgencyId { get; set; }
 
+    // The office card on the public listing page (offices directory, 2026-11-16). Filled only by the
+    // public detail endpoint and only while the office is active; null everywhere else, so the list
+    // keeps its database-command budget. The app already rendered these fields, but no endpoint sent them.
+    public string? AgencyName { get; set; }
+    public string? AgencySlug { get; set; }
+    public string? AgencyLogoUrl { get; set; }
+    public bool? AgencyIsVerified { get; set; }
+    public double? AgencyRatingAverage { get; set; }
+    public int? AgencyRatingCount { get; set; }
+
     // Publishing
     public bool IsPublished { get; set; }
     public DateTime? PublishedAt { get; set; }

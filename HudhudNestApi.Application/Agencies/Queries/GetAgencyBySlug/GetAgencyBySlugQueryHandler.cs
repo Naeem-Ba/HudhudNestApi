@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
@@ -20,10 +21,12 @@ public sealed class GetAgencyBySlugQueryHandler
     : IRequestHandler<GetAgencyBySlugQuery, AgencyDto>
 {
     private readonly IAgencyRepository _agencies;
+    private readonly IAgencyDirectoryReader _directory;
 
-    public GetAgencyBySlugQueryHandler(IAgencyRepository agencies)
+    public GetAgencyBySlugQueryHandler(IAgencyRepository agencies, IAgencyDirectoryReader directory)
     {
         _agencies = agencies;
+        _directory = directory;
     }
 
     public async Task<AgencyDto> Handle(
@@ -67,6 +70,8 @@ public sealed class GetAgencyBySlugQueryHandler
             .Where(member => member.Id == agency.OwnerUserId)
             .ToList();
 
-        return AgencyMapper.ToDto(agency, publicMembers, members.Count);
+        var activeListings = await _directory.CountActiveListingsAsync(agency.Id, cancellationToken);
+
+        return AgencyMapper.ToDto(agency, publicMembers, members.Count, activeListings);
     }
 }

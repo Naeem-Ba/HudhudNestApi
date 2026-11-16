@@ -50,6 +50,9 @@ public sealed class GeoPropertySearchRequestDto
 
     public Guid? OwnerId { get; set; }
 
+    /// <summary>Only listings published under this office (its profile page's "near me"), like the list's AgencyId.</summary>
+    public Guid? AgencyId { get; set; }
+
     // The rest of the list's filters, so "near me" answers the same question the person asked on the list page
     // instead of silently dropping them (search audit F05). All optional; same meaning as in PropertyFilterDto.
 

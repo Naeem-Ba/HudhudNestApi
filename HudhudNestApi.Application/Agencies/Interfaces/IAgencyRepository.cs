@@ -30,6 +30,9 @@ public interface IAgencyRepository
 
     Task AddAsync(Agency agency, CancellationToken ct = default);
 
+    /// <summary>Stages a verification history row; persisted by the caller's SaveChanges.</summary>
+    Task AddVerificationEventAsync(AgencyVerificationEvent verificationEvent, CancellationToken ct = default);
+
     void Update(Agency agency);
 
     Task<UserAccount?> GetUserAccountAsync(Guid userId, CancellationToken ct = default);

@@ -124,6 +124,9 @@ public sealed class PublicEndpointPolicyTests
             // only — no contact details, no email addresses.
             "AgenciesController.GetBySlug",
             "AgenciesController.GetRatings",
+            // Offices directory (2026-11-16): the public list of offices and its place counts.
+            "AgenciesController.SearchDirectory",
+            "AgenciesController.GetDirectoryFacets",
 
             // Public seller profile: "who am I about to contact?".
             "UsersController.GetProfile",
