@@ -41,13 +41,22 @@ public sealed class PaymentGuardTests
         Assert.Empty(unprotected);
     }
 
-    [Fact(DisplayName = "Only the provider webhook route of the payment area is anonymous")]
-    public void OnlyWebhookIsAnonymous()
+    // Owner decision 2026-11-17 (audit R-15): besides the provider webhooks, only the read-only catalog is anonymous.
+    [Fact(DisplayName = "Only the provider webhook route and the read-only catalog of the payment area are anonymous")]
+    public void OnlyWebhookAndCatalogAreAnonymous()
     {
-        var anonymous = PaymentControllers()
-            .Where(c => c.GetCustomAttributes<AllowAnonymousAttribute>().Any() || c.GetMethods().Any(m => m.GetCustomAttributes<AllowAnonymousAttribute>().Any()))
+        var anonymousControllers = PaymentControllers()
+            .Where(c => c.GetCustomAttributes<AllowAnonymousAttribute>().Any())
             .Select(c => c.Name)
             .ToList();
-        Assert.Equal(["PaymentWebhooksController"], anonymous);
+        Assert.Equal(["PaymentWebhooksController"], anonymousControllers);
+
+        var anonymousActions = PaymentControllers()
+            .Where(c => !c.GetCustomAttributes<AllowAnonymousAttribute>().Any())
+            .SelectMany(c => c.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(m => m.GetCustomAttributes<AllowAnonymousAttribute>().Any())
+                .Select(m => $"{c.Name}.{m.Name}"))
+            .ToList();
+        Assert.Equal(["PaymentsController.Catalog"], anonymousActions);
     }
 }

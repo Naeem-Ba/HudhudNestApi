@@ -1,5 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using HudhudNestApi.Application.Valuation;
 using Moq;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Valuation.Commands.CreateValuationInquiry;
@@ -204,6 +206,42 @@ public sealed class CreateValuationInquiryCommandHandlerTests
         Assert.True(result.MatchedNeighboringGovernorate);
     }
 
+    // Comprehensive audit 2026-11-17: no office can see or answer an invitation yet, so while the office path is off a
+    // request that needs offices invites nobody and is closed at once.
+    [Theory]
+    [InlineData(true, ValuationInquiryStatus.Completed)]
+    [InlineData(false, ValuationInquiryStatus.Expired)]
+    public async Task Handle_OfficePathOff_InvitesNoOffice_AndClosesTheRequestAtOnce(bool hasComparables, ValuationInquiryStatus expected)
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build(officePathEnabled: false);
+
+        var fastPath = new ComparableListingsResult
+        {
+            HasComparableListings = hasComparables,
+            ComparableCount = hasComparables ? 2 : 0,
+            RequiresOfficeValuation = true,
+            MatchLevel = ValuationMatchLevel.Neighborhood,
+        };
+
+        SetupMediator(mediator, fastPath);
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var command = new CreateValuationInquiryCommand(
+            RequesterId: Guid.NewGuid(), GovernorateId: 1, DistrictId: 10, NeighborhoodId: 100,
+            PropertyTypeId: 2, Area: 120m, Rooms: 3, RequestType: ListingType.ForSale);
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+        Assert.True(result.RequiresOfficeValuation);
+        Assert.False(result.OfficePathAvailable);
+        Assert.Equal(0, result.OfficeMatchCount);
+        // Strict mocks: any office matching or invitation write would throw; verify it explicitly too.
+        officeMatching.VerifyNoOtherCalls();
+        invitations.VerifyNoOtherCalls();
+    }
+
     // ── Helpers ──────────────────────────────────────────────────
 
     private static void SetupMediator(Mock<IMediator> mediator, ComparableListingsResult fastPath)
@@ -217,7 +255,7 @@ public sealed class CreateValuationInquiryCommandHandlerTests
         Mock<IValuationOfficeInvitationRepository> Invitations,
         Mock<IOfficeMatchingService> OfficeMatching,
         Mock<IMediator> Mediator,
-        Mock<IUnitOfWork> UnitOfWork) Build()
+        Mock<IUnitOfWork> UnitOfWork) Build(bool officePathEnabled = true)
     {
         var inquiries = new Mock<IValuationInquiryRepository>(MockBehavior.Strict);
         var invitations = new Mock<IValuationOfficeInvitationRepository>(MockBehavior.Strict);
@@ -232,7 +270,8 @@ public sealed class CreateValuationInquiryCommandHandlerTests
             mediator.Object,
             unitOfWork.Object,
             TimeProvider.System,
-            NullLogger<CreateValuationInquiryCommandHandler>.Instance);
+            NullLogger<CreateValuationInquiryCommandHandler>.Instance,
+            Options.Create(new ValuationOptions { OfficePathEnabled = officePathEnabled }));
 
         return (handler, inquiries, invitations, officeMatching, mediator, unitOfWork);
     }

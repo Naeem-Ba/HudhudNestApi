@@ -38,6 +38,9 @@ public sealed class PublicEndpointPolicyTests
             // request that only carries the ambient cookie still needs the antiforgery header
             // (CookieCsrfProtectionMiddleware) and the "auth-logout" rate limit applies.
             "AuthController.Logout",
+            // Owner decision 2026-11-17 (audit R-15): the pricing page asks before sign-in whether online payment is
+            // on. The answer holds no user data (on/off, provider names, currencies, terms version); "public-read" rate limit.
+            "PaymentsController.Catalog",
             "AuthController.SocialLoginGoogle",
             "AuthController.SocialLoginApple",
             "PhoneAuthController.LegacyPhoneOtpFlowRemoved",

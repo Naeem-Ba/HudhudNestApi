@@ -1079,6 +1079,44 @@ public sealed class AgencyTests
         Assert.Equal(SetAgencyLogoStatus.ValidationFailed, result.Status);
     }
 
+    [Fact]
+    public async Task SetLogo_AcceptsAWebpImage()
+    {
+        var ownerId = Guid.NewGuid();
+        var agency = BuildAgency(ownerId);
+        var repo = BuildRepository(BuildAccount(ownerId), agency);
+        var storage = new Mock<IMediaStorageService>();
+        storage
+            .Setup(x => x.UploadImageAsync(
+                It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MediaUploadResult.Success("https://cdn.example.com/new.webp", "agency-logos/new"));
+
+        byte[] webp = [0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+        var result = await SetLogoHandler(repo, storage).Handle(
+            new SetAgencyLogoCommand(agency.Id, ownerId, new SetAgencyLogoFileDto(new MemoryStream(webp), "logo.webp", "image/webp", webp.Length)),
+            CancellationToken.None);
+
+        Assert.Equal(SetAgencyLogoStatus.Success, result.Status);
+        Assert.Equal("https://cdn.example.com/new.webp", agency.LogoUrl);
+    }
+
+    [Fact]
+    public async Task SetLogo_RefusesAFileThatOnlyClaimsToBeWebp()
+    {
+        var ownerId = Guid.NewGuid();
+        var agency = BuildAgency(ownerId);
+        var repo = BuildRepository(BuildAccount(ownerId), agency);
+
+        byte[] notWebp = [0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x41, 0x56, 0x49, 0x20]; // RIFF....AVI
+        var result = await SetLogoHandler(repo, new Mock<IMediaStorageService>()).Handle(
+            new SetAgencyLogoCommand(agency.Id, ownerId, new SetAgencyLogoFileDto(new MemoryStream(notWebp), "logo.webp", "image/webp", notWebp.Length)),
+            CancellationToken.None);
+
+        Assert.Equal(SetAgencyLogoStatus.ValidationFailed, result.Status);
+        Assert.Null(agency.LogoUrl);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────
 
     private static Agency BuildAgency(Guid ownerId) => Agency.Create(

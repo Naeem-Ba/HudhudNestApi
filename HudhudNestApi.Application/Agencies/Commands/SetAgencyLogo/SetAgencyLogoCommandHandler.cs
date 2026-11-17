@@ -27,7 +27,10 @@ public sealed class SetAgencyLogoCommandHandler
         {
             "image/jpeg",
             "image/jpg",
-            "image/png"
+            "image/png",
+            // The app offered WebP for the logo but this handler refused it, so the upload failed after the pick.
+            // Listing photos already accept WebP with the same signature check.
+            "image/webp"
         };
 
     private static readonly HashSet<string> AllowedImageExtensions =
@@ -35,7 +38,8 @@ public sealed class SetAgencyLogoCommandHandler
         {
             ".jpg",
             ".jpeg",
-            ".png"
+            ".png",
+            ".webp"
         };
 
     private readonly IAgencyRepository _agencies;
@@ -157,7 +161,7 @@ public sealed class SetAgencyLogoCommandHandler
             return maxSize == MaxLogoSize ? "حجم الشعار أكبر من 2 ميجابايت." : "حجم صورة الغلاف أكبر من 5 ميجابايت.";
 
         if (!AllowedImageTypes.Contains(file.ContentType))
-            return "نوع الملف غير مدعوم — يُسمح فقط بصور PNG وJPEG.";
+            return "نوع الملف غير مدعوم — يُسمح فقط بصور PNG وJPEG وWebP.";
 
         if (!AllowedImageExtensions.Contains(Path.GetExtension(file.FileName)))
             return "امتداد الملف غير مدعوم.";
@@ -177,7 +181,7 @@ public sealed class SetAgencyLogoCommandHandler
             return false;
 
         var originalPosition = content.Position;
-        var header = new byte[8];
+        var header = new byte[12];
         var bytesRead = await content.ReadAsync(header.AsMemory(0, header.Length), cancellationToken);
         content.Position = originalPosition;
 
@@ -197,6 +201,17 @@ public sealed class SetAgencyLogoCommandHandler
                 header[5] == 0x0A &&
                 header[6] == 0x1A &&
                 header[7] == 0x0A,
+
+            // "RIFF" <size> "WEBP"
+            "image/webp" => bytesRead >= 12 &&
+                header[0] == 0x52 &&
+                header[1] == 0x49 &&
+                header[2] == 0x46 &&
+                header[3] == 0x46 &&
+                header[8] == 0x57 &&
+                header[9] == 0x45 &&
+                header[10] == 0x42 &&
+                header[11] == 0x50,
 
             _ => false
         };
