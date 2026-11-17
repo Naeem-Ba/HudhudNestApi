@@ -1,5 +1,8 @@
 using FluentValidation;
+using FluentValidation.Results;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Users.Interfaces;
+using ValidationException = HudhudNestApi.Application.Common.Exceptions.ValidationException;
 using HudhudNestApi.Domain.Compliance.Entities;
 using MediatR;
 
@@ -53,13 +56,16 @@ public sealed class PlaceLegalHoldCommandValidator : AbstractValidator<PlaceLega
 public sealed class PlaceLegalHoldCommandHandler : IRequestHandler<PlaceLegalHoldCommand, LegalHoldDto>
 {
     private readonly ILegalHoldRepository _holds;
+    private readonly IUserAccountRepository _users;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditLogService _audit;
     private readonly TimeProvider _clock;
 
-    public PlaceLegalHoldCommandHandler(ILegalHoldRepository holds, IUnitOfWork unitOfWork, IAuditLogService audit, TimeProvider clock)
+    public PlaceLegalHoldCommandHandler(
+        ILegalHoldRepository holds, IUserAccountRepository users, IUnitOfWork unitOfWork, IAuditLogService audit, TimeProvider clock)
     {
         _holds = holds;
+        _users = users;
         _unitOfWork = unitOfWork;
         _audit = audit;
         _clock = clock;
@@ -67,6 +73,10 @@ public sealed class PlaceLegalHoldCommandHandler : IRequestHandler<PlaceLegalHol
 
     public async Task<LegalHoldDto> Handle(PlaceLegalHoldCommand request, CancellationToken ct)
     {
+        // An unknown account used to reach the foreign key and come back as a 500 (found while building the admin screen).
+        if (await _users.GetByIdAsync(request.UserAccountId, ct) is null)
+            throw new ValidationException(new[] { new ValidationFailure(nameof(request.UserAccountId), "No account has this id.") });
+
         var hold = LegalHold.Place(request.UserAccountId, request.Reason, request.AdminUserId, _clock.GetUtcNow().UtcDateTime);
         _holds.Add(hold);
         await _unitOfWork.SaveChangesAsync(ct);
