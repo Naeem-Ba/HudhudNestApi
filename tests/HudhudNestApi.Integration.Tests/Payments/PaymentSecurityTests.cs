@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -180,7 +181,6 @@ public sealed class PaymentSecurityTests : PaymentTestHost
         var id = Guid.NewGuid();
         var calls = new (HttpMethod Method, string Url)[]
         {
-            (HttpMethod.Get, "/api/payments/catalog"),
             (HttpMethod.Post, "/api/payments/quote"),
             (HttpMethod.Post, "/api/payments/orders"),
             (HttpMethod.Get, "/api/payments/orders"),
@@ -197,6 +197,19 @@ public sealed class PaymentSecurityTests : PaymentTestHost
             var response = await anonymous.SendAsync(new HttpRequestMessage(method, url) { Content = method == HttpMethod.Post ? JsonContent.Create(new { }) : null });
             Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {url}: expected 401, got {(int)response.StatusCode}");
         }
+    }
+
+    // Owner decision 2026-11-17 (audit R-15): the catalog is the one customer endpoint a visitor may read.
+    [Fact(DisplayName = "The catalog answers a visitor, with nothing about any user")]
+    public async Task Catalog_IsOpenToVisitors()
+    {
+        var response = await Anonymous.GetAsync("/api/payments/catalog");
+        var text = await response.Content.ReadAsStringAsync();
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {text}");
+        using var body = JsonDocument.Parse(text);
+        var names = body.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "enabled", "providers", "refundRequestWindowDays", "termsVersion" }, names);
     }
 
     // ── the back office ────────────────────────────────────────────────────────────────────────
