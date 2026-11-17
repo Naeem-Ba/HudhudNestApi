@@ -2,6 +2,7 @@ using FluentValidation;
 using HudhudNestApi.Application.Common.Validation;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Valuation.DTOs;
 using HudhudNestApi.Application.Valuation.Interfaces;
 using HudhudNestApi.Application.Valuation.Queries.GetComparableListings;
@@ -83,6 +84,7 @@ public sealed class CreateValuationInquiryCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _clock;
     private readonly ILogger<CreateValuationInquiryCommandHandler> _logger;
+    private readonly ValuationOptions _options;
 
     public CreateValuationInquiryCommandHandler(
         IValuationInquiryRepository inquiries,
@@ -91,8 +93,10 @@ public sealed class CreateValuationInquiryCommandHandler
         IMediator mediator,
         IUnitOfWork unitOfWork,
         TimeProvider clock,
-        ILogger<CreateValuationInquiryCommandHandler> logger)
+        ILogger<CreateValuationInquiryCommandHandler> logger,
+        IOptions<ValuationOptions> options)
     {
+        _options = options.Value;
         _inquiries = inquiries;
         _invitations = invitations;
         _officeMatching = officeMatching;
@@ -145,6 +149,7 @@ public sealed class CreateValuationInquiryCommandHandler
             ExpiresAt = inquiry.ExpiresAt,
             FastPath = fastPath,
             RequiresOfficeValuation = fastPath.RequiresOfficeValuation,
+            OfficePathAvailable = _options.OfficePathEnabled,
         };
 
         if (fastPath.HasComparableListings)
@@ -159,6 +164,21 @@ public sealed class CreateValuationInquiryCommandHandler
             // MatchedFromListings for up to 24h only to be swept and "expired" by Stage 5 for
             // a request that was, in truth, already fully answered.
             inquiry.MarkCompleted(now);
+        }
+        else if (!_options.OfficePathEnabled)
+        {
+            // No office can answer yet (see ValuationOptions). The customer has already seen the limited estimate, or
+            // that there is none, so close the request now instead of leaving it to expire in 24h with a notification
+            // about answers that were never requested.
+            if (fastPath.HasComparableListings)
+            {
+                inquiry.MarkCompleted(now);
+            }
+            else
+            {
+                inquiry.Expire(now);
+                inquiry.MarkExpiryNotified(now);
+            }
         }
         else
         {
