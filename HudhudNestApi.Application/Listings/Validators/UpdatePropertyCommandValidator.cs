@@ -187,5 +187,24 @@ public sealed class UpdatePropertyCommandValidator
                 command.Floor <= command.TotalFloors)
             .WithMessage(
                 "Floor cannot be greater than TotalFloors.");
+
+        RuleFor(command => command.ClearFields)
+            .Must(fields => fields!.Count <= UpdatePropertyCommand.ClearableFields.Count
+                            && fields.All(f => f is not null && UpdatePropertyCommand.ClearableFields.Contains(f)))
+            .WithMessage("ClearFields may only name: " + string.Join(", ", UpdatePropertyCommand.ClearableFields) + ".")
+            .When(command => command.ClearFields is not null);
+
+        // Sending a value and asking to empty the same field is a client bug; refuse it rather than guess.
+        RuleFor(command => command)
+            .Must(command => !(command.Clears(nameof(command.Deposit)) && command.Deposit.HasValue)
+                             && !(command.Clears(nameof(command.AdditionalCosts)) && command.AdditionalCosts.HasValue)
+                             && !(command.Clears(nameof(command.Floor)) && command.Floor.HasValue)
+                             && !(command.Clears(nameof(command.TotalFloors)) && command.TotalFloors.HasValue)
+                             && !(command.Clears(nameof(command.AvailableFrom)) && command.AvailableFrom.HasValue)
+                             && !(command.Clears(nameof(command.RentalStartDate)) && command.RentalStartDate.HasValue)
+                             && !(command.Clears(nameof(command.RentalEndDate)) && command.RentalEndDate.HasValue)
+                             && !(command.Clears(nameof(command.RentalDurationType)) && command.RentalDurationType.HasValue))
+            .WithName("ClearFields")
+            .WithMessage("A field cannot be given a value and cleared in the same request.");
     }
 }
