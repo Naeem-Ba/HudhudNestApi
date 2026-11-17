@@ -174,8 +174,14 @@ public sealed class AiSearchPlannerTests
     {
         var f = new AiUnderstoodFilter
         {
-            ListingType = "ForRent", LocationId = 42, MaxPrice = 500, CurrencyCode = "USD", PlaceText = "باب توما",
-            Keywords = "furnished", SortBy = "Price", SortDescending = false
+            ListingType = "ForRent",
+            LocationId = 42,
+            MaxPrice = 500,
+            CurrencyCode = "USD",
+            PlaceText = "باب توما",
+            Keywords = "furnished",
+            SortBy = "Price",
+            SortDescending = false
         };
         var url = AiSearchPlanner.ToSearchUrl(f);
         Assert.StartsWith("/properties?search=furnished&listingType=ForRent&maxPrice=500&currency=USD&sort=Price", url);

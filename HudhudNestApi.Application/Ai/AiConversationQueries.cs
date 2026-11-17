@@ -96,7 +96,7 @@ public sealed class GetAiConversationQueryHandler : IRequestHandler<GetAiConvers
         var conversation = await _conversations.GetOwnedAsync(request.ConversationId, request.UserAccountId, ct);
         if (conversation is null) return AiResult<AiConversationDetailDto>.Refuse(AiRefusal.NotFound);
 
-        var messages = conversation.Messages.OrderBy(m => m.CreatedAt).ToList();
+        var messages = conversation.Messages.OrderBy(m => m.CreatedAt).ThenBy(m => m.Role).ToList();
         var payloads = messages.ToDictionary(m => m.Id, m => SendAiMessageCommandHandler.ReadPayload(m.PayloadJson));
         var recentAnswers = messages.Where(m => m.Role == AiMessageRole.Assistant).TakeLast(MessagesWithCards).Select(m => m.Id).ToHashSet();
 

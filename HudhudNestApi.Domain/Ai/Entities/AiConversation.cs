@@ -60,8 +60,9 @@ public sealed class AiConversation
         TimeSpan retention)
     {
         var user = AiMessage.Create(Id, AiMessageRole.User, userText, null, AiMessageStatus.Ok, clientMessageId, nowUtc);
-        // One tick later so that ordering by time is stable even when both rows share a clock reading.
-        var assistant = AiMessage.Create(Id, AiMessageRole.Assistant, assistantText, assistantPayloadJson, assistantStatus, null, nowUtc.AddTicks(1));
+        // One microsecond later (PostgreSQL keeps microseconds, so a single tick would be lost) so that
+        // ordering by time stays stable even when both rows share a clock reading.
+        var assistant = AiMessage.Create(Id, AiMessageRole.Assistant, assistantText, assistantPayloadJson, assistantStatus, null, nowUtc.AddMicroseconds(1));
         _messages.Add(user);
         _messages.Add(assistant);
 

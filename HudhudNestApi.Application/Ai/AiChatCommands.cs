@@ -213,7 +213,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
 
     private static AiMessage? FindAnswerTo(AiConversation conversation, Guid clientMessageId)
     {
-        var ordered = conversation.Messages.OrderBy(m => m.CreatedAt).ToList();
+        var ordered = conversation.Messages.OrderBy(m => m.CreatedAt).ThenBy(m => m.Role).ToList();
         var index = ordered.FindIndex(m => m.Role == AiMessageRole.User && m.ClientMessageId == clientMessageId);
         return index >= 0 && index + 1 < ordered.Count && ordered[index + 1].Role == AiMessageRole.Assistant ? ordered[index + 1] : null;
     }

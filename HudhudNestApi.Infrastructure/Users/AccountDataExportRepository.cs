@@ -206,7 +206,7 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
                 CreatedAt = c.CreatedAt,
                 ExpiresAt = c.ExpiresAt,
                 Messages = c.Messages
-                    .OrderBy(m => m.CreatedAt)
+                    .OrderBy(m => m.CreatedAt).ThenBy(m => m.Role)
                     .Select(m => new AccountDataExportAiMessage
                     {
                         Role = m.Role == HudhudNestApi.Domain.Ai.Entities.AiMessageRole.User ? "user" : "assistant",

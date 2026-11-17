@@ -214,7 +214,8 @@ public sealed class RuleBasedIntentExtractorTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("???")]
+    [InlineData("!!!")]
+    [InlineData("؟؟؟")]
     public void Junk_is_unclear_not_a_search(string text)
         => Assert.NotEqual(AiIntentKind.Search, _extractor.Extract(text).Kind);
 
