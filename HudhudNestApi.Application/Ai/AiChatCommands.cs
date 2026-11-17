@@ -180,7 +180,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
             Language = language,
             Text = notes.Count == 0 ? head : head + "\n" + string.Join("\n", notes),
             UnderstoodFilter = filter,
-            Results = new AiSearchResults(page.TotalCount, AiSearchPlanner.ToSearchUrl(filter), cards),
+            Results = new AiSearchResults(page.TotalCount, AiSearchPlanner.ToSearchUrl(filter), AiSearchPlanner.SearchUrlCovers(filter), cards),
             Suggestions = cards.Count == 0 ? [] : AiReplyTexts.ResultSuggestions(language)
         };
         return (response, new AiMessagePayload(kind, filter, cards.Select(c => c.Id).ToList(), page.TotalCount));
@@ -254,7 +254,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
             Language = language,
             Text = answer.Content,
             UnderstoodFilter = payload?.Filter,
-            Results = payload?.Filter is null ? null : new AiSearchResults(payload.Total ?? cards.Count, AiSearchPlanner.ToSearchUrl(payload.Filter), cards)
+            Results = payload?.Filter is null ? null : new AiSearchResults(payload.Total ?? cards.Count, AiSearchPlanner.ToSearchUrl(payload.Filter), AiSearchPlanner.SearchUrlCovers(payload.Filter), cards)
         };
     }
 }

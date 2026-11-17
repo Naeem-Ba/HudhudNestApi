@@ -62,7 +62,8 @@ public sealed record AiComparisonRow(string Key, IReadOnlyList<string?> Values, 
 
 public sealed record AiComparison(IReadOnlyList<AiPropertyCard> Listings, IReadOnlyList<AiComparisonRow> Rows);
 
-public sealed record AiSearchResults(int TotalCount, string SearchUrl, IReadOnlyList<AiPropertyCard> Cards);
+/// <summary><see cref="SearchUrlComplete"/> is false when the /properties page cannot apply every part of the filter.</summary>
+public sealed record AiSearchResults(int TotalCount, string SearchUrl, bool SearchUrlComplete, IReadOnlyList<AiPropertyCard> Cards);
 
 public sealed record AiUsageDto(int? RemainingToday, int? RemainingThisMonth, DateTime ResetsAtUtc);
 

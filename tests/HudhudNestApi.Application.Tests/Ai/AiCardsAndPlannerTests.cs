@@ -170,13 +170,26 @@ public sealed class AiSearchPlannerTests
     }
 
     [Fact]
-    public void Search_url_opens_the_normal_search_page()
+    public void Search_url_uses_the_search_page_parameter_names()
     {
-        var url = AiSearchPlanner.ToSearchUrl(new AiUnderstoodFilter { ListingType = "ForRent", LocationId = 42, MaxPrice = 500, CurrencyCode = "USD", HasElevator = true, PlaceText = "باب توما" });
-        Assert.StartsWith("/properties?listingType=ForRent&locationId=42", url);
-        Assert.Contains("maxPrice=500", url);
-        Assert.Contains("hasElevator=true", url);
+        var f = new AiUnderstoodFilter
+        {
+            ListingType = "ForRent", LocationId = 42, MaxPrice = 500, CurrencyCode = "USD", PlaceText = "باب توما",
+            Keywords = "furnished", SortBy = "Price", SortDescending = false
+        };
+        var url = AiSearchPlanner.ToSearchUrl(f);
+        Assert.StartsWith("/properties?search=furnished&listingType=ForRent&maxPrice=500&currency=USD&sort=Price", url);
+        Assert.Contains("locationId=42", url);
         Assert.Contains("placeText=" + Uri.EscapeDataString("باب توما"), url);
+        Assert.True(AiSearchPlanner.SearchUrlCovers(f));
         Assert.Equal("/properties", AiSearchPlanner.ToSearchUrl(new AiUnderstoodFilter()));
+    }
+
+    [Fact]
+    public void Search_url_reports_filters_the_page_cannot_apply()
+    {
+        Assert.False(AiSearchPlanner.SearchUrlCovers(new AiUnderstoodFilter { MinRooms = 3 }));
+        Assert.False(AiSearchPlanner.SearchUrlCovers(new AiUnderstoodFilter { HasElevator = true }));
+        Assert.DoesNotContain("Rooms", AiSearchPlanner.ToSearchUrl(new AiUnderstoodFilter { MinRooms = 3 }));
     }
 }

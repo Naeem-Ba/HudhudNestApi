@@ -215,28 +215,30 @@ public sealed class AiSearchPlanner
             if (!string.IsNullOrWhiteSpace(text)) parts.Add($"{key}={Uri.EscapeDataString(text)}");
         }
 
+        // The parameter names of the app's /properties page (PropertyListPage.applyParamsToState), not of the API.
+        Add("search", f.Keywords);
         Add("listingType", f.ListingType);
-        Add("propertyTypeId", f.PropertyTypeId);
-        Add("locationId", f.LocationId);
-        Add("placeText", f.PlaceText);
-        Add("minRooms", f.MinRooms);
-        Add("maxRooms", f.MaxRooms);
         Add("minPrice", f.MinPrice);
         Add("maxPrice", f.MaxPrice);
-        Add("currencyCode", f.CurrencyCode);
-        Add("minArea", f.MinArea);
-        Add("maxArea", f.MaxArea);
+        Add("currency", f.MinPrice is null && f.MaxPrice is null ? null : f.CurrencyCode);
+        Add("sort", f.SortBy == "Price" ? (f.SortDescending == true ? "PriceDesc" : "Price") : null);
+        Add("placeText", f.PlaceText);
+        Add("locationId", f.LocationId);
+        Add("propertyTypeId", f.PropertyTypeId);
         Add("floorFrom", f.FloorFrom);
         Add("floorTo", f.FloorTo);
         Add("floorMode", f.FloorMode);
-        Add("hasElevator", f.HasElevator == true ? true : null);
-        Add("hasBalcony", f.HasBalcony == true ? true : null);
-        Add("hasParkingSpace", f.HasParkingSpace == true ? true : null);
-        Add("searchTerm", f.Keywords);
-        Add("sortBy", f.SortBy);
-        Add("sortDescending", f.SortBy is null ? null : f.SortDescending);
         return parts.Count == 0 ? "/properties" : "/properties?" + string.Join('&', parts);
     }
+
+    /// <summary>
+    /// False when the search page cannot express part of the filter (rooms, area, elevator, balcony, parking, an area
+    /// sort): it then shows more listings than the assistant's answer, and the client says so.
+    /// </summary>
+    public static bool SearchUrlCovers(AiUnderstoodFilter f) =>
+        f.MinRooms is null && f.MaxRooms is null && f.MinArea is null && f.MaxArea is null &&
+        f.HasElevator is null && f.HasBalcony is null && f.HasParkingSpace is null &&
+        f.SortBy is null or "Price" or "CreatedAt";
 
     private async Task<(int? LocationId, string? Label, string? PlaceText)> ResolvePlaceAsync(
         AiIntent intent, string language, CancellationToken ct)
