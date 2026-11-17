@@ -187,6 +187,14 @@ public sealed class UpdatePropertyCommandHandler
         if (request.Condition.HasValue) property.Condition = request.Condition.Value;
         if (request.EnergyEfficiency.HasValue) property.EnergyEfficiency = request.EnergyEfficiency.Value;
         if (request.AvailableFrom.HasValue) property.AvailableFrom = request.AvailableFrom;
+        if (request.Clears(nameof(request.Deposit))) property.Deposit = null;
+        if (request.Clears(nameof(request.AdditionalCosts))) property.AdditionalCosts = null;
+        if (request.Clears(nameof(request.Floor))) property.Floor = null;
+        if (request.Clears(nameof(request.TotalFloors))) property.TotalFloors = null;
+        if (request.Clears(nameof(request.AvailableFrom))) property.AvailableFrom = null;
+        if (request.Clears(nameof(request.RentalStartDate))) property.RentalStartDate = null;
+        if (request.Clears(nameof(request.RentalEndDate))) property.RentalEndDate = null;
+        if (request.Clears(nameof(request.RentalDurationType))) property.RentalDurationType = null;
         // request.ExpiresAt is deliberately NOT applied: the command is bound straight from the
         // PUT body, and the listing lifetime may only move through publishing or a paid, admin-
         // confirmed extension (security audit 2026-10-03, F-01).

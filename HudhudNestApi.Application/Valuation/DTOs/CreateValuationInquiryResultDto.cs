@@ -27,6 +27,10 @@ public sealed class CreateValuationInquiryResultDto
     /// below are meaningful.</summary>
     public bool RequiresOfficeValuation { get; set; }
 
+    /// <summary>False while offices cannot receive valuation requests (Valuation:OfficePathEnabled). Then a request that
+    /// needs offices was closed at once and none of the Office Path fields below apply.</summary>
+    public bool OfficePathAvailable { get; set; }
+
     // ── Office Path fields — only meaningful when RequiresOfficeValuation is true;
     // left at their defaults (0/false) otherwise. ─────────────────────────────
 

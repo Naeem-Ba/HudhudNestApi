@@ -190,6 +190,11 @@ public sealed class AgencyProfileApiTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, dto.GetProperty("logoUrl").ValueKind);
         Assert.Contains("/cover/", (await PublicPageAsync()).GetProperty("coverImageUrl").GetString());
 
+        // WebP is accepted like listing photos (the app offered it for the logo before the API took it).
+        byte[] webp = [0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+        dto = await Json(await owner.PostAsync($"/api/agencies/{_office}/cover", Image(webp, "cover.webp", "image/webp")));
+        Assert.Contains("/cover/", dto.GetProperty("coverImageUrl").GetString());
+
         // Not an image (bad signature), and a stranger: refused, cover unchanged.
         await Json(await owner.PostAsync($"/api/agencies/{_office}/cover", Image([1, 2, 3, 4, 5, 6, 7, 8], "x.png", "image/png")),
             HttpStatusCode.BadRequest);

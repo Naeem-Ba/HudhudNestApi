@@ -35,7 +35,10 @@ public sealed class PaymentsController : ControllerBase
     }
 
     // GET /api/payments/catalog?currency=USD&country=DE — which providers can be offered right now (empty while payments are off).
+    // Anonymous by the owner's decision (audit R-15, 2026-11-17): the pricing page asks before sign-in whether a paid plan
+    // goes to the online checkout. The answer holds no user data or secrets (on/off, provider names, currencies, terms).
     [HttpGet("catalog")]
+    [AllowAnonymous]
     [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(PaymentCatalogDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Catalog([FromQuery] string? currency, [FromQuery] string? country, CancellationToken ct)

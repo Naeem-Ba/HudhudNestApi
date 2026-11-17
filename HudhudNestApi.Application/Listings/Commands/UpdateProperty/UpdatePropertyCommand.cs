@@ -91,6 +91,28 @@ public sealed record UpdatePropertyCommand(
     bool? IsPriceNegotiable = null,
 
     // null = keep the stored place; otherwise the most specific catalog place chosen (see CreatePropertyCommand).
-    int? LocationId = null
-) : IRequest<bool>;
+    int? LocationId = null,
+
+    // Optional fields to empty, by name (see ClearableFields). null alone means "keep", so an owner who
+    // entered additional costs or an availability date had no way to remove them again.
+    List<string>? ClearFields = null
+) : IRequest<bool>
+{
+    /// <summary>The fields an edit may empty: nullable on the listing and never required by a listing type.</summary>
+    public static readonly IReadOnlySet<string> ClearableFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        nameof(Deposit),
+        nameof(AdditionalCosts),
+        nameof(Floor),
+        nameof(TotalFloors),
+        nameof(AvailableFrom),
+        nameof(RentalStartDate),
+        nameof(RentalEndDate),
+        nameof(RentalDurationType)
+    };
+
+    /// <summary>True when <paramref name="field"/> is listed in <see cref="ClearFields"/>.</summary>
+    public bool Clears(string field) =>
+        ClearFields is not null && ClearFields.Contains(field, StringComparer.OrdinalIgnoreCase);
+}
 
