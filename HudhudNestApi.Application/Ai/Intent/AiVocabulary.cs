@@ -63,7 +63,7 @@ internal static class AiVocabulary
         "ارضي", "ارضيه", "ground", "erdgeschoss", "eg", "parterre", "hochparterre", "zemin", "giris");
 
     public static readonly HashSet<string> Negations = Set(
-        "مو", "ما", "مش", "غير", "لا", "بدون", "بلا", "ماني", "مابدي",
+        "مو", "ما", "مش", "غير", "لا", "بدون", "بلا", "ماني", "مابدي", "ومو", "ومش", "وغير", "ولا", "وبدون", "وما", "مابدنا",
         "not", "no", "without", "nicht", "kein", "keine", "keinen", "ohne",
         "degil", "olmasin", "olmayan", "istemiyorum", "haric");
 
@@ -159,7 +159,7 @@ internal static class AiVocabulary
         "hello", "hi", "hey", "help", "hallo", "hilfe", "servus", "merhaba", "selam", "yardim");
 
     public static readonly HashSet<string> ValuationWords = Set(
-        "يسوي", "بيسوي", "تقييم", "قيمه", "تثمين", "worth", "valuation", "value", "appraisal",
+        "يسوي", "بيسوي", "يساوي", "تقييم", "قيمه", "تثمين", "سعر", "بكم", "بكام", "تقدير", "قدر", "worth", "valuation", "value", "appraisal",
         "wert", "bewertung", "bewerten", "wertermittlung", "degeri", "eder", "deger");
 
     public static readonly HashSet<string> Possessive = Set(
@@ -173,23 +173,31 @@ internal static class AiVocabulary
         ["arabic"] = "ar", ["arabisch"] = "ar", ["arapca"] = "ar", ["بالعربي"] = "ar", ["بالعربيه"] = "ar"
     };
 
+    /// <summary>
+    /// Stop words that are still part of a two-word place name ("حلب الجديدة", "Yeni Mahalle"): never a place on their
+    /// own, but kept as the second word of a pair.
+    /// </summary>
+    public static readonly HashSet<string> PlaceAdjectives = Set("جديد", "جديده", "كبير", "كبيره", "صغير", "صغيره", "new", "neu", "yeni");
+
     /// <summary>Words that are never a place even when nothing else claims them.</summary>
     public static readonly HashSet<string> StopWords = Set(
         // Arabic (MSA and Syrian)
         "بدي", "بدنا", "ابحث", "بحث", "اريد", "ارغب", "عن", "على", "علي", "الي", "او", "اي", "ايش", "شو", "في", "فيه",
         "شي", "شيء", "عندكم", "عندك", "هل", "يوجد", "موجود", "لو", "سمحت", "رجاء", "من", "مع", "هي", "هو", "هاد", "هيك",
+        "فيها", "فيهم", "فيا", "وبدي", "بدها", "بدو", "بسعر", "سعره", "سعرها", "مساحه", "بمساحه", "مساحتها", "حدود", "بحدود", "تقريبا",
         "حلو", "منيح", "قريب", "قريبه", "بيت", "منزل", "دار", "سكن", "عقار", "عقارات", "سعر", "حقو", "حقها", "حق", "ب", "و",
         "ال", "يكون", "تكون", "كون", "يلي", "اللي", "الذي", "التي", "ريت", "ياريت", "جديد", "جديده", "نظيف", "نضيف",
         "عيله", "عائله", "صغيره", "كبيره", "صغير", "كبير", "بالشهر", "شهري", "شهر", "سنه", "سنوي", "مكتب", "عقاري", "كم",
         // German
         "ich", "suche", "eine", "einen", "ein", "der", "die", "das", "den", "dem", "mit", "und", "oder", "fur", "von", "zu",
-        "gerne", "bitte", "wohnen", "haus", "immobilie", "immobilien", "neu", "warm", "kalt", "monat", "pro",
+        "zur", "zum", "antworte", "antwort", "gerne", "bitte", "wohnen", "haus", "immobilie", "immobilien", "neu", "warm", "kalt", "monat", "pro",
         // English
         "i", "looking", "for", "a", "an", "the", "want", "need", "with", "and", "or", "to", "of", "please", "house", "home",
-        "property", "new", "month", "per", "is", "there", "any", "find", "me", "show",
+        "property", "new", "month", "per", "is", "there", "any", "find", "me", "show", "what", "how", "much",
+        "answer", "reply", "respond", "write", "can", "you", "around",
         // Turkish
         "ariyorum", "bir", "icin", "ve", "ile", "bana", "lutfen", "ev", "konut", "yeni", "aylik", "ay", "te", "ta", "de",
-        "da", "den", "dan", "olan", "istiyorum", "var", "mi", "mu");
+        "da", "den", "dan", "olan", "istiyorum", "var", "mi", "mu", "cevap", "ver", "yaz");
 
     private static HashSet<string> Set(params string[] words) => new(words, StringComparer.Ordinal);
 }

@@ -35,7 +35,7 @@ public sealed class AiQuota
         return "g:" + Convert.ToHexString(hash, 0, 20).ToLowerInvariant();
     }
 
-    /// <summary>Counts one message if it is within the limits; otherwise refuses without counting the month.</summary>
+    /// <summary>Counts one message if it is within the limits; otherwise refuses without counting anything.</summary>
     public async Task<(AiRefusal Refusal, AiUsageDto Usage)> TryConsumeAsync(string subjectKey, bool isGuest, CancellationToken ct)
     {
         var options = _options.CurrentValue;
@@ -53,8 +53,9 @@ public sealed class AiQuota
                 return (AiRefusal.QuotaMonthly, Build(now, dailyLimit, null, monthlyLimit, usedMonth));
         }
 
-        var usedToday = await _usage.IncrementAsync(subjectKey, today, ct);
-        if (usedToday > dailyLimit)
+        // A refused attempt is never counted, so hitting the daily limit does not eat into the month.
+        var usedToday = dailyLimit <= 0 ? null : await _usage.TryIncrementAsync(subjectKey, today, dailyLimit, ct);
+        if (usedToday is null)
             return (AiRefusal.QuotaDaily, Build(now, dailyLimit, dailyLimit, monthlyLimit, usedMonth));
 
         return (AiRefusal.None, Build(now, dailyLimit, usedToday, monthlyLimit, usedMonth + 1));

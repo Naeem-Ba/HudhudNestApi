@@ -29,8 +29,11 @@ public interface IAiConversationRepository
 
 public interface IAiUsageStore
 {
-    /// <summary>Atomically adds one message to the subject's counter for <paramref name="day"/>; returns the new count.</summary>
-    Task<int> IncrementAsync(string subjectKey, DateOnly day, CancellationToken ct = default);
+    /// <summary>
+    /// Atomically adds one message to the subject's counter for <paramref name="day"/> only while it is below
+    /// <paramref name="limit"/>; returns the new count, or null when the limit was already reached (nothing counted).
+    /// </summary>
+    Task<int?> TryIncrementAsync(string subjectKey, DateOnly day, int limit, CancellationToken ct = default);
 
     /// <summary>Messages of the subject from <paramref name="from"/> to <paramref name="to"/> inclusive.</summary>
     Task<int> CountAsync(string subjectKey, DateOnly from, DateOnly to, CancellationToken ct = default);

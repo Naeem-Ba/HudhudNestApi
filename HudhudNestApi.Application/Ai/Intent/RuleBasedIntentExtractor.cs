@@ -123,6 +123,17 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
             text = text.Remove(plus.Index, plus.Length).Insert(plus.Index, " ");
         }
 
+        // "مليون ونص" / "2 million and a half": the half is added to the number; a bare "مليون" means one million.
+        text = HalfMillionRegex().Replace(text, m =>
+        {
+            var n = m.Groups[1].Success ? ParseNumber(m.Groups[1].Value) ?? 1m : 1m;
+            return " " + (n + 0.5m).ToString(CultureInfo.InvariantCulture) + " " + m.Groups[2].Value + " ";
+        });
+        text = BareMillionRegex().Replace(text, m => " 1 " + m.Groups[1].Value + " ");
+
+        // "40-60 m2", "300–500$": a dash between two numbers is a range.
+        text = DashRangeRegex().Replace(text, "$1 to $2");
+
         return NumberRegex().Replace(text, match =>
         {
             var value = ParseNumber(match.Value);
@@ -287,6 +298,16 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
             claimed[i] = claimed[i + 1] = true;
             if (i + 2 < tokens.Length && (tokens[i + 2] is "مربع" or "meters" or "metre"))
                 claimed[i + 2] = true;
+
+            // "بين 100 و150 متر", "100 to 150 sqm": the first number of a range carries no unit of its own.
+            if (i >= 2 && !claimed[i - 2] && TryNumber(tokens[i - 2], state, out var from) && from > 0 && from < value &&
+                tokens[i - 1] is "و" or "ل" or "الي" or "حتي" or "to" or "bis" or "und" or "and" or "ile" or "ve")
+            {
+                claimed[i - 2] = claimed[i - 1] = true;
+                state.MinArea = from;
+                state.MaxArea = value;
+                continue;
+            }
 
             if (AnyIn(tokens, i - 2, i - 1, t => Is(AiVocabulary.UpTo, t) || Is(AiVocabulary.Below, t)))
                 state.MaxArea = value;
@@ -543,10 +564,7 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
             if (claimed[i] || tokens[i].StartsWith("nx", StringComparison.Ordinal)) continue;
 
             var afterMarker = i > 0 && AiVocabulary.PlaceMarkers.Contains(tokens[i - 1]);
-            if (AiVocabulary.PlaceMarkers.Contains(tokens[i]) || AiVocabulary.StopWords.Contains(tokens[i]) ||
-                AiVocabulary.Negations.Contains(tokens[i]) || AiVocabulary.Refinement.Contains(tokens[i]) ||
-                AiVocabulary.Help.Contains(tokens[i]) || AiVocabulary.UpTo.Contains(tokens[i]) || AiVocabulary.AtLeast.Contains(tokens[i]) ||
-                AiVocabulary.Above.Contains(tokens[i]) || AiVocabulary.Below.Contains(tokens[i]) || AiVocabulary.Between.Contains(tokens[i]))
+            if (IsNoise(tokens[i]))
                 continue;
 
             var variants = new List<string> { tokens[i] };
@@ -560,7 +578,7 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
             }
 
             // Two-word names ("باب توما", "Bab Touma") are tried as a pair before the single word.
-            if (i + 1 < tokens.Length && !claimed[i + 1] && !AiVocabulary.StopWords.Contains(tokens[i + 1]) && !tokens[i + 1].StartsWith("nx", StringComparison.Ordinal))
+            if (i + 1 < tokens.Length && !claimed[i + 1] && (!IsNoise(tokens[i + 1]) || AiVocabulary.PlaceAdjectives.Contains(tokens[i + 1])) && !tokens[i + 1].StartsWith("nx", StringComparison.Ordinal))
                 variants.Insert(0, variants[0] + " " + tokens[i + 1]);
 
             var marker = afterMarker || (variants.Count > 1 && tokens[i].StartsWith("ب", StringComparison.Ordinal) && tokens[i].Length >= 4);
@@ -574,6 +592,24 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
         var all = marked.Concat(loose).Distinct(StringComparer.Ordinal).Take(6).ToList();
         return (all, marked.Count > 0);
     }
+
+    /// <summary>Words that are never part of a place name: markers, stop words, qualifiers and conversation words.</summary>
+    private static bool IsNoise(string token)
+        => AiVocabulary.PlaceMarkers.Contains(token) || AiVocabulary.StopWords.Contains(token) ||
+           AiVocabulary.Negations.Contains(token) || AiVocabulary.Refinement.Contains(token) ||
+           AiVocabulary.Help.Contains(token) || AiVocabulary.UpTo.Contains(token) || AiVocabulary.AtLeast.Contains(token) ||
+           AiVocabulary.Above.Contains(token) || AiVocabulary.Below.Contains(token) || AiVocabulary.Between.Contains(token) ||
+           AiVocabulary.ValuationWords.Contains(token) || AiVocabulary.Possessive.Contains(token) ||
+           AiVocabulary.LanguageRequests.ContainsKey(token);
+
+    [GeneratedRegex(@"(?:(\d+(?:[.,]\d+)?)\s*)?(مليون|million|milyon|mio)\s*(?:و\s*نصف?|and a half|buçuk|einhalb)(?!\S)", RegexOptions.IgnoreCase)]
+    private static partial Regex HalfMillionRegex();
+
+    [GeneratedRegex(@"(?<![\d.,]\s*)(?<!\S)(?:بـ?|ب\s)?(مليون)(?!\S)")]
+    private static partial Regex BareMillionRegex();
+
+    [GeneratedRegex(@"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)(?![\d.,])")]
+    private static partial Regex DashRangeRegex();
 
     [GeneratedRegex(@"(?<!\d)(\d{1,2})\s*\+\s*1(?!\d)")]
     private static partial Regex TurkishRoomsRegex();
