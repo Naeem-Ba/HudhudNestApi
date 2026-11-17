@@ -14,11 +14,19 @@ public sealed class AiCardsTests
 {
     private static PropertyDto Listing(string type, decimal? sale = null, decimal? rent = null, string currency = "USD",
         decimal? area = 100, string unit = "SquareMeter") => new()
-    {
-        Id = Guid.NewGuid(), Title = "T", ListingType = type, PurchasePrice = sale, ColdRent = rent,
-        CurrencyCode = currency, Area = area, AreaUnit = unit, City = "Damascus", NeighborhoodText = "Mezzeh",
-        FurnishingStatus = "Unknown"
-    };
+        {
+            Id = Guid.NewGuid(),
+            Title = "T",
+            ListingType = type,
+            PurchasePrice = sale,
+            ColdRent = rent,
+            CurrencyCode = currency,
+            Area = area,
+            AreaUnit = unit,
+            City = "Damascus",
+            NeighborhoodText = "Mezzeh",
+            FurnishingStatus = "Unknown"
+        };
 
     [Fact]
     public void Card_uses_the_price_of_the_listing_type()
@@ -132,8 +140,15 @@ public sealed class AiSearchPlannerTests
     {
         var f = AiSearchPlanner.Sanitize(new AiUnderstoodFilter
         {
-            ListingType = "Bogus", MinPrice = 900, MaxPrice = 100, CurrencyCode = "USD", MinRooms = 999,
-            FloorFrom = 2, FloorMode = "Highest", SortBy = "Price", Keywords = new string('x', 500)
+            ListingType = "Bogus",
+            MinPrice = 900,
+            MaxPrice = 100,
+            CurrencyCode = "USD",
+            MinRooms = 999,
+            FloorFrom = 2,
+            FloorMode = "Highest",
+            SortBy = "Price",
+            Keywords = new string('x', 500)
         });
         Assert.Null(f.ListingType);
         Assert.Equal(100m, f.MinPrice);

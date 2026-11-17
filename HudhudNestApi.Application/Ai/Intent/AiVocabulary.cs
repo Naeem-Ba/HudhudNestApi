@@ -24,16 +24,41 @@ internal static class AiVocabulary
     // purpose: in Syrian usage "بيت" also means a flat, and filtering it to "house" would hide apartments.
     public static readonly Dictionary<string, string> PropertyTypes = new(StringComparer.Ordinal)
     {
-        ["شقه"] = "apartment", ["شقق"] = "apartment", ["apartment"] = "apartment", ["apartments"] = "apartment",
-        ["flat"] = "apartment", ["wohnung"] = "apartment", ["daire"] = "apartment",
-        ["فيلا"] = "villa", ["فيلل"] = "villa", ["villa"] = "villa", ["villen"] = "villa",
-        ["استوديو"] = "studio", ["ستوديو"] = "studio", ["studio"] = "studio", ["studyo"] = "studio",
-        ["ارض"] = "residential-land", ["اراضي"] = "residential-land", ["land"] = "residential-land",
-        ["grundstuck"] = "residential-land", ["arsa"] = "residential-land",
-        ["محل"] = "shop", ["دكان"] = "shop", ["shop"] = "shop", ["laden"] = "shop", ["dukkan"] = "shop",
-        ["مستودع"] = "warehouse", ["warehouse"] = "warehouse", ["lager"] = "warehouse", ["depo"] = "warehouse",
-        ["فندق"] = "hotel", ["hotel"] = "hotel", ["otel"] = "hotel",
-        ["office"] = "office", ["buro"] = "office", ["ofis"] = "office"
+        ["شقه"] = "apartment",
+        ["شقق"] = "apartment",
+        ["apartment"] = "apartment",
+        ["apartments"] = "apartment",
+        ["flat"] = "apartment",
+        ["wohnung"] = "apartment",
+        ["daire"] = "apartment",
+        ["فيلا"] = "villa",
+        ["فيلل"] = "villa",
+        ["villa"] = "villa",
+        ["villen"] = "villa",
+        ["استوديو"] = "studio",
+        ["ستوديو"] = "studio",
+        ["studio"] = "studio",
+        ["studyo"] = "studio",
+        ["ارض"] = "residential-land",
+        ["اراضي"] = "residential-land",
+        ["land"] = "residential-land",
+        ["grundstuck"] = "residential-land",
+        ["arsa"] = "residential-land",
+        ["محل"] = "shop",
+        ["دكان"] = "shop",
+        ["shop"] = "shop",
+        ["laden"] = "shop",
+        ["dukkan"] = "shop",
+        ["مستودع"] = "warehouse",
+        ["warehouse"] = "warehouse",
+        ["lager"] = "warehouse",
+        ["depo"] = "warehouse",
+        ["فندق"] = "hotel",
+        ["hotel"] = "hotel",
+        ["otel"] = "hotel",
+        ["office"] = "office",
+        ["buro"] = "office",
+        ["ofis"] = "office"
     };
 
     public static readonly HashSet<string> Agricultural = Set("زراعيه", "زراعي", "agricultural", "landwirtschaftlich", "tarla");
@@ -78,41 +103,129 @@ internal static class AiVocabulary
 
     public static readonly Dictionary<string, decimal> Multipliers = new(StringComparer.Ordinal)
     {
-        ["الف"] = 1_000m, ["الاف"] = 1_000m, ["آلاف"] = 1_000m, ["k"] = 1_000m, ["tausend"] = 1_000m,
-        ["thousand"] = 1_000m, ["bin"] = 1_000m, ["tsd"] = 1_000m,
-        ["مليون"] = 1_000_000m, ["ملايين"] = 1_000_000m, ["million"] = 1_000_000m, ["millionen"] = 1_000_000m,
-        ["mio"] = 1_000_000m, ["milyon"] = 1_000_000m,
-        ["مليار"] = 1_000_000_000m, ["milliarde"] = 1_000_000_000m, ["milliarden"] = 1_000_000_000m,
-        ["billion"] = 1_000_000_000m, ["milyar"] = 1_000_000_000m
+        ["الف"] = 1_000m,
+        ["الاف"] = 1_000m,
+        ["آلاف"] = 1_000m,
+        ["k"] = 1_000m,
+        ["tausend"] = 1_000m,
+        ["thousand"] = 1_000m,
+        ["bin"] = 1_000m,
+        ["tsd"] = 1_000m,
+        ["مليون"] = 1_000_000m,
+        ["ملايين"] = 1_000_000m,
+        ["million"] = 1_000_000m,
+        ["millionen"] = 1_000_000m,
+        ["mio"] = 1_000_000m,
+        ["milyon"] = 1_000_000m,
+        ["مليار"] = 1_000_000_000m,
+        ["milliarde"] = 1_000_000_000m,
+        ["milliarden"] = 1_000_000_000m,
+        ["billion"] = 1_000_000_000m,
+        ["milyar"] = 1_000_000_000m
     };
 
     public static readonly Dictionary<string, string> Currencies = new(StringComparer.Ordinal)
     {
-        ["دولار"] = "USD", ["دولارات"] = "USD", ["usd"] = "USD", ["dollar"] = "USD", ["dollars"] = "USD", ["dolar"] = "USD",
-        ["ليره"] = "SYP", ["ليرات"] = "SYP", ["syp"] = "SYP", ["سوري"] = "SYP", ["سوريه"] = "SYP", ["لس"] = "SYP",
-        ["يورو"] = "EUR", ["euro"] = "EUR", ["eur"] = "EUR",
-        ["tl"] = "TRY", ["try"] = "TRY", ["lirasi"] = "TRY"
+        ["دولار"] = "USD",
+        ["دولارات"] = "USD",
+        ["usd"] = "USD",
+        ["dollar"] = "USD",
+        ["dollars"] = "USD",
+        ["dolar"] = "USD",
+        ["ليره"] = "SYP",
+        ["ليرات"] = "SYP",
+        ["syp"] = "SYP",
+        ["سوري"] = "SYP",
+        ["سوريه"] = "SYP",
+        ["لس"] = "SYP",
+        ["يورو"] = "EUR",
+        ["euro"] = "EUR",
+        ["eur"] = "EUR",
+        ["tl"] = "TRY",
+        ["try"] = "TRY",
+        ["lirasi"] = "TRY"
     };
 
     public static readonly Dictionary<string, int> NumberWords = new(StringComparer.Ordinal)
     {
-        ["واحد"] = 1, ["وحده"] = 1, ["اثنين"] = 2, ["اتنين"] = 2, ["تنين"] = 2, ["ثنين"] = 2,
-        ["ثلاث"] = 3, ["ثلاثه"] = 3, ["تلات"] = 3, ["تلاته"] = 3, ["تلت"] = 3,
-        ["اربع"] = 4, ["اربعه"] = 4, ["خمس"] = 5, ["خمسه"] = 5, ["ست"] = 6, ["سته"] = 6,
-        ["سبع"] = 7, ["سبعه"] = 7, ["ثمان"] = 8, ["ثماني"] = 8, ["تمن"] = 8, ["تماني"] = 8,
-        ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6,
-        ["eins"] = 1, ["ein"] = 1, ["zwei"] = 2, ["drei"] = 3, ["vier"] = 4, ["funf"] = 5, ["sechs"] = 6,
-        ["iki"] = 2, ["uc"] = 3, ["dort"] = 4, ["bes"] = 5, ["alti"] = 6
+        ["واحد"] = 1,
+        ["وحده"] = 1,
+        ["اثنين"] = 2,
+        ["اتنين"] = 2,
+        ["تنين"] = 2,
+        ["ثنين"] = 2,
+        ["ثلاث"] = 3,
+        ["ثلاثه"] = 3,
+        ["تلات"] = 3,
+        ["تلاته"] = 3,
+        ["تلت"] = 3,
+        ["اربع"] = 4,
+        ["اربعه"] = 4,
+        ["خمس"] = 5,
+        ["خمسه"] = 5,
+        ["ست"] = 6,
+        ["سته"] = 6,
+        ["سبع"] = 7,
+        ["سبعه"] = 7,
+        ["ثمان"] = 8,
+        ["ثماني"] = 8,
+        ["تمن"] = 8,
+        ["تماني"] = 8,
+        ["one"] = 1,
+        ["two"] = 2,
+        ["three"] = 3,
+        ["four"] = 4,
+        ["five"] = 5,
+        ["six"] = 6,
+        ["eins"] = 1,
+        ["ein"] = 1,
+        ["zwei"] = 2,
+        ["drei"] = 3,
+        ["vier"] = 4,
+        ["funf"] = 5,
+        ["sechs"] = 6,
+        ["iki"] = 2,
+        ["uc"] = 3,
+        ["dort"] = 4,
+        ["bes"] = 5,
+        ["alti"] = 6
     };
 
     public static readonly Dictionary<string, int> Ordinals = new(StringComparer.Ordinal)
     {
-        ["اول"] = 1, ["ثاني"] = 2, ["تاني"] = 2, ["ثالث"] = 3, ["تالت"] = 3, ["رابع"] = 4, ["خامس"] = 5,
-        ["سادس"] = 6, ["سابع"] = 7, ["ثامن"] = 8, ["تامن"] = 8, ["تاسع"] = 9, ["عاشر"] = 10,
-        ["first"] = 1, ["second"] = 2, ["third"] = 3, ["fourth"] = 4, ["fifth"] = 5, ["sixth"] = 6,
-        ["seventh"] = 7, ["eighth"] = 8, ["ninth"] = 9, ["tenth"] = 10,
-        ["ersten"] = 1, ["erste"] = 1, ["zweiten"] = 2, ["zweite"] = 2, ["dritten"] = 3, ["dritte"] = 3,
-        ["vierten"] = 4, ["vierte"] = 4, ["funften"] = 5, ["funfte"] = 5
+        ["اول"] = 1,
+        ["ثاني"] = 2,
+        ["تاني"] = 2,
+        ["ثالث"] = 3,
+        ["تالت"] = 3,
+        ["رابع"] = 4,
+        ["خامس"] = 5,
+        ["سادس"] = 6,
+        ["سابع"] = 7,
+        ["ثامن"] = 8,
+        ["تامن"] = 8,
+        ["تاسع"] = 9,
+        ["عاشر"] = 10,
+        ["first"] = 1,
+        ["second"] = 2,
+        ["third"] = 3,
+        ["fourth"] = 4,
+        ["fifth"] = 5,
+        ["sixth"] = 6,
+        ["seventh"] = 7,
+        ["eighth"] = 8,
+        ["ninth"] = 9,
+        ["tenth"] = 10,
+        ["ersten"] = 1,
+        ["erste"] = 1,
+        ["zweiten"] = 2,
+        ["zweite"] = 2,
+        ["dritten"] = 3,
+        ["dritte"] = 3,
+        ["vierten"] = 4,
+        ["vierte"] = 4,
+        ["funften"] = 5,
+        ["funfte"] = 5
     };
 
     public static readonly HashSet<string> OrdinalSuffixes = Set("st", "nd", "rd", "th");
@@ -124,13 +237,27 @@ internal static class AiVocabulary
     /// <summary>Descriptors passed on as search words (the listing search matches any of them).</summary>
     public static readonly Dictionary<string, string[]> Descriptors = new(StringComparer.Ordinal)
     {
-        ["مفروش"] = ["مفروش", "furnished"], ["مفروشه"] = ["مفروش", "furnished"], ["furnished"] = ["مفروش", "furnished"],
-        ["mobliert"] = ["مفروش", "möbliert"], ["esyali"] = ["مفروش", "eşyalı"],
-        ["طابو"] = ["طابو"], ["اطلاله"] = ["إطلالة", "view"], ["view"] = ["إطلالة", "view"], ["aussicht"] = ["إطلالة", "Aussicht"],
-        ["manzara"] = ["إطلالة", "manzara"], ["حديقه"] = ["حديقة", "garden"], ["garden"] = ["حديقة", "garden"],
-        ["garten"] = ["حديقة", "Garten"], ["bahce"] = ["حديقة", "bahçe"], ["لوكس"] = ["لوكس", "luxury"],
-        ["luxury"] = ["لوكس", "luxury"], ["luxus"] = ["لوكس", "Luxus"], ["luks"] = ["لوكس", "lüks"],
-        ["مسبح"] = ["مسبح", "pool"], ["pool"] = ["مسبح", "pool"], ["havuz"] = ["مسبح", "havuz"]
+        ["مفروش"] = ["مفروش", "furnished"],
+        ["مفروشه"] = ["مفروش", "furnished"],
+        ["furnished"] = ["مفروش", "furnished"],
+        ["mobliert"] = ["مفروش", "möbliert"],
+        ["esyali"] = ["مفروش", "eşyalı"],
+        ["طابو"] = ["طابو"],
+        ["اطلاله"] = ["إطلالة", "view"],
+        ["view"] = ["إطلالة", "view"],
+        ["aussicht"] = ["إطلالة", "Aussicht"],
+        ["manzara"] = ["إطلالة", "manzara"],
+        ["حديقه"] = ["حديقة", "garden"],
+        ["garden"] = ["حديقة", "garden"],
+        ["garten"] = ["حديقة", "Garten"],
+        ["bahce"] = ["حديقة", "bahçe"],
+        ["لوكس"] = ["لوكس", "luxury"],
+        ["luxury"] = ["لوكس", "luxury"],
+        ["luxus"] = ["لوكس", "Luxus"],
+        ["luks"] = ["لوكس", "lüks"],
+        ["مسبح"] = ["مسبح", "pool"],
+        ["pool"] = ["مسبح", "pool"],
+        ["havuz"] = ["مسبح", "havuz"]
     };
 
     public static readonly HashSet<string> Cheapest = Set("ارخص", "رخيص", "رخيصه", "cheapest", "cheap", "cheaper", "gunstig", "gunstigste", "billig", "billigste", "ucuz");
@@ -167,10 +294,27 @@ internal static class AiVocabulary
 
     public static readonly Dictionary<string, string> LanguageRequests = new(StringComparer.Ordinal)
     {
-        ["english"] = "en", ["englisch"] = "en", ["ingilizce"] = "en", ["بالانجليزي"] = "en", ["بالانكليزي"] = "en", ["بالانجليزيه"] = "en",
-        ["deutsch"] = "de", ["german"] = "de", ["almanca"] = "de", ["بالالماني"] = "de", ["بالالمانيه"] = "de",
-        ["turkish"] = "tr", ["turkisch"] = "tr", ["turkce"] = "tr", ["بالتركي"] = "tr", ["بالتركيه"] = "tr",
-        ["arabic"] = "ar", ["arabisch"] = "ar", ["arapca"] = "ar", ["بالعربي"] = "ar", ["بالعربيه"] = "ar"
+        ["english"] = "en",
+        ["englisch"] = "en",
+        ["ingilizce"] = "en",
+        ["بالانجليزي"] = "en",
+        ["بالانكليزي"] = "en",
+        ["بالانجليزيه"] = "en",
+        ["deutsch"] = "de",
+        ["german"] = "de",
+        ["almanca"] = "de",
+        ["بالالماني"] = "de",
+        ["بالالمانيه"] = "de",
+        ["turkish"] = "tr",
+        ["turkisch"] = "tr",
+        ["turkce"] = "tr",
+        ["بالتركي"] = "tr",
+        ["بالتركيه"] = "tr",
+        ["arabic"] = "ar",
+        ["arabisch"] = "ar",
+        ["arapca"] = "ar",
+        ["بالعربي"] = "ar",
+        ["بالعربيه"] = "ar"
     };
 
     /// <summary>
