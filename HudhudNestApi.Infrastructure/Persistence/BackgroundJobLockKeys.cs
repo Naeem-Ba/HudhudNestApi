@@ -64,4 +64,6 @@ public static class BackgroundJobLockKeys
     public const long PaymentProcessing = 20261108_1021;
 
     public const long ComplianceRetention = 20261113_1022;
+
+    public const long AiRetention = 20261117_1023;
 }

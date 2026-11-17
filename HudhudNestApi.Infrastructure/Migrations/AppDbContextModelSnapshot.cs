@@ -528,6 +528,115 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("AgencyVerificationEvents", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<DateTime>("LastMessageAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("MessageCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserAccountId", "LastMessageAt");
+
+                    b.ToTable("AiConversations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AiConversations_MessageCount_NonNegative", "\"MessageCount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClientMessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("PayloadJson")
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)");
+
+                    b.Property<short?>("Rating")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Role")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "ClientMessageId")
+                        .IsUnique()
+                        .HasFilter("\"ClientMessageId\" IS NOT NULL");
+
+                    b.HasIndex("ConversationId", "CreatedAt");
+
+                    b.ToTable("AiMessages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AiMessages_Rating", "\"Rating\" IS NULL OR \"Rating\" IN (-1, 1)");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiUsageDay", b =>
+                {
+                    b.Property<string>("SubjectKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Messages")
+                        .HasColumnType("integer");
+
+                    b.HasKey("SubjectKey", "Day");
+
+                    b.HasIndex("Day");
+
+                    b.ToTable("AiUsageDays", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AiUsageDays_Messages_NonNegative", "\"Messages\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.AppUpdates.Entities.AppRelease", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8783,6 +8892,24 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiConversation", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiMessage", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Ai.Entities.AiConversation", null)
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Audit.Entities.AuditLog", b =>
                 {
                     b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", "User")
@@ -10368,6 +10495,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Ai.Entities.AiConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.Amenity", b =>

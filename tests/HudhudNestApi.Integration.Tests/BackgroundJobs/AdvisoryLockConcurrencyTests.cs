@@ -42,6 +42,7 @@ public sealed class AdvisoryLockConcurrencyTests
     [InlineData(BackgroundJobLockKeys.UserActivityRollup)]
     [InlineData(BackgroundJobLockKeys.PaymentProcessing)]
     [InlineData(BackgroundJobLockKeys.ComplianceRetention)]
+    [InlineData(BackgroundJobLockKeys.AiRetention)]
     public async Task TryRunAsync_SkipsTheAction_WhenAnotherConnectionAlreadyHoldsTheKey(long key)
     {
         // Simulates a second application instance already mid-sweep: acquire the same key on

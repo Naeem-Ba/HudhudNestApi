@@ -35,7 +35,7 @@ public sealed class BackgroundJobLockExclusionTests
         // hosted service is added, it must either get a key here (and a corresponding case in
         // AdvisoryLockConcurrencyTests) or be added to the excluded list with its own
         // reasoning -- not silently fall through either check.
-        Assert.Equal(22, System.Text.RegularExpressions.Regex.Matches(source, @"public const long \w+ =").Count);
+        Assert.Equal(23, System.Text.RegularExpressions.Regex.Matches(source, @"public const long \w+ =").Count);
     }
 
     [Fact(DisplayName = "SecurityAlertBackgroundService does not take a BackgroundJobLock")]
@@ -73,6 +73,7 @@ public sealed class BackgroundJobLockExclusionTests
     [InlineData("Growth", "UserActivityRollupHostedService.cs")]
     [InlineData("Payments", "PaymentProcessingHostedService.cs")]
     [InlineData("Compliance", "ComplianceRetentionHostedService.cs")]
+    [InlineData("Ai", "AiRetentionHostedService.cs")]
     public void HostedService_Should_Reference_BackgroundJobLock(string relativeDir, string fileName)
     {
         var source = ReadSource(

@@ -191,6 +191,33 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
             })
             .ToListAsync(ct);
 
+        var aiConversations = (await _db.AiConversations
+                .AsNoTracking()
+                .Include(c => c.Messages)
+                .Where(c => c.UserAccountId == userId)
+                .OrderBy(c => c.CreatedAt)
+                .AsSplitQuery()
+                .ToListAsync(ct))
+            .Select(c => new AccountDataExportAiConversation
+            {
+                Id = c.Id,
+                Title = c.Title,
+                Language = c.Language,
+                CreatedAt = c.CreatedAt,
+                ExpiresAt = c.ExpiresAt,
+                Messages = c.Messages
+                    .OrderBy(m => m.CreatedAt)
+                    .Select(m => new AccountDataExportAiMessage
+                    {
+                        Role = m.Role == HudhudNestApi.Domain.Ai.Entities.AiMessageRole.User ? "user" : "assistant",
+                        Text = m.Content,
+                        Rating = m.Rating,
+                        CreatedAt = m.CreatedAt
+                    })
+                    .ToList()
+            })
+            .ToList();
+
         return new AccountDataExportDto
         {
             ExportedAtUtc = DateTime.UtcNow,
@@ -202,7 +229,8 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
             Consents = consents,
             Newsletter = newsletter,
             RatingsGiven = ratingsGiven,
-            RatingsReceived = ratingsReceived
+            RatingsReceived = ratingsReceived,
+            AiConversations = aiConversations
         };
     }
 }

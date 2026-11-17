@@ -30,6 +30,27 @@ public sealed class AccountDataExportDto
     public IReadOnlyList<AccountDataExportUserRating> RatingsGiven { get; init; } = Array.Empty<AccountDataExportUserRating>();
 
     public IReadOnlyList<AccountDataExportUserRating> RatingsReceived { get; init; } = Array.Empty<AccountDataExportUserRating>();
+
+    /// <summary>Hudhud AI conversations still within their retention period, with the user's and the assistant's text.</summary>
+    public IReadOnlyList<AccountDataExportAiConversation> AiConversations { get; init; } = Array.Empty<AccountDataExportAiConversation>();
+}
+
+public sealed class AccountDataExportAiConversation
+{
+    public Guid Id { get; init; }
+    public string? Title { get; init; }
+    public string Language { get; init; } = string.Empty;
+    public DateTime CreatedAt { get; init; }
+    public DateTime ExpiresAt { get; init; }
+    public IReadOnlyList<AccountDataExportAiMessage> Messages { get; init; } = Array.Empty<AccountDataExportAiMessage>();
+}
+
+public sealed class AccountDataExportAiMessage
+{
+    public string Role { get; init; } = string.Empty;
+    public string Text { get; init; } = string.Empty;
+    public short? Rating { get; init; }
+    public DateTime CreatedAt { get; init; }
 }
 
 public sealed class AccountDataExportProfile
