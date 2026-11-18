@@ -29,7 +29,11 @@ public sealed record ValuationEstimateDto(
     /// <summary>True once SubmitValuationContactConsentCommand has already succeeded for this
     /// invitation — lets the customer's own UI show "contact info already shared" instead of
     /// offering the consent action again.</summary>
-    bool ContactConsentGiven);
+    bool ContactConsentGiven,
+
+    /// <summary>ISO currency of <see cref="EstimatedPrice"/>; null only for responses recorded
+    /// before offices were asked for one.</summary>
+    string? CurrencyCode = null);
 
 /// <summary>Stage 7 — the customer's own "check my request" poll result.</summary>
 public sealed class ValuationInquiryStatusDto
@@ -39,6 +43,9 @@ public sealed class ValuationInquiryStatusDto
     public ValuationInquiryStatus Status { get; set; }
 
     public DateTime ExpiresAt { get; set; }
+
+    /// <summary>How many offices were asked, so the customer can see "2 of 3 replied".</summary>
+    public int InvitedOfficeCount { get; set; }
 
     public IReadOnlyList<ValuationEstimateDto> Estimates { get; set; } = Array.Empty<ValuationEstimateDto>();
 }

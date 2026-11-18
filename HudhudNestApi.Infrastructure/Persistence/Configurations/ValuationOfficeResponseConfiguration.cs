@@ -23,6 +23,9 @@ public sealed class ValuationOfficeResponseConfiguration : IEntityTypeConfigurat
             .HasColumnType("decimal(18,4)")
             .IsRequired();
 
+        builder.Property(r => r.CurrencyCode)
+            .HasMaxLength(3);
+
         builder.Property(r => r.Notes)
             .HasMaxLength(2000);
 

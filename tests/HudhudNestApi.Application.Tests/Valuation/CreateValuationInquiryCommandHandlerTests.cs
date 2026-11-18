@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Valuation;
 using Moq;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Application.Valuation.Commands.CreateValuationInquiry;
 using HudhudNestApi.Application.Valuation.DTOs;
@@ -22,6 +23,8 @@ namespace HudhudNestApi.Application.Tests.Valuation;
 /// </summary>
 public sealed class CreateValuationInquiryCommandHandlerTests
 {
+    private readonly Mock<INotificationService> _notifications = new();
+
     [Fact]
     public async Task Handle_EstimateAvailable_CompletesImmediately_NeverRunsOfficeMatching()
     {
@@ -127,9 +130,10 @@ public sealed class CreateValuationInquiryCommandHandlerTests
             .Setup(x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var result = await handler.Handle(SaleCommand() with { RequesterId = null }, CancellationToken.None);
+        var result = await handler.Handle(SaleCommand(), CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, result.Status);
+        Assert.True(result.OfficesRequested);
         Assert.True(result.RequiresOfficeValuation);
         Assert.False(result.Estimate.Available);
         Assert.Equal(1, result.OfficeMatchCount);
@@ -203,6 +207,131 @@ public sealed class CreateValuationInquiryCommandHandlerTests
         invitations.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task Handle_EstimateAvailable_StampsResultReady_SoTheSweepNeverSaysOfficesAnswered()
+    {
+        var (handler, inquiries, _, _, mediator, unitOfWork) = Build();
+
+        ValuationInquiry? saved = null;
+        SetupMediator(mediator, Available());
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>()))
+            .Callback<ValuationInquiry, CancellationToken>((i, _) => saved = i)
+            .Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        await handler.Handle(SaleCommand(), CancellationToken.None);
+
+        Assert.NotNull(saved!.ResultReadyNotifiedAt);
+    }
+
+    // Local offices know their area even when there is an estimate; a signed-in customer may ask for their opinion too.
+    [Fact]
+    public async Task Handle_EstimateAvailable_AndOfficeOpinionRequested_InvitesOffices_AndNotifiesEachOwner()
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
+
+        var estimate = Available();
+        SetupMediator(mediator, estimate);
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        var offices = SetupOffices(officeMatching, invitations, count: 3);
+
+        var result = await handler.Handle(SaleCommand() with { RequestOfficeOpinion = true }, CancellationToken.None);
+
+        Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, result.Status);
+        Assert.True(result.OfficesRequested);
+        Assert.Equal(3, result.OfficeMatchCount);
+        Assert.False(result.RequiresOfficeValuation);
+        Assert.Same(estimate, result.Estimate);
+        foreach (var office in offices)
+        {
+            _notifications.Verify(x => x.NotifyValuationOfficeInvitedAsync(
+                office.OwnerUserId, office.Invitation.Id, result.InquiryId, It.IsAny<CancellationToken>()), Times.Once);
+        }
+    }
+
+    [Fact]
+    public async Task Handle_EstimateAvailable_WithoutOfficeOpinion_InvitesNoOffice()
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
+
+        SetupMediator(mediator, Available());
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var result = await handler.Handle(SaleCommand(), CancellationToken.None);
+
+        Assert.False(result.OfficesRequested);
+        officeMatching.VerifyNoOtherCalls();
+        invitations.VerifyNoOtherCalls();
+        _notifications.VerifyNoOtherCalls();
+    }
+
+    // A guest could never receive an office answer, so no office is bothered for one.
+    [Theory]
+    [InlineData(true, false, ValuationInquiryStatus.Completed)]
+    [InlineData(false, false, ValuationInquiryStatus.Expired)]
+    [InlineData(true, true, ValuationInquiryStatus.Completed)]
+    public async Task Handle_Guest_NeverInvitesOffices(bool estimateAvailable, bool opinionRequested, ValuationInquiryStatus expected)
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
+
+        SetupMediator(mediator, estimateAvailable ? Available() : NotAvailable());
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var result = await handler.Handle(
+            SaleCommand() with { RequesterId = null, RequestOfficeOpinion = opinionRequested }, CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+        Assert.False(result.OfficePathAvailable);
+        Assert.False(result.OfficesRequested);
+        officeMatching.VerifyNoOtherCalls();
+        invitations.VerifyNoOtherCalls();
+    }
+
+    // No office anywhere near: the request must not sit open for 24h waiting for nobody.
+    [Theory]
+    [InlineData(true, ValuationInquiryStatus.Completed)]
+    [InlineData(false, ValuationInquiryStatus.Expired)]
+    public async Task Handle_OfficesWantedButNoneFound_ClosesTheRequestAtOnce(bool estimateAvailable, ValuationInquiryStatus expected)
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
+
+        SetupMediator(mediator, estimateAvailable ? Available() : NotAvailable());
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        SetupOffices(officeMatching, invitations, count: 0);
+
+        var result = await handler.Handle(SaleCommand() with { RequestOfficeOpinion = true }, CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+        Assert.False(result.OfficesRequested);
+        Assert.True(result.InsufficientOfficeCoverage);
+        invitations.Verify(x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_OfficeNotificationFails_TheRequestStillSucceeds()
+    {
+        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
+
+        SetupMediator(mediator, NotAvailable());
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+        SetupOffices(officeMatching, invitations, count: 2);
+        _notifications
+            .Setup(x => x.NotifyValuationOfficeInvitedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("push down"));
+
+        var result = await handler.Handle(SaleCommand(), CancellationToken.None);
+
+        Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, result.Status);
+        Assert.True(result.OfficesRequested);
+        _notifications.Verify(x => x.NotifyValuationOfficeInvitedAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────
 
     private static CreateValuationInquiryCommand SaleCommand() => new(
@@ -218,12 +347,44 @@ public sealed class CreateValuationInquiryCommandHandlerTests
     private static PriceEstimateDto NotAvailable() => new(
         false, "not_enough_data", PriceKind.Sale, "USD", null, null, null, null, null, null, 0, null, null, null, null, null);
 
+    private static IReadOnlyList<OfficeMatch> SetupOffices(
+        Mock<IOfficeMatchingService> officeMatching, Mock<IValuationOfficeInvitationRepository> invitations, int count)
+    {
+        var offices = Enumerable.Range(0, count).Select(_ =>
+        {
+            var agencyId = Guid.NewGuid();
+            return new OfficeMatch
+            {
+                AgencyId = agencyId,
+                OwnerUserId = Guid.NewGuid(),
+                MatchLevel = ValuationMatchLevel.District,
+                Invitation = ValuationOfficeInvitation.Create(agencyId, Guid.NewGuid(), ValuationMatchLevel.District, DateTime.UtcNow),
+            };
+        }).ToList();
+
+        officeMatching
+            .Setup(x => x.MatchOfficesAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OfficeMatchingResult
+            {
+                InquiryId = Guid.NewGuid(),
+                SelectedOffices = offices,
+                HasMinimumCoverage = count >= 3,
+                InsufficientOfficeCoverage = count < 3,
+                MatchingCompleted = true,
+            });
+        invitations
+            .Setup(x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        return offices;
+    }
+
     private static void SetupMediator(Mock<IMediator> mediator, PriceEstimateDto estimate)
         => mediator
             .Setup(x => x.Send(It.IsAny<GetPriceEstimateQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(estimate);
 
-    private static (
+    private (
         CreateValuationInquiryCommandHandler Handler,
         Mock<IValuationInquiryRepository> Inquiries,
         Mock<IValuationOfficeInvitationRepository> Invitations,
@@ -245,7 +406,8 @@ public sealed class CreateValuationInquiryCommandHandlerTests
             unitOfWork.Object,
             TimeProvider.System,
             NullLogger<CreateValuationInquiryCommandHandler>.Instance,
-            Options.Create(new ValuationOptions { OfficePathEnabled = officePathEnabled }));
+            Options.Create(new ValuationOptions { OfficePathEnabled = officePathEnabled }),
+            _notifications.Object);
 
         return (handler, inquiries, invitations, officeMatching, mediator, unitOfWork);
     }

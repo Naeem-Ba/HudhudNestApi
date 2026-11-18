@@ -8,6 +8,7 @@ using HudhudNestApi.Application.Valuation.Interfaces;
 using HudhudNestApi.Application.Listings.Currencies;
 using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Pricing;
 using HudhudNestApi.Domain.Valuation.Entities;
@@ -44,7 +45,8 @@ public sealed record CreateValuationInquiryCommand(
     decimal? Area,
     int? Rooms,
     ListingType RequestType,
-    string? CurrencyCode = null) : IRequest<CreateValuationInquiryResultDto>;
+    string? CurrencyCode = null,
+    bool RequestOfficeOpinion = false) : IRequest<CreateValuationInquiryResultDto>;
 
 public sealed class CreateValuationInquiryCommandValidator : AbstractValidator<CreateValuationInquiryCommand>
 {
@@ -106,6 +108,7 @@ public sealed class CreateValuationInquiryCommandHandler
     private readonly TimeProvider _clock;
     private readonly ILogger<CreateValuationInquiryCommandHandler> _logger;
     private readonly ValuationOptions _options;
+    private readonly INotificationService _notifications;
 
     public CreateValuationInquiryCommandHandler(
         IValuationInquiryRepository inquiries,
@@ -115,8 +118,10 @@ public sealed class CreateValuationInquiryCommandHandler
         IUnitOfWork unitOfWork,
         TimeProvider clock,
         ILogger<CreateValuationInquiryCommandHandler> logger,
-        IOptions<ValuationOptions> options)
+        IOptions<ValuationOptions> options,
+        INotificationService notifications)
     {
+        _notifications = notifications;
         _options = options.Value;
         _inquiries = inquiries;
         _invitations = invitations;
@@ -170,49 +175,96 @@ public sealed class CreateValuationInquiryCommandHandler
             Estimate = estimate,
             FastPath = ToLegacyFastPath(inquiry.Id, estimate, requiresOffice),
             RequiresOfficeValuation = requiresOffice,
-            OfficePathAvailable = _options.OfficePathEnabled,
+            OfficePathAvailable = _options.OfficePathEnabled && inquiry.RequesterId.HasValue,
         };
 
-        if (estimate.Available)
+        // Local offices know their area even where too few listings exist for an estimate, so they are asked whenever
+        // there is no estimate, and also when the customer asks for their opinion next to one. Only for a signed-in
+        // customer: an office answer is delivered to an account, and a guest would never see it.
+        var askOffices = _options.OfficePathEnabled
+            && inquiry.RequesterId.HasValue
+            && (!estimate.Available || request.RequestOfficeOpinion);
+
+        IReadOnlyList<OfficeMatch> invited = [];
+
+        if (askOffices)
         {
-            // The estimate answered the request; nothing else will ever move it forward, so it finishes here
-            // rather than sitting open for 24h only to be swept and "expired".
-            inquiry.MarkMatchedFromListings(now);
-            inquiry.MarkCompleted(now);
-        }
-        else if (!_options.OfficePathEnabled)
-        {
-            // No estimate and no office can answer yet (see ValuationOptions): the customer has already been told,
-            // so close the request now instead of leaving it to expire in 24h with a notification about answers
-            // that were never requested.
-            inquiry.Expire(now);
-            inquiry.MarkExpiryNotified(now);
-        }
-        else
-        {
+            if (estimate.Available)
+                inquiry.MarkMatchedFromListings(now);
+
             inquiry.MarkAwaitingOfficeResponses(now);
 
             var officeMatch = await _officeMatching.MatchOfficesAsync(
                 inquiry.Id, inquiry.GovernorateId, inquiry.DistrictId, inquiry.NeighborhoodId, now, ct);
 
-            if (officeMatch.SelectedOffices.Count > 0)
+            invited = officeMatch.SelectedOffices;
+
+            if (invited.Count > 0)
             {
-                await _invitations.AddRangeAsync(
-                    officeMatch.SelectedOffices.Select(o => o.Invitation), ct);
+                await _invitations.AddRangeAsync(invited.Select(o => o.Invitation), ct);
+            }
+            else if (estimate.Available)
+            {
+                // No office anywhere near: the estimate is the whole answer, so the request is done now
+                // instead of waiting 24h for replies nobody was asked for.
+                inquiry.MarkCompleted(now);
+                inquiry.MarkResultReadyNotified(now);
+            }
+            else
+            {
+                inquiry.Expire(now);
+                inquiry.MarkExpiryNotified(now);
             }
 
+            result.OfficesRequested = invited.Count > 0;
             result.OfficeMatchCount = officeMatch.Count;
             result.HasMinimumOfficeCoverage = officeMatch.HasMinimumCoverage;
             result.InsufficientOfficeCoverage = officeMatch.InsufficientOfficeCoverage;
 
             // Nearby-Governorate disclosure rule.
-            result.MatchedNeighboringGovernorate = officeMatch.SelectedOffices
+            result.MatchedNeighboringGovernorate = invited
                 .Any(o => o.MatchLevel == ValuationMatchLevel.GovernorateNeighboring);
+        }
+        else if (estimate.Available)
+        {
+            // The estimate answered the request; nothing else will ever move it forward, so it finishes here
+            // rather than sitting open for 24h only to be swept and "expired".
+            inquiry.MarkMatchedFromListings(now);
+            inquiry.MarkCompleted(now);
+
+            // The customer is reading the result on screen right now. Without this stamp the SLA sweep's
+            // "result ready" retry would later notify them that offices had answered a request none were asked about.
+            inquiry.MarkResultReadyNotified(now);
+        }
+        else
+        {
+            // No estimate and no office can answer (offices switched off, or a guest whom an answer could not
+            // reach): the customer has already been told, so close the request now instead of leaving it to
+            // expire in 24h with a notification about answers that were never requested.
+            inquiry.Expire(now);
+            inquiry.MarkExpiryNotified(now);
         }
 
         result.Status = inquiry.Status;
 
         await _unitOfWork.SaveChangesAsync(ct);
+
+        // Told only after the invitations are saved. Best-effort: a failed notification must not undo a request
+        // the customer has already been told was sent; the office still sees it in its inbox.
+        foreach (var office in invited)
+        {
+            try
+            {
+                await _notifications.NotifyValuationOfficeInvitedAsync(
+                    office.OwnerUserId, office.Invitation.Id, inquiry.Id, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex,
+                    "Failed to notify an office about a valuation invitation. InvitationId={InvitationId}",
+                    office.Invitation.Id);
+            }
+        }
 
         _logger.LogInformation(
             "Valuation inquiry created. InquiryId={InquiryId}, Status={Status}, EstimateAvailable={EstimateAvailable}, EstimateReason={EstimateReason}, OfficeMatchCount={OfficeMatchCount}",

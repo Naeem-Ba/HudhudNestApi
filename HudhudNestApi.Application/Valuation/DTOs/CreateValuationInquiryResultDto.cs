@@ -38,9 +38,17 @@ public sealed class CreateValuationInquiryResultDto
     /// level so a caller never has to reach into Estimate to decide which of the fields below are meaningful.</summary>
     public bool RequiresOfficeValuation { get; set; }
 
-    /// <summary>False while offices cannot receive valuation requests (Valuation:OfficePathEnabled). Then a request that
-    /// needs offices was closed at once and none of the Office Path fields below apply.</summary>
+    /// <summary>False while offices cannot receive valuation requests (Valuation:OfficePathEnabled), and for a guest, whom
+    /// an office answer could not reach. Then a request that needs offices was closed at once and none of the Office Path
+    /// fields below apply.</summary>
     public bool OfficePathAvailable { get; set; }
+
+    /// <summary>
+    /// True when this request was sent to local offices: either no estimate was possible, or the
+    /// signed-in customer asked for the offices' opinion as well. False for guests, because an
+    /// office answer can only be delivered to an account.
+    /// </summary>
+    public bool OfficesRequested { get; set; }
 
     // ── Office Path fields — only meaningful when RequiresOfficeValuation is true;
     // left at their defaults (0/false) otherwise. ─────────────────────────────

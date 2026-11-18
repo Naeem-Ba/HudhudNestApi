@@ -87,7 +87,7 @@ public sealed class NotificationCatalogTests
 
         var rendered = NotificationCatalog.Render(text, "fr");
 
-        Assert.StartsWith("اكتمل تقييم عقارك", rendered);
+        Assert.StartsWith("وصلت آراء المكاتب العقارية", rendered);
         Assert.DoesNotContain("msg.", rendered);
     }
 

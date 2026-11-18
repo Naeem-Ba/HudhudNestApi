@@ -61,4 +61,7 @@ public sealed record ValuationOfficeInvitationDashboardDto(
     /// other than a ValuationContactConsent row — in particular, never derived from
     /// ValuationInquiry.RequesterId's linked account.</summary>
     string? CustomerContactPhone,
-    string? CustomerContactEmail);
+    string? CustomerContactEmail,
+
+    /// <summary>ISO currency of <see cref="MyEstimatedPrice"/>.</summary>
+    string? MyCurrencyCode = null);

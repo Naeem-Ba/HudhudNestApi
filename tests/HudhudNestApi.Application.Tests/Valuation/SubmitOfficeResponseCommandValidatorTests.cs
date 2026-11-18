@@ -75,5 +75,39 @@ public sealed class SubmitOfficeResponseCommandValidatorTests
             InvitationId: Guid.NewGuid(),
             ActorUserId: Guid.NewGuid(),
             EstimatedPrice: 100000m,
-            Notes: null);
+            Notes: null,
+            CurrencyCode: "USD");
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("GBP")]
+    public async Task CurrencyCode_MissingOrUnsupported_FailsValidation(string? currency)
+    {
+        var command = ValidCommand() with { CurrencyCode = currency };
+
+        (await _validator.TestValidateAsync(command))
+            .ShouldHaveValidationErrorFor(x => x.CurrencyCode);
+    }
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    [InlineData("SYP")]
+    public async Task CurrencyCode_MarketCurrency_PassesValidation(string currency)
+    {
+        var command = ValidCommand() with { CurrencyCode = currency };
+
+        (await _validator.TestValidateAsync(command))
+            .ShouldNotHaveValidationErrorFor(x => x.CurrencyCode);
+    }
+
+    [Fact]
+    public async Task EstimatedPrice_AboveCap_FailsValidation()
+    {
+        var command = ValidCommand() with { EstimatedPrice = SubmitOfficeResponseCommandValidator.MaxEstimatedPrice + 1 };
+
+        (await _validator.TestValidateAsync(command))
+            .ShouldHaveValidationErrorFor(x => x.EstimatedPrice);
+    }
 }

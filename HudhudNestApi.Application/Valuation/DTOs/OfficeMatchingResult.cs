@@ -8,6 +8,9 @@ public sealed class OfficeMatch
 {
     public Guid AgencyId { get; set; }
 
+    /// <summary>The agency owner, who is told about the invitation (an agency itself cannot be notified).</summary>
+    public Guid OwnerUserId { get; set; }
+
     public ValuationMatchLevel MatchLevel { get; set; }
 
     /// <summary>

@@ -122,7 +122,7 @@ public sealed partial class NotificationServiceSignalRTests
 
         await service.NotifyValuationResultReadyAsync(Guid.NewGuid(), Guid.NewGuid());
 
-        Assert.StartsWith("اكتمل تقييم عقارك", Assert.Single(repo.Notifications).Message);
+        Assert.StartsWith("وصلت آراء المكاتب العقارية", Assert.Single(repo.Notifications).Message);
     }
 
     [Fact]

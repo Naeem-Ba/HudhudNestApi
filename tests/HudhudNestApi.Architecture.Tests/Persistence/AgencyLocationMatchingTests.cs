@@ -1,4 +1,5 @@
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Infrastructure.Repositories;
 
 namespace HudhudNestApi.Architecture.Tests.Persistence;
@@ -94,6 +95,25 @@ public sealed class AgencyLocationMatchingTests
         Assert.Empty(results);
     }
 
+    // When more than three offices qualify, a verified office is asked before an unverified one, an office flagged
+    // for review comes after the rest, and the order is otherwise stable (oldest first) rather than whatever the
+    // database returns.
+    [Fact]
+    public void OrderForValuation_VerifiedFirst_FlaggedLast_ThenOldest()
+    {
+        var oldUnverified = BuildAgency(1, 10, 100, createdAt: Now.AddYears(-3));
+        var newVerified = BuildAgency(1, 10, 100, createdAt: Now.AddDays(-1));
+        newVerified.SetVerification(AgencyVerificationStatus.Verified, Guid.NewGuid(), "checked documents", Now);
+        var flaggedOldest = BuildAgency(1, 10, 100, createdAt: Now.AddYears(-5));
+        flaggedOldest.FlagForManualReview("slow to answer", Now);
+        var newerUnverified = BuildAgency(1, 10, 100, createdAt: Now.AddYears(-1));
+
+        var ordered = AgencyRepository.OrderForValuation(
+            new[] { flaggedOldest, newerUnverified, oldUnverified, newVerified }.AsQueryable()).ToList();
+
+        Assert.Equal([newVerified, oldUnverified, newerUnverified, flaggedOldest], ordered);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────
 
     private static List<Agency> Filter(
@@ -115,14 +135,15 @@ public sealed class AgencyLocationMatchingTests
         int? governorateId,
         int? districtId,
         int? neighborhoodId,
-        bool isActive = true)
+        bool isActive = true,
+        DateTime? createdAt = null)
     {
         var agency = Agency.Create(
             name: "Fixture Agency",
             slug: $"fixture-{Guid.NewGuid():N}",
             ownerUserId: Guid.NewGuid(),
             countryCode: "SY",
-            utcNow: Now);
+            utcNow: createdAt ?? Now);
 
         agency.GovernorateId = governorateId;
         agency.DistrictId = districtId;

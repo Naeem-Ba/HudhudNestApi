@@ -101,7 +101,8 @@ public sealed class GetMyAgencyValuationInquiriesQueryHandler
                 MyEstimatedPrice: response?.EstimatedPrice,
                 MyNotes: response?.Notes,
                 CustomerContactPhone: consent?.ContactPhone,
-                CustomerContactEmail: consent?.ContactEmail));
+                CustomerContactEmail: consent?.ContactEmail,
+                MyCurrencyCode: response?.CurrencyCode));
         }
 
         return dtos

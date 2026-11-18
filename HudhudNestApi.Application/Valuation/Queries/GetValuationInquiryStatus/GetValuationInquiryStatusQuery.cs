@@ -70,6 +70,7 @@ public sealed class GetValuationInquiryStatusQueryHandler
                 InquiryId = inquiry.Id,
                 Status = inquiry.Status,
                 ExpiresAt = inquiry.ExpiresAt,
+                InvitedOfficeCount = invitations.Count,
                 Estimates = [],
             };
         }
@@ -99,7 +100,8 @@ public sealed class GetValuationInquiryStatusQueryHandler
                 Notes: response.Notes,
                 SubmittedAt: response.SubmittedAt,
                 MatchLevel: invitation.MatchLevel,
-                ContactConsentGiven: consent is not null));
+                ContactConsentGiven: consent is not null,
+                CurrencyCode: response.CurrencyCode));
         }
 
         return new ValuationInquiryStatusDto
@@ -107,6 +109,7 @@ public sealed class GetValuationInquiryStatusQueryHandler
             InquiryId = inquiry.Id,
             Status = inquiry.Status,
             ExpiresAt = inquiry.ExpiresAt,
+            InvitedOfficeCount = invitations.Count,
             Estimates = estimates.OrderBy(e => e.SubmittedAt).ToList(),
         };
     }

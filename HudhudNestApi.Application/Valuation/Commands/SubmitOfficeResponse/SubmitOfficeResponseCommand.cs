@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Listings.Currencies;
 using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Application.Valuation.DTOs;
 using HudhudNestApi.Application.Valuation.Interfaces;
@@ -23,14 +24,24 @@ public sealed record SubmitOfficeResponseCommand(
     Guid InvitationId,
     Guid ActorUserId,
     decimal EstimatedPrice,
-    string? Notes) : IRequest<ValuationOfficeResponseDto>;
+    string? Notes,
+    string? CurrencyCode) : IRequest<ValuationOfficeResponseDto>;
 
 public sealed class SubmitOfficeResponseCommandValidator : AbstractValidator<SubmitOfficeResponseCommand>
 {
+    /// <summary>Fits decimal(18,4) with room to spare; anything above is a typo, not a price.</summary>
+    public const decimal MaxEstimatedPrice = 1_000_000_000_000m;
+
     public SubmitOfficeResponseCommandValidator()
     {
         RuleFor(x => x.EstimatedPrice)
-            .GreaterThan(0).WithMessage("السعر المقدَّر يجب أن يكون أكبر من صفر.");
+            .GreaterThan(0).WithMessage("السعر المقدَّر يجب أن يكون أكبر من صفر.")
+            .LessThanOrEqualTo(MaxEstimatedPrice).WithMessage("السعر المقدَّر كبير جداً.");
+
+        // The market quotes in dollars and in pounds; a bare number cannot be read.
+        RuleFor(x => x.CurrencyCode)
+            .NotEmpty().WithMessage("العملة مطلوبة.")
+            .Must(SearchCurrencies.IsSupported).WithMessage("العملة غير مدعومة.");
 
         // ValuationOfficeResponse.Notes itself has no length cap (see its own doc comment) —
         // this is this layer's own bound, same convention AddServiceReviewCommandValidator
@@ -128,7 +139,7 @@ public sealed class SubmitOfficeResponseCommandHandler
         }
 
         var response = ValuationOfficeResponse.Create(
-            invitation.Id, request.EstimatedPrice, now, request.Notes);
+            invitation.Id, request.EstimatedPrice, now, request.Notes, request.CurrencyCode);
 
         _invitations.Update(invitation);
         await _responses.AddAsync(response, ct);
@@ -218,6 +229,6 @@ public sealed class SubmitOfficeResponseCommandHandler
         }
 
         return new ValuationOfficeResponseDto(
-            response.Id, invitation.Id, response.EstimatedPrice, response.Notes, response.SubmittedAt);
+            response.Id, invitation.Id, response.EstimatedPrice, response.Notes, response.SubmittedAt, response.CurrencyCode);
     }
 }

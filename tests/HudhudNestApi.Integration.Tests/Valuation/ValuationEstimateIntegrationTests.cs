@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Domain.Pricing;
+using HudhudNestApi.Domain.Users.Constants;
 using HudhudNestApi.Domain.Valuation.Enums;
 using HudhudNestApi.Infrastructure.Persistence;
 
@@ -75,6 +77,96 @@ public sealed class ValuationEstimateIntegrationTests : IClassFixture<ValuationA
         });
     }
 
+    [Fact(DisplayName = "A signed-in customer can ask the local offices too, next to an estimate; each office owner is notified")]
+    public async Task OfficeOpinion_NextToAnEstimate_InvitesLocalOffices_AndNotifiesTheirOwners()
+    {
+        var governorateId = await _factory.SeedGovernorateAsync();
+        var propertyTypeId = await _factory.SeedPropertyTypeAsync();
+        var computedAt = DateTime.UtcNow.AddHours(-1);
+        var customer = await _factory.SeedUserAsync("opinion-customer", RoleNames.User);
+        var owners = new List<SeededUser>();
+        for (var i = 0; i < 3; i++)
+            owners.Add(await _factory.SeedUserAsync($"opinion-office-{i}", RoleNames.AgencyOwner));
+
+        await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            db.AreaPriceStats.Add(AreaPriceStat.Create(
+                governorateId, null, propertyTypeId, PriceKind.Sale, sampleCount: 12, excludedCount: 0,
+                p25: 800m, median: 1_000m, p75: 1_250m, EstimateConfidence.Low,
+                oldest: computedAt.AddDays(-60), newest: computedAt.AddDays(-1), computedAt: computedAt));
+            await db.SaveChangesAsync();
+        });
+        foreach (var owner in owners)
+        {
+            var agencyId = await _factory.SeedAgencyWithOwnerAsync(owner.Id);
+            await _factory.InScopeAsync(async services =>
+            {
+                var db = services.GetRequiredService<AppDbContext>();
+                (await db.Agencies.FirstAsync(a => a.Id == agencyId)).GovernorateId = governorateId;
+                await db.SaveChangesAsync();
+            });
+        }
+
+        var response = await _factory.AuthedClient(customer.AccessToken).PostAsJsonAsync("/api/ValuationInquiries", new
+        {
+            governorateId,
+            propertyTypeId,
+            area = 100m,
+            requestType = "ForSale",
+            requestOfficeOpinion = true,
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<CreatedWithOffices>();
+        Assert.True(created!.Estimate.Available);
+        Assert.Equal("AwaitingOfficeResponses", created.Status);
+        Assert.True(created.OfficesRequested);
+        Assert.Equal(3, created.OfficeMatchCount);
+
+        await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var ownerIds = owners.Select(o => o.Id).ToList();
+            var notified = await db.Notifications
+                .Where(n => n.Type == NotificationType.ValuationOfficeInvited && ownerIds.Contains(n.RecipientId))
+                .Select(n => n.RecipientId)
+                .ToListAsync();
+            Assert.Equal(ownerIds.OrderBy(x => x), notified.OrderBy(x => x));
+        });
+    }
+
+    [Fact(DisplayName = "A guest asking for the offices' opinion gets the estimate only; no office is asked")]
+    public async Task OfficeOpinion_Guest_IsNotSentToOffices()
+    {
+        var governorateId = await _factory.SeedGovernorateAsync();
+        var propertyTypeId = await _factory.SeedPropertyTypeAsync();
+        var owner = await _factory.SeedUserAsync("guest-office", RoleNames.AgencyOwner);
+        var agencyId = await _factory.SeedAgencyWithOwnerAsync(owner.Id);
+        await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            (await db.Agencies.FirstAsync(a => a.Id == agencyId)).GovernorateId = governorateId;
+            await db.SaveChangesAsync();
+        });
+
+        var response = await _factory.CreateClient().PostAsJsonAsync("/api/ValuationInquiries", new
+        {
+            governorateId,
+            propertyTypeId,
+            area = 100m,
+            requestType = "ForSale",
+            requestOfficeOpinion = true,
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<CreatedWithOffices>();
+        Assert.False(created!.OfficesRequested);
+        Assert.Equal("Expired", created.Status);
+        await _factory.InScopeAsync(async services =>
+            Assert.False(await services.GetRequiredService<AppDbContext>().ValuationOfficeInvitations.AnyAsync(i => i.AgencyId == agencyId)));
+    }
+
     [Theory(DisplayName = "A request without a type or a size, or for rent and sale together, is refused before anything is stored")]
     [InlineData(false, true, "ForSale")]
     [InlineData(true, false, "ForSale")]
@@ -102,4 +194,6 @@ public sealed class ValuationEstimateIntegrationTests : IClassFixture<ValuationA
     private sealed record EstimatePart(
         bool Available, string CurrencyCode, decimal? Low, decimal? Mid, decimal? High, int SampleCount, string? Confidence);
     private sealed record FastPathPart(decimal? MinPrice, string Source, string? Disclaimer);
+    private sealed record CreatedWithOffices(
+        Guid InquiryId, string Status, EstimatePart Estimate, bool OfficesRequested, int OfficeMatchCount);
 }

@@ -290,4 +290,7 @@ public enum NotificationType
 
     /// <summary>The price rose above what the customer agreed to, so automatic renewal paused until they approve it.</summary>
     SubscriptionRenewalNeedsApproval = 79,
+
+    /// <summary>A customer's valuation request was sent to the agency; RelatedEntityId is the invitation id.</summary>
+    ValuationOfficeInvited = 80,
 }

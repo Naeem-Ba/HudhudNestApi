@@ -310,6 +310,17 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Tells the agency owner that a customer's valuation request was sent to their office and is
+    /// waiting for its price opinion. Called by CreateValuationInquiryCommandHandler once the
+    /// invitation is saved.
+    /// </summary>
+    Task NotifyValuationOfficeInvitedAsync(
+        Guid recipientId,
+        Guid invitationId,
+        Guid inquiryId,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Remediation H2 — tells the requester their valuation inquiry reached Completed because
     /// every invited office has now responded, before the 24h SLA window closes. Never called
     /// for an anonymous inquiry (RequesterId null). Called by SubmitOfficeResponseCommandHandler

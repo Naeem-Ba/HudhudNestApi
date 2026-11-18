@@ -603,6 +603,31 @@ public sealed class NotificationService : INotificationService
             inquiryId);
     }
 
+    public async Task NotifyValuationOfficeInvitedAsync(
+        Guid recipientId,
+        Guid invitationId,
+        Guid inquiryId,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(invitationId, "Invitation id is required.", nameof(invitationId));
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, NotificationType.ValuationOfficeInvited,
+                Say(lang, "msg.valuation_office_invited"),
+                relatedEntityId: invitationId,
+                dedupeKey: $"val-inv:{invitationId:N}"),
+            ct);
+
+        _logger.LogInformation(
+            "Valuation office invitation notification created. RecipientId={RecipientId}, InvitationId={InvitationId}, InquiryId={InquiryId}",
+            recipientId,
+            invitationId,
+            inquiryId);
+    }
+
     public async Task NotifyValuationResultReadyAsync(
         Guid recipientId,
         Guid inquiryId,
