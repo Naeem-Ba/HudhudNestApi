@@ -19,4 +19,14 @@ public class InvalidStateTransitionException : DomainException
         : base(message)
     {
     }
+
+    /// <param name="code">Stable, language-neutral reason a client can translate (sent as <c>code</c>).</param>
+    public InvalidStateTransitionException(string message, string code)
+        : base(message)
+    {
+        Code = code;
+    }
+
+    /// <summary>Stable reason code, or null for the older call sites that never set one.</summary>
+    public string? Code { get; }
 }

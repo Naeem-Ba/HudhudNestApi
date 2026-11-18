@@ -136,10 +136,14 @@ public static class ServiceMapper
             CreatedAt: entry.CreatedAt);
 
     public static ServiceRequestDocumentDto ToDto(ServiceRequestDocument document)
+        => ToDto(document, deliveryUrl: null);
+
+    /// <param name="deliveryUrl">Signed, expiring URL of a private file (HN-04); null shows the stored URL.</param>
+    public static ServiceRequestDocumentDto ToDto(ServiceRequestDocument document, string? deliveryUrl)
         => new(
             Id: document.Id,
             ServiceRequestId: document.ServiceRequestId,
-            FileUrl: document.FileUrl,
+            FileUrl: deliveryUrl ?? document.FileUrl,
             FileType: document.FileType,
             FileName: document.FileName,
             UploadedByUserId: document.UploadedByUserId,

@@ -103,7 +103,9 @@ public sealed class UploadServiceRequestDocumentCommandHandler
 
         var folder = _folderBuilder.BuildFolder(
             MediaEntityType.ServiceRequest, request.ServiceRequestId, MediaCategories.Documents);
-        var uploadResult = await _storage.UploadImageAsync(
+        // Deeds and identity papers: private storage, opened only through a signed, expiring URL
+        // handed out after the access check (platform audit 2026-11-18, HN-04).
+        var uploadResult = await _storage.UploadPrivateImageAsync(
             request.Content, request.FileName, request.ContentType, folder, ct);
 
         if (!uploadResult.Succeeded)
@@ -130,7 +132,7 @@ public sealed class UploadServiceRequestDocumentCommandHandler
             {
                 try
                 {
-                    await _storage.DeleteImageAsync(uploadResult.PublicId, CancellationToken.None);
+                    await _storage.DeletePrivateImageAsync(uploadResult.PublicId, CancellationToken.None);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -141,7 +143,9 @@ public sealed class UploadServiceRequestDocumentCommandHandler
             throw;
         }
 
-        return ServiceMapper.ToDto(document);
+        return ServiceMapper.ToDto(
+            document,
+            _storage.CreatePrivateDownloadUrl(document.FileUrl, document.FilePublicId, ServiceDocumentAccess.DownloadUrlLifetime));
     }
 
     private static async Task<bool> HasValidImageSignatureAsync(

@@ -42,12 +42,63 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         _folderPrefix = string.IsNullOrWhiteSpace(value.FolderPrefix) ? null : value.FolderPrefix;
     }
 
-    public async Task<MediaUploadResult> UploadImageAsync(
+    public Task<MediaUploadResult> UploadImageAsync(
         Stream content,
         string fileName,
         string contentType,
         string folder,
         CancellationToken cancellationToken = default)
+        => UploadAsync(content, fileName, folder, deliveryType: null, cancellationToken);
+
+    /// <summary>
+    /// Stores the file with Cloudinary's <c>private</c> delivery type (platform audit 2026-11-18, HN-04):
+    /// the stored URL does not open on its own, only a signed, expiring download URL does.
+    /// </summary>
+    public Task<MediaUploadResult> UploadPrivateImageAsync(
+        Stream content,
+        string fileName,
+        string contentType,
+        string folder,
+        CancellationToken cancellationToken = default)
+        => UploadAsync(content, fileName, folder, PrivateDeliveryType, cancellationToken);
+
+    public async Task DeletePrivateImageAsync(
+        string publicId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(publicId))
+            throw new ArgumentException("PublicId is required.", nameof(publicId));
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = await _cloudinary.DestroyAsync(new DeletionParams(publicId) { Type = PrivateDeliveryType });
+
+        if (result.Error is not null)
+            throw new InvalidOperationException(result.Error.Message);
+    }
+
+    public string? CreatePrivateDownloadUrl(string storedUrl, string? publicId, TimeSpan lifetime)
+    {
+        if (string.IsNullOrWhiteSpace(publicId) || !IsPrivateDeliveryUrl(storedUrl))
+            return null;
+
+        var expiresAt = DateTimeOffset.UtcNow.Add(lifetime).ToUnixTimeSeconds();
+        return _cloudinary.DownloadPrivate(publicId, attachment: false, type: PrivateDeliveryType, expiresAt: expiresAt);
+    }
+
+    internal const string PrivateDeliveryType = "private";
+
+    /// <summary>A Cloudinary delivery URL of a private asset: <c>.../image/private/...</c>.</summary>
+    internal static bool IsPrivateDeliveryUrl(string? url)
+        => !string.IsNullOrWhiteSpace(url)
+           && url.Contains("/" + PrivateDeliveryType + "/", StringComparison.Ordinal);
+
+    private async Task<MediaUploadResult> UploadAsync(
+        Stream content,
+        string fileName,
+        string folder,
+        string? deliveryType,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -80,6 +131,9 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
             Overwrite = false,
             Transformation = StripMetadataTransformation()
         };
+
+        if (deliveryType is not null)
+            uploadParams.Type = deliveryType;
 
         ImageUploadResult result;
         try
