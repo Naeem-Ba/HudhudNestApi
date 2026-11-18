@@ -44,6 +44,11 @@ public static class AuditActions
     public const string ListingExtendedByAdmin = "ListingExtendedByAdmin";
     public const string ListingTakenDownByAdmin = "ListingTakenDownByAdmin";
     public const string ListingRestoredByAdmin = "ListingRestoredByAdmin";
+
+    // An office owner changed the status of a listing published by one of the office's agents
+    // (listing status control, 2026-11-18). The owner's own changes are not audited, as before.
+    public const string ListingStatusChangedByAgencyOwner = "ListingStatusChangedByAgencyOwner";
+
     public const string ShortStayListingTakenDownByAdmin = "ShortStayListingTakenDownByAdmin";
     public const string ShortStayListingRestoredByAdmin = "ShortStayListingRestoredByAdmin";
 

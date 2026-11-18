@@ -158,6 +158,12 @@ public sealed class UpdatePropertyCommandValidator
             .IsInEnum()
             .When(command => command.FurnishingStatus.HasValue);
 
+        // The JSON enum converter also accepts numbers, so {"status": 99} reached the database and hid
+        // the listing under a status nothing knows (listing status control, 2026-11-18).
+        RuleFor(command => command.Status)
+            .IsInEnum()
+            .When(command => command.Status.HasValue);
+
         RuleFor(command => command.RentalDurationType)
             .IsInEnum()
             .When(command => command.RentalDurationType.HasValue);

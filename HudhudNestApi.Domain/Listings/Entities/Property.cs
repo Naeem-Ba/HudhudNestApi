@@ -482,7 +482,30 @@ public class Property : AuditableEntity
             throw new InvalidStateTransitionException(
                 "حالة \"منتهي\" يضعها النظام عند انتهاء مدة النشر، ولا تُختار يدويًا.",
                 ExpiredExtendOnlyCode);
+
+        if (!StatusFitsListingType(newStatus, ListingType))
+            throw new InvalidStateTransitionException(
+                newStatus == PropertyStatus.Sold
+                    ? "لا يمكن وسم إعلان إيجار بأنه \"مباع\"."
+                    : "لا يمكن وسم إعلان بيع بأنه \"مؤجر\".",
+                StatusNotForListingTypeCode);
     }
+
+    /// <summary>Stable code of the listing-type refusal above, translated by the app.</summary>
+    public const string StatusNotForListingTypeCode = "LISTING_STATUS_NOT_FOR_TYPE";
+
+    /// <summary>
+    /// Whether a status makes sense for what the listing offers (owner request 2026-11-18): only a
+    /// listing for sale can be Sold and only a listing for rent can be Rented; one offered for both
+    /// may end either way. Reserved, Available and Archived fit every type. Checked only on a change,
+    /// so an older listing that already carries a mismatching status keeps working until it moves.
+    /// </summary>
+    public static bool StatusFitsListingType(PropertyStatus status, ListingType listingType) => status switch
+    {
+        PropertyStatus.Sold => listingType is ListingType.ForSale or ListingType.ForRentAndSale,
+        PropertyStatus.Rented => listingType is ListingType.ForRent or ListingType.ForRentAndSale,
+        _ => true
+    };
 
     /// <summary>Records that the photos of this closed deal were compressed.</summary>
     public void MarkImagesCompacted()
