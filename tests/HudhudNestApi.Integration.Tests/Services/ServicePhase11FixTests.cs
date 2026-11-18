@@ -23,6 +23,7 @@ public sealed class ServicePhase11FixTests : IAsyncLifetime
     private readonly InvestmentApiTestFactory _factory = new();
     private int _damascus;
     private int _currency;
+    private int _propertyType;
 
     private SeededUser _admin = null!;
     private SeededUser _provider = null!;
@@ -48,6 +49,16 @@ public sealed class ServicePhase11FixTests : IAsyncLifetime
             db.Currencies.Add(currency);
             await db.SaveChangesAsync();
             return (damascus.Id, currency.Id);
+        });
+        // A valuation request must name a property type (valuation audit 2026-11-17); the catalog is cached.
+        _propertyType = await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var type = PropertyType.Create("p11-apartment", "شقة", "Apartment", "Residential");
+            db.PropertyTypes.Add(type);
+            await db.SaveChangesAsync();
+            await services.GetRequiredService<ICommonLookupService>().RefreshAllAsync();
+            return type.Id;
         });
 
         _admin = await _factory.SeedUserAsync("admin", "Admin");
@@ -177,7 +188,7 @@ public sealed class ServicePhase11FixTests : IAsyncLifetime
         object Body(int governorate = 0, int? propertyType = null, decimal area = 90m, int rooms = 3) => new
         {
             governorateId = governorate == 0 ? _damascus : governorate,
-            propertyTypeId = propertyType,
+            propertyTypeId = propertyType ?? _propertyType,
             area,
             rooms,
             requestType = 1,

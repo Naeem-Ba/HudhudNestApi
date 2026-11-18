@@ -1,11 +1,12 @@
+using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Domain.Valuation.Enums;
 
 namespace HudhudNestApi.Application.Valuation.DTOs;
 
 /// <summary>
-/// Stage 7 — the customer-facing result of submitting a valuation request: the Fast Path's
-/// own <see cref="ComparableListingsResult"/> (Phase 3) unchanged, plus what happened next
-/// (skip office matching entirely, or how many offices were actually reached and how).
+/// Stage 7 — the customer-facing result of submitting a valuation request: the automatic estimate (the same area
+/// price statistics as GET /api/price-estimates), plus what happened next (skip office matching entirely, or how
+/// many offices were actually reached and how).
 ///
 /// Mirrors ComparableListingsResult's own settable-property-class convention (a compound
 /// "Result" object, not a per-row list DTO) rather than a record — same shape as
@@ -19,12 +20,22 @@ public sealed class CreateValuationInquiryResultDto
 
     public DateTime ExpiresAt { get; set; }
 
-    /// <summary>The Fast Path result computed for this inquiry — never null.</summary>
+    /// <summary>
+    /// The automatic estimate: a range of asking prices per m² in the inquiry's area times its size, in one currency,
+    /// with sample size, confidence and data dates — or <c>Available = false</c> with a reason when the data is too
+    /// thin. Never null. It is a range of asking prices, never a valuation of this property.
+    /// </summary>
+    public PriceEstimateDto Estimate { get; set; } = null!;
+
+    /// <summary>
+    /// Kept only for app versions released before <see cref="Estimate"/> existed: the same estimate projected onto the
+    /// old shape (Min = Low, Max = High, Average = Median = Mid, Source = currency code). New clients read
+    /// <see cref="Estimate"/>. Never null.
+    /// </summary>
     public ComparableListingsResult FastPath { get; set; } = null!;
 
-    /// <summary>Same flag as FastPath.RequiresOfficeValuation, duplicated at the top level
-    /// purely so a caller never has to reach into FastPath to decide which of the fields
-    /// below are meaningful.</summary>
+    /// <summary>True when the automatic estimate is not available, so only an office could answer. Kept at the top
+    /// level so a caller never has to reach into Estimate to decide which of the fields below are meaningful.</summary>
     public bool RequiresOfficeValuation { get; set; }
 
     /// <summary>False while offices cannot receive valuation requests (Valuation:OfficePathEnabled). Then a request that

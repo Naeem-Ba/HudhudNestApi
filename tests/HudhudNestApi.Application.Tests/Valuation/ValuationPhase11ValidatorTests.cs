@@ -46,10 +46,11 @@ public sealed class ValuationPhase11ValidatorTests
         => (await CreateValidator(true, 1).TestValidateAsync(ValidCreate() with { PropertyTypeId = 9999 }))
             .ShouldHaveValidationErrorFor(x => x.PropertyTypeId);
 
+    // Valuation audit 2026-11-17: the type became required (without it the estimate mixed every kind of property).
     [Fact]
-    public async Task Create_NoPropertyType_IsAllowed()
+    public async Task Create_NoPropertyType_Fails()
         => (await CreateValidator(true, 1).TestValidateAsync(ValidCreate() with { PropertyTypeId = null }))
-            .ShouldNotHaveValidationErrorFor(x => x.PropertyTypeId);
+            .ShouldHaveValidationErrorFor(x => x.PropertyTypeId);
 
     [Theory]
     [InlineData(100_000_000)]
