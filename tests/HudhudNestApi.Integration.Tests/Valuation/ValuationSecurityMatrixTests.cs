@@ -44,7 +44,7 @@ public sealed class ValuationSecurityMatrixTests : IClassFixture<ValuationApiTes
 
         var response = await _factory.AuthedClient(ownerA.AccessToken).PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationForB}/respond",
-            new { EstimatedPrice = 100_000m, Notes = (string?)null });
+            new { EstimatedPrice = 100_000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -61,7 +61,7 @@ public sealed class ValuationSecurityMatrixTests : IClassFixture<ValuationApiTes
 
         var response = await _factory.AuthedClient(ownerB.AccessToken).PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 100_000m, Notes = (string?)null });
+            new { EstimatedPrice = 100_000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -196,7 +196,7 @@ public sealed class ValuationSecurityMatrixTests : IClassFixture<ValuationApiTes
 
         var response = await _factory.AuthedClient(owner.AccessToken).PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 100_000m, Notes = (string?)null });
+            new { EstimatedPrice = 100_000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }

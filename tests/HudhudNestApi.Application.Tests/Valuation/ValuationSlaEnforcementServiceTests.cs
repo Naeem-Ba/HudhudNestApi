@@ -56,6 +56,37 @@ public sealed class ValuationSlaEnforcementServiceTests
             Times.Once);
     }
 
+    // Two offices answered and the third never did: the customer has real answers, so the request is completed
+    // (the result-ready phase tells them) instead of being reported as expired without an estimate.
+    [Fact]
+    public async Task RunSweepAsync_AwaitingOfficesPastExpiry_WithSomeAnswers_IsCompleted_NotExpired()
+    {
+        var requesterId = Guid.NewGuid();
+        var inquiry = BuildInquiry(requesterId, ValuationInquiryStatus.AwaitingOfficeResponses);
+
+        var answered = ValuationOfficeInvitation.Create(Guid.NewGuid(), inquiry.Id, ValuationMatchLevel.District, Now.AddHours(-25));
+        answered.MarkResponded(Now.AddHours(-20));
+        var silent = ValuationOfficeInvitation.Create(Guid.NewGuid(), inquiry.Id, ValuationMatchLevel.District, Now.AddHours(-25));
+
+        var (service, inquiries, invitations, agencies, notifications, unitOfWork) = Build();
+
+        SetupDueInquiries(inquiries, [inquiry]);
+        SetupStaleInvitations(invitations, []);
+        invitations
+            .Setup(x => x.GetByInquiryIdAsync(inquiry.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([answered, silent]);
+        unitOfWork.Setup(x => x.SaveChangesDroppingConcurrencyConflictsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<object>());
+
+        var result = await service.RunSweepAsync(Now, batchSize: 200);
+
+        Assert.Equal(ValuationInquiryStatus.Completed, inquiry.Status);
+        Assert.Equal(0, result.InquiriesExpired);
+        unitOfWork.Verify(x => x.SaveChangesDroppingConcurrencyConflictsAsync(It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        notifications.Verify(
+            x => x.NotifyValuationInquiryExpiredAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Fact]
     public async Task RunSweepAsync_MatchedFromListingsInquiryPastExpiry_NotifiesWithPreliminaryEstimateFlagTrue()
     {
@@ -546,6 +577,10 @@ public sealed class ValuationSlaEnforcementServiceTests
             .ReturnsAsync(Array.Empty<ValuationInquiry>());
         invitations
             .Setup(x => x.GetExpiredAwaitingNotificationAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<ValuationOfficeInvitation>());
+        // An inquiry still awaiting offices is checked for answers before it is expired; none by default.
+        invitations
+            .Setup(x => x.GetByInquiryIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<ValuationOfficeInvitation>());
 
         var service = new ValuationSlaEnforcementService(

@@ -52,7 +52,7 @@ public sealed class ValuationConcurrencyTests : IClassFixture<ValuationApiTestFa
         var client = _factory.AuthedClient(officeOwner.AccessToken);
         var response = await client.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 125000m, Notes = (string?)null });
+            new { EstimatedPrice = 125000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -114,7 +114,7 @@ public sealed class ValuationConcurrencyTests : IClassFixture<ValuationApiTestFa
         var client = _factory.AuthedClient(officeOwner.AccessToken);
         var response = await client.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 125000m, Notes = (string?)null });
+            new { EstimatedPrice = 125000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
@@ -159,10 +159,10 @@ public sealed class ValuationConcurrencyTests : IClassFixture<ValuationApiTestFa
         // complete the same ValuationInquiry row.
         var taskA = clientA.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationAId}/respond",
-            new { EstimatedPrice = 100000m, Notes = (string?)null });
+            new { EstimatedPrice = 100000m, Notes = (string?)null, CurrencyCode = "USD" });
         var taskB = clientB.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationBId}/respond",
-            new { EstimatedPrice = 110000m, Notes = (string?)null });
+            new { EstimatedPrice = 110000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         await Task.WhenAll(taskA, taskB);
 
@@ -220,10 +220,10 @@ public sealed class ValuationConcurrencyTests : IClassFixture<ValuationApiTestFa
 
         var task1 = clientPrimary.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 100000m, Notes = (string?)null });
+            new { EstimatedPrice = 100000m, Notes = (string?)null, CurrencyCode = "USD" });
         var task2 = clientSecondary.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{invitationId}/respond",
-            new { EstimatedPrice = 100000m, Notes = (string?)null });
+            new { EstimatedPrice = 100000m, Notes = (string?)null, CurrencyCode = "USD" });
 
         await Task.WhenAll(task1, task2);
         var statusCodes = new[] { (await task1).StatusCode, (await task2).StatusCode };

@@ -43,7 +43,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
         unitOfWork.Setup(x => x.TrySaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 150000m, "ملاحظة اختبارية");
+        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 150000m, "ملاحظة اختبارية", "USD");
 
         var result = await handler.Handle(command, CancellationToken.None);
 
@@ -71,7 +71,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         invitations.Setup(x => x.GetByIdAsync(invitation.Id, It.IsAny<CancellationToken>())).ReturnsAsync(invitation);
         agencies.Setup(x => x.GetUserAccountAsync(actorId, It.IsAny<CancellationToken>())).ReturnsAsync(actorAccount);
 
-        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null, "USD");
 
         await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(command, CancellationToken.None));
 
@@ -99,7 +99,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         invitations.Setup(x => x.Update(invitation));
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null, "USD");
 
         await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(command, CancellationToken.None));
 
@@ -123,7 +123,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         agencies.Setup(x => x.GetUserAccountAsync(actorId, It.IsAny<CancellationToken>())).ReturnsAsync(actorAccount);
         inquiries.Setup(x => x.GetByIdAsync(invitation.InquiryId, It.IsAny<CancellationToken>())).ReturnsAsync(inquiry);
 
-        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(invitation.Id, actorId, 100000m, null, "USD");
 
         await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(command, CancellationToken.None));
     }
@@ -141,7 +141,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
             .Returns(Task.CompletedTask);
         s.UnitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         await s.Handler.Handle(command, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, s.Inquiry.Status);
@@ -159,7 +159,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
             .Returns(Task.CompletedTask);
         s.UnitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         await s.Handler.Handle(command, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, s.Inquiry.Status);
@@ -181,7 +181,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
                 s.Inquiry.RequesterId!.Value, s.Inquiry.Id, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         await s.Handler.Handle(command, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.Completed, s.Inquiry.Status);
@@ -209,7 +209,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         s.UnitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
         s.UnitOfWork.Setup(x => x.TrySaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         await s.Handler.Handle(command, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.Completed, s.Inquiry.Status);
@@ -235,7 +235,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
                 s.Inquiry.RequesterId!.Value, s.Inquiry.Id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("transient failure"));
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         var result = await s.Handler.Handle(command, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.Completed, s.Inquiry.Status);
@@ -262,7 +262,7 @@ public sealed class SubmitOfficeResponseCommandHandlerTests
         s.UnitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
         s.UnitOfWork.Setup(x => x.TrySaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
-        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null);
+        var command = new SubmitOfficeResponseCommand(s.Target.Id, s.TargetActorId, 100000m, null, "USD");
         var result = await s.Handler.Handle(command, CancellationToken.None);
 
         // The response itself is unaffected by losing the completion race.

@@ -166,10 +166,14 @@ public static partial class NotificationCatalog
             "انتهت صلاحية دعوة تقييم عقاري دون تقديم رد من مكتبك ضمن المهلة المحددة.",
             "A property valuation invitation expired without a response from your agency within the deadline.",
             "Eine Einladung zur Immobilienbewertung ist abgelaufen, ohne dass Ihre Agentur innerhalb der Frist geantwortet hat."),
+        ["msg.valuation_office_invited"] = new(
+            "طلب تقييم عقار جديد في منطقتك بانتظار رأي مكتبك في السعر خلال 24 ساعة.",
+            "A new property valuation request in your area is waiting for your agency's price opinion within 24 hours.",
+            "Eine neue Bewertungsanfrage in Ihrer Gegend wartet innerhalb von 24 Stunden auf die Preiseinschätzung Ihrer Agentur."),
         ["msg.valuation_result_ready"] = new(
-            "اكتمل تقييم عقارك: ردّت جميع المكاتب المدعوة على طلبك. يمكنك الاطلاع على النتيجة الآن.",
-            "Your property valuation is complete: all invited agencies have responded. You can view the result now.",
-            "Die Bewertung Ihrer Immobilie ist abgeschlossen: Alle eingeladenen Agenturen haben geantwortet. Sie können das Ergebnis jetzt ansehen."),
+            "وصلت آراء المكاتب العقارية في سعر عقارك. يمكنك الاطلاع عليها الآن.",
+            "The real estate agencies' price opinions on your property have arrived. You can view them now.",
+            "Die Preiseinschätzungen der Immobilienagenturen zu Ihrer Immobilie sind da. Sie können sie jetzt ansehen."),
         ["msg.valuation_reminder_soon"] = new(
             "لم يكتمل تقييم عقارك بعد، وستنتهي المهلة المحددة (24 ساعة) خلال ساعات قليلة.",
             "Your property valuation is not complete yet, and the 24-hour window ends in a few hours.",

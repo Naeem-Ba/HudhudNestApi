@@ -138,11 +138,26 @@ public sealed class ValuationSlaEnforcementService : IValuationSlaEnforcementSer
         // produced a preliminary estimate before time ran out; Pending or
         // AwaitingOfficeResponses means it never got that far.
         var expired = new List<(ValuationInquiry Inquiry, bool HadPreliminaryEstimate)>();
+        var completedWithAnswers = 0;
 
         foreach (var inquiry in due)
         {
             try
             {
+                // Some offices answered and others did not: the customer has real answers, so the request is
+                // completed with them (the result-ready phase then notifies) instead of being reported as expired.
+                if (inquiry.Status == ValuationInquiryStatus.AwaitingOfficeResponses)
+                {
+                    var invitations = await _invitations.GetByInquiryIdAsync(inquiry.Id, ct);
+                    if (invitations.Any(i => i.Status == ValuationOfficeInvitationStatus.Responded))
+                    {
+                        inquiry.MarkCompleted(utcNow);
+                        _inquiries.Update(inquiry);
+                        completedWithAnswers++;
+                        continue;
+                    }
+                }
+
                 var hadPreliminaryEstimate = inquiry.Status == ValuationInquiryStatus.MatchedFromListings;
                 inquiry.Expire(utcNow);
                 _inquiries.Update(inquiry);
@@ -154,7 +169,7 @@ public sealed class ValuationSlaEnforcementService : IValuationSlaEnforcementSer
             }
         }
 
-        if (expired.Count > 0)
+        if (expired.Count > 0 || completedWithAnswers > 0)
         {
             // Remediation H1 — a concurrent SubmitOfficeResponseCommandHandler request may have
             // just completed one of these SAME inquiries (its own last-outstanding-invitation

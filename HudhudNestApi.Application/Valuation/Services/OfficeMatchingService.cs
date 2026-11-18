@@ -141,6 +141,7 @@ public sealed class OfficeMatchingService : IOfficeMatchingService
             selected.Add(new OfficeMatch
             {
                 AgencyId = agency.Id,
+                OwnerUserId = agency.OwnerUserId,
                 MatchLevel = matchLevel,
                 Invitation = ValuationOfficeInvitation.Create(agency.Id, inquiryId, matchLevel, utcNow)
             });

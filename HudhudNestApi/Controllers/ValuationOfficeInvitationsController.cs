@@ -70,7 +70,8 @@ public sealed class ValuationOfficeInvitationsController : ControllerBase
                 InvitationId: invitationId,
                 ActorUserId: userId.Value,
                 EstimatedPrice: request.EstimatedPrice,
-                Notes: request.Notes),
+                Notes: request.Notes,
+                CurrencyCode: request.CurrencyCode),
             ct);
 
         return Ok(response);
@@ -85,4 +86,4 @@ public sealed class ValuationOfficeInvitationsController : ControllerBase
 
 /// <summary>Request body for POST .../respond — the estimate itself. InvitationId comes from
 /// the route, ActorUserId from the token; neither can be supplied here.</summary>
-public sealed record SubmitOfficeResponseRequest(decimal EstimatedPrice, string? Notes);
+public sealed record SubmitOfficeResponseRequest(decimal EstimatedPrice, string? Notes, string? CurrencyCode = null);

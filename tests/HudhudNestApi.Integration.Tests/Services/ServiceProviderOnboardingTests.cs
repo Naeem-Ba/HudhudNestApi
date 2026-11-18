@@ -524,6 +524,7 @@ public sealed class ServiceProviderOnboardingTests : IAsyncLifetime
         public Task<bool> SoftDeleteNotificationAsync(Guid notificationId, Guid userId, CancellationToken ct = default) => Task.FromResult(false);
         public Task NotifyValuationInquiryExpiredAsync(Guid recipientId, Guid inquiryId, bool hadPreliminaryEstimate, CancellationToken ct = default) => Boom();
         public Task NotifyValuationOfficeInvitationExpiredAsync(Guid recipientId, Guid invitationId, Guid inquiryId, CancellationToken ct = default) => Boom();
+        public Task NotifyValuationOfficeInvitedAsync(Guid recipientId, Guid invitationId, Guid inquiryId, CancellationToken ct = default) => Boom();
         public Task NotifyValuationResultReadyAsync(Guid recipientId, Guid inquiryId, CancellationToken ct = default) => Boom();
         public Task NotifyValuationInquiryReminderSoonAsync(Guid recipientId, Guid inquiryId, CancellationToken ct = default) => Boom();
     }

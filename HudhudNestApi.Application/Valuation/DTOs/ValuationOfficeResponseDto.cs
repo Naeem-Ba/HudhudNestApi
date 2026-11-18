@@ -6,4 +6,5 @@ public sealed record ValuationOfficeResponseDto(
     Guid InvitationId,
     decimal EstimatedPrice,
     string? Notes,
-    DateTime SubmittedAt);
+    DateTime SubmittedAt,
+    string? CurrencyCode = null);

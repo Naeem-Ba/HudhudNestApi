@@ -99,7 +99,9 @@ public static class NotificationKindCatalog
         [NotificationType.AgencyInvitationDeclined] = new(Agency, NotificationPriority.Normal, "agency", false),
 
         [NotificationType.ValuationInquiryExpired] = new(Valuation, NotificationPriority.Normal, "valuation", false),
-        [NotificationType.ValuationOfficeInvitationExpired] = new(Valuation, NotificationPriority.Normal, "valuation", false),
+        // Office side: opens the agency's valuation inbox, not the customer's request page.
+        [NotificationType.ValuationOfficeInvited] = new(Valuation, NotificationPriority.High, "valuation-office", false),
+        [NotificationType.ValuationOfficeInvitationExpired] = new(Valuation, NotificationPriority.Normal, "valuation-office", false),
         [NotificationType.ValuationResultReady] = new(Valuation, NotificationPriority.Normal, "valuation", false),
         [NotificationType.ValuationInquiryReminderSoon] = new(Valuation, NotificationPriority.Normal, "valuation", false),
 

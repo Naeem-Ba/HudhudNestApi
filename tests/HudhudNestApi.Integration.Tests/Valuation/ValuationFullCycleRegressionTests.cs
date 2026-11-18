@@ -98,6 +98,7 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
         var created = await createResponse.Content.ReadFromJsonAsync<CreateValuationInquiryResponse>();
         Assert.NotNull(created);
         Assert.True(created!.RequiresOfficeValuation);
+        Assert.True(created.OfficesRequested);
         Assert.Equal(3, created.OfficeMatchCount);
         Assert.True(created.HasMinimumOfficeCoverage);
         Assert.False(created.FastPath.HasComparableListings);
@@ -109,6 +110,7 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
         // ── Customer checks status: still awaiting, no estimates yet. ──
         var statusBeforeResponse = await GetStatusAsync(customerClient, inquiryId);
         Assert.Equal("AwaitingOfficeResponses", statusBeforeResponse.Status);
+        Assert.Equal(3, statusBeforeResponse.InvitedOfficeCount);
         Assert.Empty(statusBeforeResponse.Estimates);
 
         // ── Office 1 finds its invitation on its own dashboard and responds. ──
@@ -119,7 +121,7 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
 
         var respondResponse = await office1Client.PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{office1Invitation.InvitationId}/respond",
-            new { EstimatedPrice = 185_000m, Notes = "بناءً على مقارنات مماثلة في المنطقة" });
+            new { EstimatedPrice = 185_000m, Notes = "بناءً على مقارنات مماثلة في المنطقة", CurrencyCode = "USD" });
         Assert.Equal(HttpStatusCode.OK, respondResponse.StatusCode);
 
         // ── Customer sees the one estimate that came in, with the office's (public) identity
@@ -128,6 +130,7 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
         var estimate = Assert.Single(statusAfterOneResponse.Estimates);
         Assert.Equal(agency1Id, estimate.AgencyId);
         Assert.Equal(185_000m, estimate.EstimatedPrice);
+        Assert.Equal("USD", estimate.CurrencyCode);
         Assert.False(estimate.ContactConsentGiven);
 
         // ── Customer explicitly consents to share contact info with office 1. ──
@@ -180,14 +183,14 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
             await GetMineAsync(_factory.AuthedClient(office2Owner.AccessToken)), i => i.InquiryId == inquiryId);
         var respond2 = await _factory.AuthedClient(office2Owner.AccessToken).PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{office2Invitation.InvitationId}/respond",
-            new { EstimatedPrice = 190_000m, Notes = (string?)null });
+            new { EstimatedPrice = 190_000m, Notes = (string?)null, CurrencyCode = "USD" });
         Assert.Equal(HttpStatusCode.OK, respond2.StatusCode);
 
         var office3Invitation = Assert.Single(
             await GetMineAsync(_factory.AuthedClient(office3Owner.AccessToken)), i => i.InquiryId == inquiryId);
         var respond3 = await _factory.AuthedClient(office3Owner.AccessToken).PostAsJsonAsync(
             $"/api/ValuationOfficeInvitations/{office3Invitation.InvitationId}/respond",
-            new { EstimatedPrice = 180_000m, Notes = (string?)null });
+            new { EstimatedPrice = 180_000m, Notes = (string?)null, CurrencyCode = "USD" });
         Assert.Equal(HttpStatusCode.OK, respond3.StatusCode);
 
         var finalStatus = await GetStatusAsync(customerClient, inquiryId);
@@ -308,11 +311,11 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
     // ignores every other real property on the actual response.
     private sealed record CreateValuationInquiryResponse(
         Guid InquiryId, bool RequiresOfficeValuation, int OfficeMatchCount, bool HasMinimumOfficeCoverage,
-        FastPathPart FastPath, EstimatePartOfCreate Estimate);
+        FastPathPart FastPath, EstimatePartOfCreate Estimate, bool OfficesRequested);
     private sealed record FastPathPart(bool HasComparableListings);
     private sealed record EstimatePartOfCreate(bool Available, string? Reason);
-    private sealed record StatusResponse(string Status, List<EstimatePart> Estimates);
-    private sealed record EstimatePart(Guid InvitationId, Guid AgencyId, decimal EstimatedPrice, bool ContactConsentGiven);
+    private sealed record StatusResponse(string Status, List<EstimatePart> Estimates, int InvitedOfficeCount);
+    private sealed record EstimatePart(Guid InvitationId, Guid AgencyId, decimal EstimatedPrice, bool ContactConsentGiven, string? CurrencyCode);
     private sealed record DashboardRow(
         Guid InvitationId, Guid InquiryId, string InvitationStatus, bool CanRespond,
         string? CustomerContactPhone, string? CustomerContactEmail);

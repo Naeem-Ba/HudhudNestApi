@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Users.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
@@ -170,13 +171,25 @@ public sealed class AgencyRepository : IAgencyRepository
         IReadOnlyCollection<int>? governorateIds,
         IReadOnlyCollection<Guid> excludeAgencyIds,
         CancellationToken ct = default)
-        => await ApplyActiveLocationFilter(
+        => await OrderForValuation(ApplyActiveLocationFilter(
                 _db.Agencies.AsNoTracking(),
                 neighborhoodId,
                 districtId,
                 governorateIds,
-                excludeAgencyIds)
+                excludeAgencyIds))
             .ToListAsync(ct);
+
+    /// <summary>
+    /// Which offices are asked first when only three are: verified offices first; an office flagged for admin
+    /// review (e.g. repeatedly slow to answer) after the others; then the longest established. Id keeps the
+    /// choice stable between runs, so the same request never picks different offices by chance.
+    /// </summary>
+    public static IQueryable<Agency> OrderForValuation(IQueryable<Agency> query)
+        => query
+            .OrderByDescending(a => a.VerificationStatus == AgencyVerificationStatus.Verified)
+            .ThenBy(a => a.RequiresManualReview)
+            .ThenBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id);
 
     /// <summary>
     /// The actual DB-side matching rule behind <see cref="FindActiveByLocationAsync"/>,

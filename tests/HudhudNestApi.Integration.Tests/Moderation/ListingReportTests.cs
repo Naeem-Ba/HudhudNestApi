@@ -560,6 +560,7 @@ public sealed class ListingReportTests : IAsyncLifetime
         public Task<int> GetUnreadCountAsync(Guid userId, CancellationToken ct = default) => throw new InvalidOperationException();
         public Task NotifyValuationInquiryExpiredAsync(Guid recipientId, Guid inquiryId, bool hadPreliminaryEstimate, CancellationToken ct = default) => Boom();
         public Task NotifyValuationOfficeInvitationExpiredAsync(Guid recipientId, Guid invitationId, Guid inquiryId, CancellationToken ct = default) => Boom();
+        public Task NotifyValuationOfficeInvitedAsync(Guid recipientId, Guid invitationId, Guid inquiryId, CancellationToken ct = default) => Boom();
         public Task NotifyValuationResultReadyAsync(Guid recipientId, Guid inquiryId, CancellationToken ct = default) => Boom();
         public Task NotifyValuationInquiryReminderSoonAsync(Guid recipientId, Guid inquiryId, CancellationToken ct = default) => Boom();
         public Task<bool> DeleteNotificationAsync(Guid notificationId, Guid userId, CancellationToken ct = default) => throw new InvalidOperationException();
