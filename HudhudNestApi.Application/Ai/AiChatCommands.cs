@@ -51,7 +51,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
     internal static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
 
     private readonly IOptionsMonitor<HudhudAiOptions> _options;
-    private readonly IIntentExtractor _extractor;
+    private readonly AiIntentResolver _intents;
     private readonly AiSearchPlanner _planner;
     private readonly AiQuota _quota;
     private readonly IAiConversationRepository _conversations;
@@ -60,7 +60,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
 
     public SendAiMessageCommandHandler(
         IOptionsMonitor<HudhudAiOptions> options,
-        IIntentExtractor extractor,
+        AiIntentResolver intents,
         AiSearchPlanner planner,
         AiQuota quota,
         IAiConversationRepository conversations,
@@ -68,7 +68,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
         TimeProvider clock)
     {
         _options = options;
-        _extractor = extractor;
+        _intents = intents;
         _planner = planner;
         _quota = quota;
         _conversations = conversations;
@@ -142,7 +142,7 @@ public sealed class SendAiMessageCommandHandler : IRequestHandler<SendAiMessageC
     private async Task<(AiChatResponse, AiMessagePayload)> AnswerAsync(
         string text, AiUnderstoodFilter? previous, string uiLanguage, HudhudAiOptions options, CancellationToken ct)
     {
-        var intent = _extractor.Extract(text);
+        var intent = (await _intents.ResolveAsync(text, ct)).Intent;
         var language = intent.RequestedLanguage ?? uiLanguage;
 
         switch (intent.Kind)

@@ -217,4 +217,49 @@ public static class ApplicationTelemetry
             new KeyValuePair<string, object?>("event", eventName),
             new KeyValuePair<string, object?>("variant", string.IsNullOrWhiteSpace(variant) ? "none" : variant));
     }
+
+    // ---------------------------------------------------------------- Hudhud AI (counts and timings only, never text)
+
+    private static readonly HashSet<string> AiIntentSources =
+        new(StringComparer.Ordinal) { "Rules", "Model", "RulesAfterModelFailure" };
+
+    private static readonly HashSet<string> AiModelOutcomes =
+        new(StringComparer.Ordinal) { "Ok", "InvalidOutput", "Transient", "Permanent", "Overloaded", "Timeout", "Disabled" };
+
+    private static readonly Counter<long> AiIntentCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.ai.intents",
+            description: "Hudhud AI messages by what understood them (Rules, Model, RulesAfterModelFailure). No content, no user.");
+
+    private static readonly Counter<long> AiModelCallCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.ai.model.calls",
+            description:
+                "Calls to the self-hosted language model by outcome (Ok, InvalidOutput, Transient, Permanent, Overloaded, " +
+                "Timeout, Disabled). Prometheus series: hudhudnest_ai_model_calls_total.");
+
+    private static readonly Histogram<double> AiModelLatency =
+        Meter.CreateHistogram<double>(
+            "hudhudnest.ai.model.duration",
+            unit: "ms",
+            description: "Time of one language-model call, including the wait for a free slot.");
+
+    private static readonly Counter<long> AiModelTokens =
+        Meter.CreateCounter<long>(
+            "hudhudnest.ai.model.tokens",
+            description: "Tokens processed by the self-hosted model, by direction (input, output).");
+
+    /// <summary>The source is checked against a fixed set, so the label space cannot grow.</summary>
+    public static void RecordAiIntentSource(string source)
+        => AiIntentCounter.Add(1, new KeyValuePair<string, object?>("source", AiIntentSources.Contains(source) ? source : "other"));
+
+    public static void RecordAiModelCall(string outcome, double elapsedMilliseconds, HudhudNestApi.Application.Ai.Models.ChatUsage? usage)
+    {
+        var tag = new KeyValuePair<string, object?>("outcome", AiModelOutcomes.Contains(outcome) ? outcome : "other");
+        AiModelCallCounter.Add(1, tag);
+        AiModelLatency.Record(elapsedMilliseconds, tag);
+        if (usage is null) return;
+        AiModelTokens.Add(Math.Max(0, usage.InputTokens), new KeyValuePair<string, object?>("direction", "input"));
+        AiModelTokens.Add(Math.Max(0, usage.OutputTokens), new KeyValuePair<string, object?>("direction", "output"));
+    }
 }

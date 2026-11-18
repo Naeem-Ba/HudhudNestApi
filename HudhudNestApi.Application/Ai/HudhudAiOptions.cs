@@ -42,6 +42,24 @@ public sealed class HudhudAiOptions
     /// </summary>
     public string? GuestHashKey { get; set; }
 
-    /// <summary>"None" (default): no language model; the rule-based understanding is used. Kept for later phases.</summary>
+    /// <summary>
+    /// "None" (default): no language model; the rule-based understanding is used. "OpenAiCompatible": a self-hosted
+    /// open-weight model behind an OpenAI-compatible endpoint (llama.cpp server), configured under "HudhudAi:Model".
+    /// Paid hosted providers are refused at start-up, and there is never a fallback to one.
+    /// </summary>
     public string ModelProvider { get; set; } = "None";
+
+    /// <summary>
+    /// When the language model is asked (only if a model is configured and healthy; rules are the fallback in every mode):
+    /// "Off" (default) never; "WhenUnclear" only when the rules cannot understand the message;
+    /// "Primary" for every message.
+    /// </summary>
+    public string ModelMode { get; set; } = AiModelModes.Off;
+}
+
+public static class AiModelModes
+{
+    public const string Off = "Off";
+    public const string WhenUnclear = "WhenUnclear";
+    public const string Primary = "Primary";
 }

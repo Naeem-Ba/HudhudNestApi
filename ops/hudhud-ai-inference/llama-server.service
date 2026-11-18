@@ -1,0 +1,28 @@
+[Unit]
+Description=Hudhud AI language model (llama.cpp server, loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llama
+Group=llama
+EnvironmentFile=/etc/hudhud-ai/llama.env
+# No prompt or answer logging: --log-disable keeps message text out of the journal.
+ExecStart=/usr/local/bin/llama-server \
+  --host 127.0.0.1 --port 8080 \
+  --model ${MODEL_FILE} \
+  --api-key-file /etc/hudhud-ai/api-key \
+  --parallel ${PARALLEL} --ctx-size ${CTX_SIZE} --threads ${THREADS} \
+  --no-webui --log-disable
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/llama /etc/hudhud-ai
+MemoryDenyWriteExecute=false
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

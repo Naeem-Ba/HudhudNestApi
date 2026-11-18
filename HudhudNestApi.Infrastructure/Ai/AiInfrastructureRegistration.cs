@@ -14,14 +14,33 @@ public static class AiInfrastructureRegistration
         services.AddOptions<HudhudAiOptions>().Bind(configuration.GetSection(HudhudAiOptions.SectionName));
 
         services.AddSingleton<IIntentExtractor, RuleBasedIntentExtractor>();
+        services.AddScoped<AiIntentResolver>();
         services.AddScoped<AiSearchPlanner>();
         services.AddScoped<AiQuota>();
         services.AddScoped<IAiConversationRepository, AiConversationRepository>();
         services.AddScoped<IAiUsageStore, AiUsageStore>();
         services.AddScoped<IAiListingReader, AiListingReader>();
 
-        // Stage 0 has no model. A self-hosted provider is added only after its own approval; never a paid API.
-        services.AddSingleton<IChatModelProvider, NoChatModelProvider>();
+        // One provider at most, and only a self-hosted one: "OpenAiCompatible" points at our own llama.cpp host.
+        // Anything else (the default "None") means no model; paid hosted APIs are refused by ChatModelOptions.
+        var providerName = configuration[$"{HudhudAiOptions.SectionName}:ModelProvider"];
+        if (string.Equals(providerName, "OpenAiCompatible", StringComparison.OrdinalIgnoreCase))
+        {
+            var model = new ChatModelOptions();
+            configuration.GetSection(ChatModelOptions.SectionName).Bind(model);
+            services.AddSingleton(model);
+
+            // Default HttpClient logging would print the host address of every request.
+            services.AddHttpClient(OpenAiCompatibleChatProvider.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+                .RemoveAllLoggers();
+            services.AddSingleton<OpenAiCompatibleChatProvider>();
+            services.AddSingleton<IChatModelProvider>(sp => sp.GetRequiredService<OpenAiCompatibleChatProvider>());
+            services.AddHostedService<ChatModelHealthService>();
+        }
+        else
+        {
+            services.AddSingleton<IChatModelProvider, NoChatModelProvider>();
+        }
 
         services.AddHostedService<AiRetentionHostedService>();
         return services;

@@ -1,0 +1,23 @@
+{AI_DOMAIN} {
+	# Only the two endpoints the API uses; everything else (web UI, slots, props) stays private.
+	@allowed path /health /v1/chat/completions
+	handle @allowed {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+	log {
+		# Access log without bodies or the Authorization header.
+		format filter {
+			request>headers>Authorization delete
+		}
+	}
+}

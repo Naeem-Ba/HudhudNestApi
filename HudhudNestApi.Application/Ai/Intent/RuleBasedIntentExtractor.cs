@@ -76,6 +76,12 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
         return intent with { Kind = kind };
     }
 
+    /// <summary>
+    /// The currency of an amount written without one: under 100,000 it is almost always dollars here, larger
+    /// amounts are Syrian pounds. Always shown to the user as a guess (<see cref="AiIntent.CurrencyGuessed"/>).
+    /// </summary>
+    public static string GuessCurrency(decimal largestAmount) => largestAmount < 100_000m ? "USD" : "SYP";
+
     private static AiIntentKind Classify(string[] tokens, AiIntent intent)
     {
         var asksValue = tokens.Any(AiVocabulary.ValuationWords.Contains) && tokens.Any(AiVocabulary.Possessive.Contains);
@@ -440,7 +446,7 @@ public sealed partial class RuleBasedIntentExtractor : IIntentExtractor
         {
             // No currency written: a listing price under 100,000 is almost always in dollars here, a larger one in
             // Syrian pounds. Shown to the user as a guess they can correct, never applied silently.
-            currencyCode = found.Max(f => f.Value) < 100_000m ? "USD" : "SYP";
+            currencyCode = GuessCurrency(found.Max(f => f.Value));
             guessed = true;
         }
 
