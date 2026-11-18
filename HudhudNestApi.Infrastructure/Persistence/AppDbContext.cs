@@ -200,6 +200,11 @@ public sealed class AppDbContext
     public DbSet<PaymentProviderSetting> PaymentProviderSettings => Set<PaymentProviderSetting>();
     public DbSet<HudhudNestApi.Infrastructure.Payments.PaymentNumberCounter> PaymentNumberCounters => Set<HudhudNestApi.Infrastructure.Payments.PaymentNumberCounter>();
 
+    // Hudhud AI assistant (Stage 0)
+    public DbSet<HudhudNestApi.Domain.Ai.Entities.AiConversation> AiConversations => Set<HudhudNestApi.Domain.Ai.Entities.AiConversation>();
+    public DbSet<HudhudNestApi.Domain.Ai.Entities.AiMessage> AiMessages => Set<HudhudNestApi.Domain.Ai.Entities.AiMessage>();
+    public DbSet<HudhudNestApi.Domain.Ai.Entities.AiUsageDay> AiUsageDays => Set<HudhudNestApi.Domain.Ai.Entities.AiUsageDay>();
+
     // -- Model Configuration -------------------------------------
     protected override void OnModelCreating(ModelBuilder builder)
     {

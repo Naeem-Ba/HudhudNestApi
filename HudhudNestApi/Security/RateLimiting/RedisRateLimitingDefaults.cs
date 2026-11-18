@@ -47,6 +47,9 @@ internal static class RedisRateLimitingDefaults
             ["listing-translation"] = Policy(30, TimeSpan.FromMinutes(1)),
             // Titles of a page of results (home, search): same shape as the in-memory policy in RateLimitingRegistration.
             ["listing-title-translation"] = Policy(60, TimeSpan.FromMinutes(1)),
+            // Hudhud AI: the stored daily/monthly quota is the real limit; these only stop bursts.
+            ["ai-chat"] = Policy(10, TimeSpan.FromMinutes(1)),
+            ["ai-read"] = Policy(60, TimeSpan.FromMinutes(1)),
             ["visits"] = Policy(10, TimeSpan.FromHours(1)),
             ["reviews"] = Policy(5, TimeSpan.FromHours(24)),
             ["service-requests"] = Policy(10, TimeSpan.FromHours(1)),

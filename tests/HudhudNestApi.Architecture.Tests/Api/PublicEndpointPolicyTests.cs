@@ -96,6 +96,11 @@ public sealed class PublicEndpointPolicyTests
             "ListingTranslationsController.Ensure",
             "ListingTranslationsController.EnsureShortStay",
             "ListingTranslationsController.EnsureTitles",
+            // Hudhud AI: guests may ask the assistant (a small stored daily allowance per keyed client hash, "ai-chat"
+            // rate limit); it only runs the same public search an anonymous visitor can run and stores nothing for guests.
+            "AiController.Status",
+            "AiController.Usage",
+            "AiController.Send",
 
             // UTM / Attribution (Phase 2): recording a property view or a contact/lead action
             // that followed a (possibly attributed) link — same rationale as TrackShareEvent

@@ -54,6 +54,7 @@ public sealed class DeleteUserCommandHandler
     private readonly IAuditLogService _auditLogs;
     private readonly ILogger<DeleteUserCommandHandler> _logger;
     private readonly HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository? _newsletter;
+    private readonly HudhudNestApi.Application.Ai.IAiConversationRepository? _aiConversations;
 
     public DeleteUserCommandHandler(
         IDeleteUserIdentityService identity,
@@ -67,9 +68,11 @@ public sealed class DeleteUserCommandHandler
         IUnitOfWork unitOfWork,
         IAuditLogService auditLogs,
         ILogger<DeleteUserCommandHandler> logger,
-        HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository? newsletter = null)
+        HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository? newsletter = null,
+        HudhudNestApi.Application.Ai.IAiConversationRepository? aiConversations = null)
     {
         _newsletter = newsletter;
+        _aiConversations = aiConversations;
         _identity = identity;
         _login = login;
         _accounts = accounts;
@@ -347,6 +350,15 @@ public sealed class DeleteUserCommandHandler
                         now);
                     subscription.EraseEmail(HudhudNestApi.Domain.Enums.ConsentMethod.AccountDeletion, now);
                 }
+            }
+
+            /*
+             * Hudhud AI: the assistant conversations are the person's own words and are not kept for anything,
+             * so they go with the account (messages cascade), in the same transaction.
+             */
+            if (_aiConversations is not null)
+            {
+                await _aiConversations.DeleteAllForUserAsync(account.Id, cancellationToken);
             }
 
             account.Anonymize(now);
