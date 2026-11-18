@@ -93,6 +93,17 @@ e-mail addresses, numbers and tokens already removed. A spike on one `appVersion
 release back or hotfix; a spike of `chunk` errors usually means users hold an old build after a deploy. Details of what
 is and is not collected: `docs/privacy/analytics-inventory.md`.
 
+## HudhudNestAiModelFailing
+
+Severity ticket. More than half of the calls to the self-hosted Hudhud AI model failed in 15 minutes
+(`hudhudnest_ai_model_calls_total`, labelled by `outcome`). Users still get answers: every failed call falls back to the
+rule-based understanding (`hudhudnest_ai_intents_total{source="RulesAfterModelFailure"}`). By outcome: `Overloaded`
+means all slots were busy (raise `HudhudAi__Model__MaxConcurrency` only together with llama-server `--parallel`, or move
+to the larger server); `Timeout` means the host is too slow for `HudhudAi__Model__TimeoutSeconds`; `Transient` or
+`Permanent` usually means the host is down, its key changed or TLS failed (check `journalctl -u llama-server` and
+`journalctl -u caddy` on the host, see `ops/hudhud-ai-inference/README.md`); `InvalidOutput` means the model answered
+outside the schema (a model or llama.cpp change). To stop the calls at once, set `HudhudAi__ModelMode=Off` on Render.
+
 ## HudhudNestApiTelemetryMissing
 
 Severity ticket. No request metrics reached Prometheus for 30 minutes. Either the API is down/asleep, or export is

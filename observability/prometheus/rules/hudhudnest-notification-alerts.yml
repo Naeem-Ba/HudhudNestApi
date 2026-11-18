@@ -52,3 +52,16 @@ groups:
         annotations:
           summary: The app is reporting many unhandled errors
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestclienterrorselevated
+
+      # Hudhud AI Stage 1: the self-hosted model is failing for most calls. Users are not blocked (the rules answer
+      # instead), so this is a ticket, not a page. Silent while no model is configured (no calls at all).
+      - alert: HudhudNestAiModelFailing
+        expr: |
+          sum(increase(hudhudnest_ai_model_calls_total{outcome!="Ok"}[15m])) > 5
+          and
+          sum(increase(hudhudnest_ai_model_calls_total{outcome!="Ok"}[15m])) > 0.5 * sum(increase(hudhudnest_ai_model_calls_total[15m]))
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: The Hudhud AI model host fails most requests; the assistant is answering with rules only
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestaimodelfailing

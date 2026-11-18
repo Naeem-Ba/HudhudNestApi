@@ -17,6 +17,7 @@ public sealed class AlertedMetricsTests
     [InlineData("hudhudnest.rate_limiter.fail_closed", null)]
     [InlineData("hudhudnest.redis.feature_degraded", "feature")]
     [InlineData("hudhudnest.client.errors", "kind")]
+    [InlineData("hudhudnest.ai.model.calls", "outcome")]
     public void Alerted_counter_is_unitless_and_labelled(string instrumentName, string? label)
     {
         var seen = new List<(string Unit, string[] Tags)>();
@@ -36,6 +37,7 @@ public sealed class AlertedMetricsTests
         ApplicationTelemetry.RecordRateLimiterFailClosed();
         ApplicationTelemetry.RecordRedisFeatureDegraded("rate_limit_fallback");
         ApplicationTelemetry.RecordClientError("js", "web");
+        ApplicationTelemetry.RecordAiModelCall("Timeout", 1, null);
 
         var measurement = Assert.Single(seen);
         Assert.Equal(string.Empty, measurement.Unit);

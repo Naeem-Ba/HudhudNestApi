@@ -28,4 +28,8 @@
     <ProjectReference Include="..\..\HudhudNestApi.Domain\HudhudNestApi.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Ai\Eval\eval-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
