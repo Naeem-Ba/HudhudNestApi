@@ -36,6 +36,16 @@ public static class RefreshTokenCookie
 {
     public const string Name = "refresh_token";
 
+    /// <summary>
+    /// A readable companion of the refresh cookie that carries no secret, only "1": the web app reads it at start-up
+    /// and skips asking POST /api/auth/refresh when it is absent and it has no other sign of a session (UI performance
+    /// audit 2026-11-17: that check cost a first-time visitor ~0.3 s before the first paint). Same lifetime as the
+    /// refresh cookie, set and cleared with it. Path=/ so the page can read it; on the deployed site it arrives through
+    /// the same-origin auth proxy, so it is a first-party cookie there. A missing marker never signs anyone out by itself:
+    /// the app still asks whenever its own session hint says "yes".
+    /// </summary>
+    public const string MarkerName = "hn_session";
+
     private const string Path = "/api/auth";
 
     public static void Attach(HttpResponse response, string refreshToken, int refreshTokenDays)
@@ -49,6 +59,7 @@ public static class RefreshTokenCookie
             Expires = DateTimeOffset.UtcNow.AddDays(refreshTokenDays),
             Extensions = { "Partitioned" }
         });
+        response.Cookies.Append(MarkerName, "1", MarkerOptions(DateTimeOffset.UtcNow.AddDays(refreshTokenDays)));
     }
 
     /// <summary>
@@ -79,5 +90,15 @@ public static class RefreshTokenCookie
             SameSite = SameSiteMode.None,
             Extensions = { "Partitioned" }
         });
+        response.Cookies.Delete(MarkerName, MarkerOptions(expires: null));
     }
+
+    private static CookieOptions MarkerOptions(DateTimeOffset? expires) => new()
+    {
+        HttpOnly = false,
+        Secure = true,
+        SameSite = SameSiteMode.Lax,
+        Path = "/",
+        Expires = expires
+    };
 }
