@@ -11,6 +11,15 @@ public sealed class VisitRequestConfiguration : IEntityTypeConfiguration<VisitRe
         builder.ToTable("VisitRequests");
         builder.HasKey(v => v.Id);
 
+        // Optimistic concurrency (platform audit 2026-11-18, HN-11; QA Phase 11/12 D07): a confirm and a cancel of the same visit at once used to both succeed, the last write silently winning.
+        // Same xmin mapping as ServiceProvider/ValuationInquiry: Postgres system column, no new
+        // column; the loser gets DbUpdateConcurrencyException, which the middleware answers 409
+        // CONCURRENCY_CONFLICT.
+        builder.Property<uint>("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsRowVersion();
+
         builder.Property(v => v.VisitorName).IsRequired().HasMaxLength(150);
         builder.Property(v => v.VisitorPhone).IsRequired().HasMaxLength(30);
         builder.Property(v => v.VisitorNote).HasMaxLength(500);

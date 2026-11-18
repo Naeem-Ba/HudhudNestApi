@@ -145,7 +145,8 @@ public sealed class Phase18FixTests
             new UploadServiceRequestDocumentCommand(request.Id, requesterId, new MemoryStream(png), "a.png", "image/png", png.Length),
             default));
 
-        storage.Verify(s => s.DeleteImageAsync("svc-public-id", It.IsAny<CancellationToken>()), Times.Once);
+        // HN-04: the document was stored privately, so the cleanup deletes the private file.
+        storage.Verify(s => s.DeletePrivateImageAsync("svc-public-id", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     // ── helpers ──────────────────────────────────────────────────
@@ -156,6 +157,9 @@ public sealed class Phase18FixTests
         storage.Setup(x => x.UploadImageAsync(
                 It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(MediaUploadResult.Success("https://media.example/doc", publicId));
+        storage.Setup(x => x.UploadPrivateImageAsync(
+                It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MediaUploadResult.Success("https://media.example/image/private/doc", publicId));
         return storage;
     }
 

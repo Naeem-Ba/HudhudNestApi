@@ -12,6 +12,15 @@ public sealed class ServiceRequestConfiguration : IEntityTypeConfiguration<Servi
         builder.ToTable("ServiceRequests");
         builder.HasKey(r => r.Id);
 
+        // Optimistic concurrency (platform audit 2026-11-18, HN-11; QA Phase 11/12 D07): two parallel status changes (provider completes while the customer cancels, or a double tap) used to both succeed and write two history rows.
+        // Same xmin mapping as ServiceProvider/ValuationInquiry: Postgres system column, no new
+        // column; the loser gets DbUpdateConcurrencyException, which the middleware answers 409
+        // CONCURRENCY_CONFLICT.
+        builder.Property<uint>("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsRowVersion();
+
         builder.Property(r => r.RequestNumber).IsRequired().HasMaxLength(20);
 
         builder.Property(r => r.Category)

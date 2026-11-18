@@ -6,6 +6,7 @@ using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Listings.Services;
 using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Notifications.Enums;
@@ -40,6 +41,7 @@ public sealed class UpdatePropertyCommandHandler
     private readonly IListingQuotaGuard _quotaGuard;
     private readonly IAgencyRepository _agencies;
     private readonly IListingLocationApplier? _locationApplier;
+    private readonly IPropertyImageRepository? _images;
 
     public UpdatePropertyCommandHandler(
         IPropertyRepository repo,
@@ -54,9 +56,11 @@ public sealed class UpdatePropertyCommandHandler
         ILogger<UpdatePropertyCommandHandler> logger,
         IListingQuotaGuard quotaGuard,
         IAgencyRepository agencies,
-        IListingLocationApplier? locationApplier = null)
+        IListingLocationApplier? locationApplier = null,
+        IPropertyImageRepository? images = null)
     {
         _locationApplier = locationApplier;
+        _images = images;
         _quotaGuard = quotaGuard;
         _agencies = agencies;
         _repo = repo;
@@ -218,12 +222,20 @@ public sealed class UpdatePropertyCommandHandler
         }
 
         if (request.Status.HasValue)
+        {
+            property.EnsureOwnerMayChangeStatusTo(request.Status.Value);
             property.ChangeStatus(request.Status.Value);
+        }
 
         if (request.IsPublished.HasValue)
         {
+            // Same rule as PATCH /publish (HN-09): photo required, publication window started.
             if (request.IsPublished.Value && !property.IsPublished)
-                property.Publish();
+            {
+                var hasImages = _images is not null
+                    && await _images.CountImagesAsync(property.Id, cancellationToken) > 0;
+                ListingPublication.Publish(property, hasImages, DateTime.UtcNow);
+            }
             else if (!request.IsPublished.Value && property.IsPublished)
                 property.Unpublish();
         }

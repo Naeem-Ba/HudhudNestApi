@@ -1,9 +1,9 @@
 using MediatR;
-using FluentValidation.Results;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Listings.Services;
 using HudhudNestApi.Domain.Listings;
 
 namespace HudhudNestApi.Application.Listings.Commands.PublishProperty;
@@ -42,24 +42,8 @@ public sealed class PublishPropertyCommandHandler
         if (property.IsPublished)
             return;
 
-        // Before the image check: a taken-down or expired listing needs a different action, not photos.
-        property.EnsureCanBePublished();
-
-        if (property.Images.All(image => image.IsDeleted))
-            throw new ValidationException(
-            [
-                new ValidationFailure(
-                    "Images",
-                    "At least one property image is required before publishing.")
-            ]);
-
         var now = DateTime.UtcNow;
-        property.Publish();
-
-        // Publication period now comes from ListingLifecyclePolicy so the scheduler, the
-        // extension flow, and this handler cannot disagree about how long "3 months" is.
-        if (property.ExpiresAt is null || property.ExpiresAt <= now)
-            property.ExpiresAt = now.Add(ListingLifecyclePolicy.PublicationPeriod);
+        ListingPublication.Publish(property, property.Images.Any(image => !image.IsDeleted), now);
 
         _repository.Update(property);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

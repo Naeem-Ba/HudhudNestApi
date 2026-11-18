@@ -458,6 +458,32 @@ public class Property : AuditableEntity
             ClosedAt = DateTime.UtcNow;
     }
 
+    /// <summary>Stable code of the refusal below, translated by the app.</summary>
+    public const string ExpiredExtendOnlyCode = "LISTING_EXPIRED_EXTEND_ONLY";
+
+    /// <summary>
+    /// The status moves an owner may make by editing the listing (platform audit 2026-11-18, HN-10;
+    /// owner decision the same day). Expired is set only by ListingExpiryHostedService and left only
+    /// through a paid extension, so an edit may neither enter it nor leave it. Before this an owner
+    /// could set Expired by hand or put an expired listing back to Available, which stayed hidden
+    /// (ExpiresAt had passed) and made the expiry sweep notify the owner a second time.
+    /// </summary>
+    public void EnsureOwnerMayChangeStatusTo(PropertyStatus newStatus)
+    {
+        if (newStatus == Status)
+            return;
+
+        if (Status == PropertyStatus.Expired)
+            throw new InvalidStateTransitionException(
+                "انتهت مدة نشر هذا الإعلان. جدّد النشر عبر التمديد بدل تغيير حالته.",
+                ExpiredExtendOnlyCode);
+
+        if (newStatus == PropertyStatus.Expired)
+            throw new InvalidStateTransitionException(
+                "حالة \"منتهي\" يضعها النظام عند انتهاء مدة النشر، ولا تُختار يدويًا.",
+                ExpiredExtendOnlyCode);
+    }
+
     /// <summary>Records that the photos of this closed deal were compressed.</summary>
     public void MarkImagesCompacted()
     {
