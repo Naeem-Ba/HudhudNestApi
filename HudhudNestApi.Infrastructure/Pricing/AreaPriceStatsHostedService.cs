@@ -1,6 +1,7 @@
 using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Pricing;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Infrastructure.Repositories;
@@ -118,12 +119,22 @@ public sealed class AreaPriceStatsHostedService : BackgroundService
         return result;
     }
 
+    /// <summary>
+    /// Which listings may feed the statistics: live, located in a governorate, with a positive area given in square
+    /// metres. Area is stored in the unit the owner chose and never converted (see AreaUnit), so a 3-dunum plot read
+    /// as "3 m²" would be dropped or become an outlier: only square-metre listings can give a price per m².
+    /// Public and IQueryable-in/out so the rule can be tested without a database.
+    /// </summary>
+    public static IQueryable<Property> ApplySampleFilter(IQueryable<Property> query, DateTime nowUtc) =>
+        query
+            .Where(Property.OnMarket(nowUtc))
+            .Where(p => p.GovernorateId != null && p.Area != null && p.Area > 0)
+            .Where(p => p.AreaUnit == AreaUnit.SquareMeter);
+
     private static async Task<int> RebuildAsync(AppDbContext db, AreaPriceOptions options, DateTime nowUtc, CancellationToken ct)
     {
         var rates = await PropertyRepository.LoadCurrencyRatesAsync(db, ct);
-        var listings = await db.Properties.AsNoTracking()
-            .Where(Property.OnMarket(nowUtc))
-            .Where(p => p.GovernorateId != null && p.Area != null && p.Area > 0)
+        var listings = await ApplySampleFilter(db.Properties.AsNoTracking(), nowUtc)
             .Select(p => new
             {
                 p.OwnerId,

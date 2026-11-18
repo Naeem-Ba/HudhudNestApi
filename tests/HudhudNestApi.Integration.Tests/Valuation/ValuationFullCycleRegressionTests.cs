@@ -76,9 +76,11 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
             await db.SaveChangesAsync();
         });
 
-        // ── Customer submits (no Property listings exist at all -> zero comparables ->
-        // Office Path is guaranteed, exactly as GetComparableListingsQueryHandler documents:
-        // "no comparables" rather than a Fast Path). ──
+        // A property type is required since the valuation audit (2026-11-17).
+        var propertyTypeId = await _factory.SeedPropertyTypeAsync();
+
+        // ── Customer submits (no area price statistics exist for this new governorate -> no automatic estimate ->
+        // the Office Path is guaranteed). ──
         var customerClient = _factory.AuthedClient(customer.AccessToken);
 
         var createResponse = await customerClient.PostAsJsonAsync("/api/ValuationInquiries", new
@@ -86,8 +88,8 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
             GovernorateId = governorateId,
             DistrictId = (int?)null,
             NeighborhoodId = (int?)null,
-            PropertyTypeId = (int?)null,
-            Area = (decimal?)null,
+            PropertyTypeId = (int?)propertyTypeId,
+            Area = (decimal?)120m,
             Rooms = (int?)null,
             RequestType = "ForSale",
         });
@@ -99,6 +101,8 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
         Assert.Equal(3, created.OfficeMatchCount);
         Assert.True(created.HasMinimumOfficeCoverage);
         Assert.False(created.FastPath.HasComparableListings);
+        Assert.False(created.Estimate.Available);
+        Assert.Equal("not_enough_data", created.Estimate.Reason);
 
         var inquiryId = created.InquiryId;
 
@@ -304,8 +308,9 @@ public sealed class ValuationFullCycleRegressionTests : IClassFixture<ValuationA
     // ignores every other real property on the actual response.
     private sealed record CreateValuationInquiryResponse(
         Guid InquiryId, bool RequiresOfficeValuation, int OfficeMatchCount, bool HasMinimumOfficeCoverage,
-        FastPathPart FastPath);
+        FastPathPart FastPath, EstimatePartOfCreate Estimate);
     private sealed record FastPathPart(bool HasComparableListings);
+    private sealed record EstimatePartOfCreate(bool Available, string? Reason);
     private sealed record StatusResponse(string Status, List<EstimatePart> Estimates);
     private sealed record EstimatePart(Guid InvitationId, Guid AgencyId, decimal EstimatedPrice, bool ContactConsentGiven);
     private sealed record DashboardRow(

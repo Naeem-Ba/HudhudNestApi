@@ -4,113 +4,134 @@ using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Valuation;
 using Moq;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Application.Valuation.Commands.CreateValuationInquiry;
 using HudhudNestApi.Application.Valuation.DTOs;
 using HudhudNestApi.Application.Valuation.Interfaces;
-using HudhudNestApi.Application.Valuation.Queries.GetComparableListings;
 using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Pricing;
 using HudhudNestApi.Domain.Valuation.Entities;
 using HudhudNestApi.Domain.Valuation.Enums;
 
 namespace HudhudNestApi.Application.Tests.Valuation;
 
 /// <summary>
-/// Stage 7 — CreateValuationInquiryCommandHandler's orchestration: which of Stage 3's Fast
-/// Path / Stage 4's office matching run, and how the inquiry's own status ends up reflecting
-/// that ("never left indefinitely pending for something already fully answered" — the same
-/// discipline Stage 5's SLA sweep exists to enforce for everything else). Uses Moq for every
-/// dependency, MockBehavior.Strict, same convention this module's other handler tests use.
+/// CreateValuationInquiryCommandHandler's orchestration: the automatic estimate comes from the area price statistics
+/// (GetPriceEstimateQuery), office matching runs only when that estimate is not available and the office path is on,
+/// and the inquiry's status reflects what happened. Moq, MockBehavior.Strict, like this module's other handler tests.
 /// </summary>
 public sealed class CreateValuationInquiryCommandHandlerTests
 {
     [Fact]
-    public async Task Handle_FastPathFindsThreeOrMoreComparables_CompletesImmediately_NeverRunsOfficeMatching()
+    public async Task Handle_EstimateAvailable_CompletesImmediately_NeverRunsOfficeMatching()
     {
         var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
 
-        var fastPath = new ComparableListingsResult
-        {
-            HasComparableListings = true,
-            ComparableCount = 5,
-            RequiresOfficeValuation = false,
-            MatchLevel = ValuationMatchLevel.Neighborhood,
-        };
-
-        SetupMediator(mediator, fastPath);
+        var estimate = Available();
+        SetupMediator(mediator, estimate);
         inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var command = new CreateValuationInquiryCommand(
-            RequesterId: Guid.NewGuid(), GovernorateId: 1, DistrictId: 10, NeighborhoodId: 100,
-            PropertyTypeId: 2, Area: 120m, Rooms: 3, RequestType: ListingType.ForSale);
-
-        var result = await handler.Handle(command, CancellationToken.None);
+        var result = await handler.Handle(SaleCommand() with { CurrencyCode = "EUR" }, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.Completed, result.Status);
         Assert.False(result.RequiresOfficeValuation);
         Assert.Equal(0, result.OfficeMatchCount);
-        Assert.Same(fastPath, result.FastPath);
+        Assert.Same(estimate, result.Estimate);
 
-        // Office matching must never even be queried once the Fast Path alone answered the
-        // request in full.
-        officeMatching.Verify(
-            x => x.MatchOfficesAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        invitations.Verify(
-            x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        // The estimate is asked for with the inquiry's own data and the chosen currency.
+        mediator.Verify(x => x.Send(
+            It.Is<GetPriceEstimateQuery>(q => q.Kind == PriceKind.Sale && q.GovernorateId == 1 && q.DistrictId == 10
+                && q.PropertyTypeId == 2 && q.AreaSqm == 120m && q.CurrencyCode == "EUR"),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        officeMatching.VerifyNoOtherCalls();
+        invitations.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Handle_FastPathFindsTooFew_RunsOfficeMatching_AndPersistsSelectedInvitations()
+    public async Task Handle_RentRequest_AsksForTheRentEstimate()
+    {
+        var (handler, inquiries, _, _, mediator, unitOfWork) = Build();
+
+        SetupMediator(mediator, Available(kind: PriceKind.Rent));
+        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        await handler.Handle(SaleCommand() with { RequestType = ListingType.ForRent }, CancellationToken.None);
+
+        mediator.Verify(x => x.Send(It.Is<GetPriceEstimateQuery>(q => q.Kind == PriceKind.Rent), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void LegacyFastPath_IsTheSameEstimate_WithItsCurrencyAndNoServerText()
+    {
+        var estimate = Available();
+
+        var legacy = CreateValuationInquiryCommandHandler.ToLegacyFastPath(Guid.NewGuid(), estimate, requiresOffice: false);
+
+        Assert.True(legacy.HasComparableListings);
+        Assert.Equal(estimate.SampleCount, legacy.ComparableCount);
+        Assert.Equal(estimate.Low, legacy.MinPrice);
+        Assert.Equal(estimate.High, legacy.MaxPrice);
+        Assert.Equal(estimate.Mid, legacy.AveragePrice);
+        Assert.Equal(estimate.Mid, legacy.MedianPrice);
+        Assert.Equal("USD", legacy.Source);
+        Assert.Equal(ValuationMatchLevel.District, legacy.MatchLevel);
+        Assert.Null(legacy.Disclaimer);
+        Assert.Null(legacy.Message);
+    }
+
+    [Fact]
+    public void LegacyFastPath_WhenNotAvailable_ShowsNoNumbers()
+    {
+        var legacy = CreateValuationInquiryCommandHandler.ToLegacyFastPath(Guid.NewGuid(), NotAvailable(), requiresOffice: true);
+
+        Assert.False(legacy.HasComparableListings);
+        Assert.Equal(0, legacy.ComparableCount);
+        Assert.Null(legacy.MinPrice);
+        Assert.Null(legacy.AveragePrice);
+        Assert.Equal(string.Empty, legacy.Source);
+        Assert.True(legacy.RequiresOfficeValuation);
+    }
+
+    [Fact]
+    public async Task Handle_EstimateNotAvailable_RunsOfficeMatching_AndPersistsSelectedInvitations()
     {
         var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
 
-        var fastPath = new ComparableListingsResult
-        {
-            HasComparableListings = true, // 1-2 comparables: a limited-data preliminary estimate
-            ComparableCount = 1,
-            RequiresOfficeValuation = true,
-            MatchLevel = ValuationMatchLevel.Neighborhood,
-        };
-
-        SetupMediator(mediator, fastPath);
+        SetupMediator(mediator, NotAvailable());
         inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         var selectedAgencyId = Guid.NewGuid();
-        var officeResult = new OfficeMatchingResult
-        {
-            InquiryId = Guid.NewGuid(), // overwritten by the handler's own inquiry.Id, unused by the assertions below
-            SelectedOffices =
-            [
-                new OfficeMatch
-                {
-                    AgencyId = selectedAgencyId,
-                    MatchLevel = ValuationMatchLevel.District,
-                    Invitation = ValuationOfficeInvitation.Create(selectedAgencyId, Guid.NewGuid(), ValuationMatchLevel.District, DateTime.UtcNow),
-                },
-            ],
-            HasMinimumCoverage = false,
-            InsufficientOfficeCoverage = true,
-            MatchingCompleted = true,
-        };
-
         officeMatching
             .Setup(x => x.MatchOfficesAsync(It.IsAny<Guid>(), 1, 10, 100, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(officeResult);
+            .ReturnsAsync(new OfficeMatchingResult
+            {
+                InquiryId = Guid.NewGuid(),
+                SelectedOffices =
+                [
+                    new OfficeMatch
+                    {
+                        AgencyId = selectedAgencyId,
+                        MatchLevel = ValuationMatchLevel.District,
+                        Invitation = ValuationOfficeInvitation.Create(selectedAgencyId, Guid.NewGuid(), ValuationMatchLevel.District, DateTime.UtcNow),
+                    },
+                ],
+                HasMinimumCoverage = false,
+                InsufficientOfficeCoverage = true,
+                MatchingCompleted = true,
+            });
         invitations
             .Setup(x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var command = new CreateValuationInquiryCommand(
-            RequesterId: null, GovernorateId: 1, DistrictId: 10, NeighborhoodId: 100,
-            PropertyTypeId: null, Area: null, Rooms: null, RequestType: ListingType.ForRent);
-
-        var result = await handler.Handle(command, CancellationToken.None);
+        var result = await handler.Handle(SaleCommand() with { RequesterId = null }, CancellationToken.None);
 
         Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, result.Status);
         Assert.True(result.RequiresOfficeValuation);
+        Assert.False(result.Estimate.Available);
         Assert.Equal(1, result.OfficeMatchCount);
         Assert.False(result.HasMinimumOfficeCoverage);
         Assert.True(result.InsufficientOfficeCoverage);
@@ -124,55 +145,11 @@ public sealed class CreateValuationInquiryCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_NoComparablesAtAll_SkipsMatchedFromListings_GoesStraightToAwaitingOfficeResponses()
-    {
-        var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
-
-        var fastPath = new ComparableListingsResult
-        {
-            HasComparableListings = false,
-            ComparableCount = 0,
-            RequiresOfficeValuation = true,
-            MatchLevel = ValuationMatchLevel.Governorate,
-        };
-
-        SetupMediator(mediator, fastPath);
-        inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
-
-        officeMatching
-            .Setup(x => x.MatchOfficesAsync(It.IsAny<Guid>(), 1, null, null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OfficeMatchingResult
-            {
-                InquiryId = Guid.NewGuid(),
-                SelectedOffices = [],
-                HasMinimumCoverage = false,
-                InsufficientOfficeCoverage = true,
-                MatchingCompleted = true,
-            });
-
-        var command = new CreateValuationInquiryCommand(
-            RequesterId: null, GovernorateId: 1, DistrictId: null, NeighborhoodId: null,
-            PropertyTypeId: null, Area: null, Rooms: null, RequestType: ListingType.ForSale);
-
-        var result = await handler.Handle(command, CancellationToken.None);
-
-        // Pending -> AwaitingOfficeResponses directly (no MarkMatchedFromListings call, since
-        // there was nothing to mark) is itself a valid domain transition -- if it were not,
-        // this would already have thrown DomainException instead of returning.
-        Assert.Equal(ValuationInquiryStatus.AwaitingOfficeResponses, result.Status);
-        Assert.Equal(0, result.OfficeMatchCount);
-        // No AddRangeAsync setup exists on the Strict `invitations` mock for an empty
-        // selection -- reaching it would already throw.
-    }
-
-    [Fact]
     public async Task Handle_OfficeMatchIncludesNeighboringGovernorate_SetsDisclosureFlag()
     {
         var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build();
 
-        var fastPath = new ComparableListingsResult { HasComparableListings = false, RequiresOfficeValuation = true };
-        SetupMediator(mediator, fastPath);
+        SetupMediator(mediator, NotAvailable());
         inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
@@ -197,57 +174,54 @@ public sealed class CreateValuationInquiryCommandHandlerTests
             });
         invitations.Setup(x => x.AddRangeAsync(It.IsAny<IEnumerable<ValuationOfficeInvitation>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
-        var command = new CreateValuationInquiryCommand(
-            RequesterId: null, GovernorateId: 1, DistrictId: null, NeighborhoodId: null,
-            PropertyTypeId: null, Area: null, Rooms: null, RequestType: ListingType.ForSale);
-
-        var result = await handler.Handle(command, CancellationToken.None);
+        var result = await handler.Handle(
+            SaleCommand() with { DistrictId = null, NeighborhoodId = null }, CancellationToken.None);
 
         Assert.True(result.MatchedNeighboringGovernorate);
     }
 
-    // Comprehensive audit 2026-11-17: no office can see or answer an invitation yet, so while the office path is off a
-    // request that needs offices invites nobody and is closed at once.
+    // While no office can see or answer an invitation, a request is never sent to offices: it is completed when the
+    // estimate answered it and closed at once when it did not.
     [Theory]
     [InlineData(true, ValuationInquiryStatus.Completed)]
     [InlineData(false, ValuationInquiryStatus.Expired)]
-    public async Task Handle_OfficePathOff_InvitesNoOffice_AndClosesTheRequestAtOnce(bool hasComparables, ValuationInquiryStatus expected)
+    public async Task Handle_OfficePathOff_InvitesNoOffice_AndClosesTheRequestAtOnce(bool estimateAvailable, ValuationInquiryStatus expected)
     {
         var (handler, inquiries, invitations, officeMatching, mediator, unitOfWork) = Build(officePathEnabled: false);
 
-        var fastPath = new ComparableListingsResult
-        {
-            HasComparableListings = hasComparables,
-            ComparableCount = hasComparables ? 2 : 0,
-            RequiresOfficeValuation = true,
-            MatchLevel = ValuationMatchLevel.Neighborhood,
-        };
-
-        SetupMediator(mediator, fastPath);
+        SetupMediator(mediator, estimateAvailable ? Available() : NotAvailable());
         inquiries.Setup(x => x.AddAsync(It.IsAny<ValuationInquiry>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         unitOfWork.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
-        var command = new CreateValuationInquiryCommand(
-            RequesterId: Guid.NewGuid(), GovernorateId: 1, DistrictId: 10, NeighborhoodId: 100,
-            PropertyTypeId: 2, Area: 120m, Rooms: 3, RequestType: ListingType.ForSale);
-
-        var result = await handler.Handle(command, CancellationToken.None);
+        var result = await handler.Handle(SaleCommand(), CancellationToken.None);
 
         Assert.Equal(expected, result.Status);
-        Assert.True(result.RequiresOfficeValuation);
+        Assert.Equal(!estimateAvailable, result.RequiresOfficeValuation);
         Assert.False(result.OfficePathAvailable);
         Assert.Equal(0, result.OfficeMatchCount);
-        // Strict mocks: any office matching or invitation write would throw; verify it explicitly too.
         officeMatching.VerifyNoOtherCalls();
         invitations.VerifyNoOtherCalls();
     }
 
     // ── Helpers ──────────────────────────────────────────────────
 
-    private static void SetupMediator(Mock<IMediator> mediator, ComparableListingsResult fastPath)
+    private static CreateValuationInquiryCommand SaleCommand() => new(
+        RequesterId: Guid.NewGuid(), GovernorateId: 1, DistrictId: 10, NeighborhoodId: 100,
+        PropertyTypeId: 2, Area: 120m, Rooms: 3, RequestType: ListingType.ForSale);
+
+    private static PriceEstimateDto Available(PriceKind kind = PriceKind.Sale) => new(
+        true, null, kind, "USD", 96_000m, 120_000m, 150_000m, 800m, 1_000m, 1_250m, 12,
+        nameof(EstimateBasis.DistrictAndType), nameof(EstimateConfidence.Low),
+        new DateTime(2026, 11, 18, 6, 0, 0, DateTimeKind.Utc), new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc),
+        new DateTime(2026, 11, 17, 0, 0, 0, DateTimeKind.Utc));
+
+    private static PriceEstimateDto NotAvailable() => new(
+        false, "not_enough_data", PriceKind.Sale, "USD", null, null, null, null, null, null, 0, null, null, null, null, null);
+
+    private static void SetupMediator(Mock<IMediator> mediator, PriceEstimateDto estimate)
         => mediator
-            .Setup(x => x.Send(It.IsAny<GetComparableListingsQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fastPath);
+            .Setup(x => x.Send(It.IsAny<GetPriceEstimateQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(estimate);
 
     private static (
         CreateValuationInquiryCommandHandler Handler,

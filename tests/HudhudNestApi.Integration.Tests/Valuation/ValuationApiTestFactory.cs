@@ -144,6 +144,19 @@ public sealed class ValuationApiTestFactory : WebApplicationFactory<Program>
             return new SeededUser(identityId, email, token);
         });
 
+    /// <summary>A property type for requests that must name one (required since the valuation audit 2026-11-17).
+    /// The lookup catalog is cached, so the cache is dropped after the insert.</summary>
+    public Task<int> SeedPropertyTypeAsync() =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var type = PropertyType.Create($"valuation-test-{Guid.NewGuid():N}", "شقة", "Apartment", "Residential");
+            db.PropertyTypes.Add(type);
+            await db.SaveChangesAsync();
+            await services.GetRequiredService<ICommonLookupService>().RefreshAllAsync();
+            return type.Id;
+        });
+
     public Task<int> SeedGovernorateAsync() =>
         InScopeAsync(async services =>
         {

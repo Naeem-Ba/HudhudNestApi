@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Valuation.DTOs;
 using HudhudNestApi.Application.Valuation.Interfaces;
-using HudhudNestApi.Application.Valuation.Queries.GetComparableListings;
+using HudhudNestApi.Application.Listings.Currencies;
+using HudhudNestApi.Application.Pricing;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Pricing;
 using HudhudNestApi.Domain.Valuation.Entities;
 using HudhudNestApi.Domain.Valuation.Enums;
 
@@ -25,6 +27,11 @@ namespace HudhudNestApi.Application.Valuation.Commands.CreateValuationInquiry;
 /// live request"). Stage 7 (Customer UI) is where that stops being deferrable: a customer-
 /// facing UI has nothing to submit to without it.
 ///
+/// The automatic estimate is the area price statistics (GetPriceEstimateQuery, the same numbers as
+/// GET /api/price-estimates): price per m² in one currency, duplicates and outliers removed, a minimum sample from
+/// several owners, a confidence level and the data dates. It replaced the old comparable-listings fast path, which
+/// averaged raw asking prices across currencies and area units and called three of them a complete valuation.
+///
 /// RequesterId is nullable and resolved by the caller (the Controller) from the auth token —
 /// null for an anonymous visitor, exactly like ValuationInquiry.RequesterId's own design.
 /// </summary>
@@ -36,7 +43,8 @@ public sealed record CreateValuationInquiryCommand(
     int? PropertyTypeId,
     decimal? Area,
     int? Rooms,
-    ListingType RequestType) : IRequest<CreateValuationInquiryResultDto>;
+    ListingType RequestType,
+    string? CurrencyCode = null) : IRequest<CreateValuationInquiryResultDto>;
 
 public sealed class CreateValuationInquiryCommandValidator : AbstractValidator<CreateValuationInquiryCommand>
 {
@@ -49,8 +57,23 @@ public sealed class CreateValuationInquiryCommandValidator : AbstractValidator<C
         RuleFor(x => x.GovernorateId)
             .GreaterThan(0).WithMessage("لا يمكن إنشاء طلب تقييم بلا محافظة.");
 
+        // Sale or rent only: the estimate is a sale price or a monthly rent, and "both" matched almost no listing.
         RuleFor(x => x.RequestType)
-            .IsInEnum().WithMessage("نوع الطلب غير معروف.");
+            .Must(t => t is ListingType.ForSale or ListingType.ForRent)
+            .WithMessage("نوع الطلب يجب أن يكون بيعاً أو إيجاراً.");
+
+        // Without a type and a size the estimate would mix villas, flats and land of any size.
+        RuleFor(x => x.PropertyTypeId)
+            .NotNull().WithMessage("نوع العقار مطلوب.");
+
+        RuleFor(x => x.Area)
+            .NotNull().WithMessage("المساحة مطلوبة.")
+            .GreaterThan(0).WithMessage("المساحة يجب أن تكون أكبر من صفر.")
+            .LessThanOrEqualTo(100_000).WithMessage("المساحة أكبر من الحد المسموح.");
+
+        RuleFor(x => x.CurrencyCode)
+            .Must(SearchCurrencies.IsSupported).WithMessage(SearchCurrencies.UnsupportedMessage)
+            .When(x => !string.IsNullOrWhiteSpace(x.CurrencyCode));
 
         // The ids come from an anonymous caller. Unknown ones passed this validator and failed at
         // the foreign key as a 500, and area/rooms had no upper bound (QA Phase 11, P11-D02).
@@ -65,8 +88,6 @@ public sealed class CreateValuationInquiryCommandValidator : AbstractValidator<C
             .MustAsync(async (id, ct) => (await lookups.GetPropertyTypeCatalogAsync(ct)).Any(t => t.Id == id))
             .When(x => x.PropertyTypeId is > 0)
             .WithMessage("نوع العقار غير معروف.");
-
-        RuleFor(x => x.Area).WithinAreaRange();
 
         RuleFor(x => x.Rooms)
             .InclusiveBetween(1, 50)
@@ -127,58 +148,45 @@ public sealed class CreateValuationInquiryCommandHandler
 
         await _inquiries.AddAsync(inquiry, ct);
 
-        // Reuses GetComparableListingsQueryHandler as-is (Stage 3) via a nested mediator
-        // dispatch rather than re-implementing its logic here — the one deliberate exception
-        // to this codebase's "handlers never call other handlers" convention, chosen because
-        // duplicating Stage 3's business rules (area tolerance, minimum-3 threshold, messages)
-        // in a second place is a worse outcome than one clean, explicit exception to that norm.
-        var fastPath = await _mediator.Send(
-            new GetComparableListingsQuery(
-                InquiryId: inquiry.Id,
-                PropertyTypeId: inquiry.PropertyTypeId,
-                Area: inquiry.Area,
+        // Nested mediator dispatch instead of a second copy of the estimate rules — the one deliberate exception to
+        // this codebase's "handlers never call other handlers" convention, chosen because two diverging estimate
+        // methods is the worse outcome (that is exactly what the old fast path was).
+        var estimate = await _mediator.Send(
+            new GetPriceEstimateQuery(
+                Kind: inquiry.RequestType == ListingType.ForRent ? PriceKind.Rent : PriceKind.Sale,
                 GovernorateId: inquiry.GovernorateId,
                 DistrictId: inquiry.DistrictId,
-                NeighborhoodId: inquiry.NeighborhoodId,
-                ListingType: inquiry.RequestType),
+                PropertyTypeId: inquiry.PropertyTypeId,
+                AreaSqm: inquiry.Area!.Value,
+                CurrencyCode: request.CurrencyCode),
             ct);
+
+        var requiresOffice = !estimate.Available;
 
         var result = new CreateValuationInquiryResultDto
         {
             InquiryId = inquiry.Id,
             ExpiresAt = inquiry.ExpiresAt,
-            FastPath = fastPath,
-            RequiresOfficeValuation = fastPath.RequiresOfficeValuation,
+            Estimate = estimate,
+            FastPath = ToLegacyFastPath(inquiry.Id, estimate, requiresOffice),
+            RequiresOfficeValuation = requiresOffice,
             OfficePathAvailable = _options.OfficePathEnabled,
         };
 
-        if (fastPath.HasComparableListings)
+        if (estimate.Available)
         {
+            // The estimate answered the request; nothing else will ever move it forward, so it finishes here
+            // rather than sitting open for 24h only to be swept and "expired".
             inquiry.MarkMatchedFromListings(now);
-        }
-
-        if (!fastPath.RequiresOfficeValuation)
-        {
-            // 3+ comparables already answered the request in full. Nothing else will ever
-            // move this inquiry forward, so it must finish here rather than sit at
-            // MatchedFromListings for up to 24h only to be swept and "expired" by Stage 5 for
-            // a request that was, in truth, already fully answered.
             inquiry.MarkCompleted(now);
         }
         else if (!_options.OfficePathEnabled)
         {
-            // No office can answer yet (see ValuationOptions). The customer has already seen the limited estimate, or
-            // that there is none, so close the request now instead of leaving it to expire in 24h with a notification
-            // about answers that were never requested.
-            if (fastPath.HasComparableListings)
-            {
-                inquiry.MarkCompleted(now);
-            }
-            else
-            {
-                inquiry.Expire(now);
-                inquiry.MarkExpiryNotified(now);
-            }
+            // No estimate and no office can answer yet (see ValuationOptions): the customer has already been told,
+            // so close the request now instead of leaving it to expire in 24h with a notification about answers
+            // that were never requested.
+            inquiry.Expire(now);
+            inquiry.MarkExpiryNotified(now);
         }
         else
         {
@@ -207,12 +215,32 @@ public sealed class CreateValuationInquiryCommandHandler
         await _unitOfWork.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Valuation inquiry created. InquiryId={InquiryId}, Status={Status}, RequiresOfficeValuation={RequiresOfficeValuation}, OfficeMatchCount={OfficeMatchCount}",
+            "Valuation inquiry created. InquiryId={InquiryId}, Status={Status}, EstimateAvailable={EstimateAvailable}, EstimateReason={EstimateReason}, OfficeMatchCount={OfficeMatchCount}",
             inquiry.Id,
             inquiry.Status,
-            fastPath.RequiresOfficeValuation,
+            estimate.Available,
+            estimate.Reason,
             result.OfficeMatchCount);
 
         return result;
     }
+
+    /// <summary>The estimate in the response shape app versions released before <c>Estimate</c> still read.</summary>
+    public static ComparableListingsResult ToLegacyFastPath(Guid inquiryId, PriceEstimateDto estimate, bool requiresOffice) =>
+        new()
+        {
+            InquiryId = inquiryId,
+            HasComparableListings = estimate.Available,
+            ComparableCount = estimate.Available ? estimate.SampleCount : 0,
+            MinPrice = estimate.Low,
+            MaxPrice = estimate.High,
+            AveragePrice = estimate.Mid,
+            MedianPrice = estimate.Mid,
+            IsPreliminary = estimate.Available,
+            RequiresOfficeValuation = requiresOffice,
+            MatchLevel = estimate.Basis is nameof(EstimateBasis.DistrictAndType) or nameof(EstimateBasis.District)
+                ? ValuationMatchLevel.District
+                : ValuationMatchLevel.Governorate,
+            Source = estimate.Available ? estimate.CurrencyCode : string.Empty,
+        };
 }

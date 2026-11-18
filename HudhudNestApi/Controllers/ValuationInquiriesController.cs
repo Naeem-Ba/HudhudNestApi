@@ -49,7 +49,8 @@ public sealed class ValuationInquiriesController : ControllerBase
                 PropertyTypeId: request.PropertyTypeId,
                 Area: request.Area,
                 Rooms: request.Rooms,
-                RequestType: request.RequestType),
+                RequestType: request.RequestType,
+                CurrencyCode: request.CurrencyCode),
             ct);
 
         return StatusCode(StatusCodes.Status201Created, result);
@@ -119,7 +120,8 @@ public sealed record CreateValuationInquiryRequest(
     int? PropertyTypeId,
     decimal? Area,
     int? Rooms,
-    ListingType RequestType);
+    ListingType RequestType,
+    string? CurrencyCode = null);
 
 /// <summary>Request body for POST /api/ValuationInquiries/{inquiryId}/consent.</summary>
 public sealed record SubmitValuationContactConsentRequest(
