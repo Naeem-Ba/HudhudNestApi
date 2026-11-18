@@ -98,6 +98,57 @@ public sealed record UpdatePropertyCommand(
     List<string>? ClearFields = null
 ) : IRequest<bool>
 {
+    /// <summary>
+    /// An edit that changes nothing but the status, so every status change, whichever endpoint it came
+    /// through, runs the same rules (Expired is system-only, listing-type fit, quota on reopening,
+    /// distribution event, notifications).
+    /// </summary>
+    public static UpdatePropertyCommand StatusOnly(Guid propertyId, Guid requestingUserId, PropertyStatus status)
+        => new(
+            PropertyId: propertyId,
+            RequestingUserId: requestingUserId,
+            Title: null,
+            Description: null,
+            Street: null,
+            City: null,
+            Region: null,
+            CountryCode: null,
+            PostalCode: null,
+            GovernorateId: null,
+            DistrictId: null,
+            DistrictText: null,
+            NeighborhoodId: null,
+            NeighborhoodText: null,
+            PropertyTypeId: null,
+            Latitude: null,
+            Longitude: null,
+            ColdRent: null,
+            WarmRent: null,
+            PurchasePrice: null,
+            Deposit: null,
+            AdditionalCosts: null,
+            CurrencyCode: null,
+            Rooms: null,
+            Area: null,
+            AreaUnit: null,
+            Floor: null,
+            TotalFloors: null,
+            RentalStartDate: null,
+            RentalEndDate: null,
+            RentalDurationType: null,
+            LegalStatus: null,
+            FurnishingStatus: null,
+            HasBalcony: null,
+            HasElevator: null,
+            HasParkingSpace: null,
+            HeatingType: null,
+            Status: status,
+            Condition: null,
+            EnergyEfficiency: null,
+            AvailableFrom: null,
+            ExpiresAt: null,
+            IsPublished: null);
+
     /// <summary>The fields an edit may empty: nullable on the listing and never required by a listing type.</summary>
     public static readonly IReadOnlySet<string> ClearableFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {

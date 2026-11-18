@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Listings.Commands.ChangePropertyStatus;
+using HudhudNestApi.Domain.Enums;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -489,6 +491,39 @@ public sealed class PropertiesController : ControllerBase
         var result = await _mediator.Send(new GetSocialPerformanceQuery(propertyId, fromUtc, toUtc), ct);
         return Ok(result);
     }
+
+    // ── PATCH /api/properties/{id}/status ────────────────────────
+    // Reserved / back to Available / Sold / Rented / Archived, by the listing's publisher or by the owner
+    // of the office the listing belongs to. Same rules as a status change through PUT (409 with a code
+    // when Expired is involved or the status does not fit the listing type, 422 when reopening a closed
+    // deal exceeds the plan quota).
+    [HttpPatch("{id:guid}/status")]
+    [Authorize]
+    [ProducesResponseType(typeof(ChangePropertyStatusResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [EnableRateLimiting("user-write")]
+    public async Task<IActionResult> ChangeStatus(
+        Guid id,
+        [FromBody] ChangePropertyStatusRequest request,
+        CancellationToken ct)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        if (request?.Status is not { } status)
+            return BadRequest(new { message = "Status is required." });
+
+        var result = await _mediator.Send(
+            new ChangePropertyStatusCommand(id, userId.Value, status, GetClientIp()), ct);
+
+        return Ok(result);
+    }
+
+    public sealed record ChangePropertyStatusRequest(PropertyStatus? Status);
 
     // ── PATCH /api/properties/{id}/confirm-availability ─────────
     // Phase-0, Task 2 — single-tap "still available?" confirmation.
