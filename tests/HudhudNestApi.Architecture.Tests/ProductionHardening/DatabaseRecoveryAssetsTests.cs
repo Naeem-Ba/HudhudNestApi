@@ -54,6 +54,19 @@ public sealed class DatabaseRecoveryAssetsTests
     }
 
     [Fact]
+    public void Backup_row_counts_must_come_from_the_same_snapshot_as_the_archive()
+    {
+        // Counting after pg_dump on a live database made the manifest run ahead of the archive whenever a row was
+        // inserted in between, failing the restore drill with "Row-count mismatch" (production gate run 44495890081).
+        var backup = Read("scripts/database/backup-postgres.sh");
+
+        Assert.Contains("pg_export_snapshot()", backup);
+        Assert.Contains("--snapshot=\"${SNAPSHOT_ID}\"", backup);
+        Assert.Contains("REPEATABLE READ", backup);
+        Assert.DoesNotContain("psql -X -v ON_ERROR_STOP=1 -tAc \"SELECT COUNT(*)", backup);
+    }
+
+    [Fact]
     public void Recovery_workflows_must_not_ignore_failures_or_publish_database_archives()
     {
         foreach (var path in new[] { ".github/workflows/database-backup.yml", ".github/workflows/database-restore-drill.yml" })
