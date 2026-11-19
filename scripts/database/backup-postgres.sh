@@ -72,13 +72,47 @@ APPLICATION_COMMIT_SHA="${APPLICATION_COMMIT_SHA:-${GITHUB_SHA:-unknown}}"
 # PostgreSQL 17's pg_dump (production's server major version, and the
 # recovery-toolbox's pg_dump version -- see ci/Dockerfile.database-recovery)
 # via the official PostgreSQL 17 documentation for pg_dump.
-log "Creating PostgreSQL custom-format backup ${BACKUP_ID}."
+# One snapshot for the archive AND the row-count manifest.
+#
+# The manifest's row counts are what the restore drill compares the restored
+# database against. They used to be read with separate `SELECT COUNT(*)`
+# statements AFTER pg_dump had finished, so on a live database any row inserted
+# in between (Notifications, AuditLogs, RefreshTokens... change all the time)
+# made the manifest say N+1 while the archive held N, and the drill failed with
+# "Row-count mismatch" although nothing was wrong with the backup (production
+# gate run 44495890081: Notifications expected 28, got 27). Reproduced locally
+# with a writer inserting into a critical table during the backup: the manifest
+# was 39-84 rows ahead of the archive every time.
+#
+# Fix: hold one REPEATABLE READ transaction open, export its snapshot, hand that
+# snapshot to pg_dump (--snapshot) and take the counts inside the same
+# transaction. pg_dump and the counts then see exactly the same data.
+coproc SNAPSHOT_SESSION { psql -X -q -v ON_ERROR_STOP=1 -tA; }
+SNAPSHOT_PID="${SNAPSHOT_SESSION_PID}"
+# Closing the session on any exit path also frees the snapshot on the server.
+close_snapshot_session() {
+  if [ -n "${SNAPSHOT_PID:-}" ] && kill -0 "${SNAPSHOT_PID}" 2>/dev/null; then
+    printf 'ROLLBACK;\n\\q\n' >&"${SNAPSHOT_SESSION[1]}" 2>/dev/null || true
+    kill "${SNAPSHOT_PID}" 2>/dev/null || true
+  fi
+}
+trap 'close_snapshot_session; cleanup' EXIT INT TERM
+
+printf 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snapshot();\n' >&"${SNAPSHOT_SESSION[1]}"
+SNAPSHOT_ID=""
+IFS= read -r -t 60 SNAPSHOT_ID <&"${SNAPSHOT_SESSION[0]}" || true
+SNAPSHOT_ID="$(printf '%s' "${SNAPSHOT_ID}" | tr -d '[:space:]')"
+[[ "${SNAPSHOT_ID}" =~ ^[0-9A-Fa-f-]+$ ]] || fail \
+  "Could not export a database snapshot; the backup counts would not match the archive."
+
+log "Creating PostgreSQL custom-format backup ${BACKUP_ID} from snapshot ${SNAPSHOT_ID}."
 pg_dump \
   --format=custom \
   --compress=9 \
   --no-owner \
   --no-privileges \
   --exclude-extension=supabase_vault \
+  --snapshot="${SNAPSHOT_ID}" \
   --file="${RAW_DUMP}"
 
 pg_restore --list "${RAW_DUMP}" >/dev/null
@@ -96,11 +130,19 @@ while IFS= read -r table || [ -n "${table}" ]; do
   exists="$(psql -X -v ON_ERROR_STOP=1 -tAc "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='${table}' AND c.relkind IN ('r','p'));" | xargs)"
   [ "${exists}" = "t" ] || fail "Required critical table is missing from the source database: ${table}"
   quoted_table="$(quote_identifier "${table}")"
-  count="$(psql -X -v ON_ERROR_STOP=1 -tAc "SELECT COUNT(*) FROM ${quoted_table};" | xargs)"
+  # Counted inside the snapshot transaction, so it matches the archive exactly.
+  printf 'SELECT COUNT(*) FROM %s;\n' "${quoted_table}" >&"${SNAPSHOT_SESSION[1]}"
+  count=""
+  IFS= read -r -t 120 count <&"${SNAPSHOT_SESSION[0]}" || true
+  count="$(printf '%s' "${count}" | tr -d '[:space:]')"
+  [[ "${count}" =~ ^[0-9]+$ ]] || fail "Could not read the row count of ${table} from the backup snapshot."
   COUNTS_JSON="$(jq --arg table "${table}" --argjson count "${count}" '. + {($table): $count}' <<<"${COUNTS_JSON}")"
 done < "${DATABASE_SCRIPTS_DIR}/critical-tables.txt"
 [ "$(jq 'length' <<<"${COUNTS_JSON}")" -eq "${EXPECTED_TABLE_COUNT}" ] || fail \
   "Critical table row-count manifest is incomplete."
+
+close_snapshot_session
+trap cleanup EXIT INT TERM
 
 gpg \
   --homedir "${GNUPGHOME}" \
