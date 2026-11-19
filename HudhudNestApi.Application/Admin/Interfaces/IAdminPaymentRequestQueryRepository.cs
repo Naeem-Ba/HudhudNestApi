@@ -12,4 +12,7 @@ public interface IAdminPaymentRequestQueryRepository
 
     /// <summary>Pending listing-extension fees, oldest first.</summary>
     Task<IReadOnlyList<PendingExtensionRequestDto>> GetPendingExtensionRequestsAsync(CancellationToken ct = default);
+
+    /// <summary>Pending "one more listing" requests, oldest first.</summary>
+    Task<IReadOnlyList<PendingExtraListingRequestDto>> GetPendingExtraListingRequestsAsync(CancellationToken ct = default);
 }

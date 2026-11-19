@@ -55,6 +55,12 @@ public static class ListingLifecyclePolicy
     public const decimal SingleListingExtensionFeeUsd = 1.00m;
 
     /// <summary>
+    /// Price, in USD, for ONE listing beyond the plan's active-listing limit, for an owner on the free plan.
+    /// The listing then runs for one normal PublicationPeriod.
+    /// </summary>
+    public const decimal ExtraListingFeeUsd = 1.00m;
+
+    /// <summary>
     /// The moment an expired listing becomes eligible for deletion.
     /// </summary>
     public static DateTime DeletionDueAt(DateTime expiresAtUtc)

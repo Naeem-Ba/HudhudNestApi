@@ -131,6 +131,7 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<HudhudNestApi.Application.Payments.Providers.ISandboxPaymentSimulator, HudhudNestApi.Infrastructure.Payments.SandboxPaymentSimulator>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Payments.PaymentProcessingHostedService>();
         services.AddScoped<IListingFeeRepository, ListingFeeRepository>();
+        services.AddScoped<IExtraListingRequestRepository, ExtraListingRequestRepository>();
         services.AddScoped<IAgencyRepository, AgencyRepository>();
         services.AddScoped<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader, HudhudNestApi.Infrastructure.Agencies.AgencyDirectoryReader>();
         services.AddScoped<IAgencyInvitationRepository, AgencyInvitationRepository>();

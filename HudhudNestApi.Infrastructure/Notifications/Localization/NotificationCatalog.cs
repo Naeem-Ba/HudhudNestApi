@@ -369,6 +369,18 @@ public static partial class NotificationCatalog
             "لم يُؤكَّد دفع رسوم {kind} إعلان «{title}». السبب: {reason}",
             "The {kind} fee for \"{title}\" was not confirmed. Reason: {reason}",
             "Die Gebühr für {kind} von „{title}“ wurde nicht bestätigt. Grund: {reason}"),
+        ["msg.extra_listing_approved"] = new(
+            "تم تأكيد دفع رسوم الإعلان الإضافي. يمكنك الآن إضافة إعلان واحد جديد من صفحة «إعلاناتي».",
+            "Your payment for one more listing was confirmed. You can now add one new listing from My listings.",
+            "Ihre Zahlung für eine weitere Anzeige wurde bestätigt. Sie können jetzt unter „Meine Anzeigen“ eine neue Anzeige hinzufügen."),
+        ["msg.extra_listing_rejected"] = new(
+            "لم يُؤكَّد دفع رسوم الإعلان الإضافي ولم يُضف أي إعلان. تواصل معنا إن كنت قد دفعت.",
+            "Your payment for one more listing was not confirmed and no listing was added. Contact us if you have paid.",
+            "Ihre Zahlung für eine weitere Anzeige wurde nicht bestätigt, es wurde keine Anzeige hinzugefügt. Kontaktieren Sie uns, falls Sie bezahlt haben."),
+        ["msg.extra_listing_rejected_reason"] = new(
+            "لم يُؤكَّد دفع رسوم الإعلان الإضافي. السبب: {reason}",
+            "Your payment for one more listing was not confirmed. Reason: {reason}",
+            "Ihre Zahlung für eine weitere Anzeige wurde nicht bestätigt. Grund: {reason}"),
         ["msg.plan_expiring_soon"] = new(
             "ينتهي اشتراكك في خطة {plan} في {until}. بعد ذلك يعود حد الإعلانات إلى حد الخطة المجانية وتبقى إعلاناتك القائمة كما هي. اطلب التجديد من صفحة الأسعار.",
             "Your {plan} plan ends on {until}. After that your listing limit goes back to the free plan's and your existing listings stay as they are. Request a renewal on the pricing page.",

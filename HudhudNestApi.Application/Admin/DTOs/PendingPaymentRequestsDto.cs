@@ -36,8 +36,21 @@ public sealed record PendingExtensionRequestDto(
     DateTime RequestedAt,
     DateTime? ListingExpiresAt);
 
+/// <summary>An owner's request to pay for ONE listing beyond the free plan's limit, waiting for payment confirmation.</summary>
+public sealed record PendingExtraListingRequestDto(
+    Guid RequestId,
+    Guid UserId,
+    string UserName,
+    string? Email,
+    decimal AmountUsd,
+    DateTime RequestedAt);
+
 /// <summary>Everything an administrator has to confirm payment for, in one read.</summary>
 public sealed record PendingPaymentRequestsDto(
     IReadOnlyList<PendingPlanRequestDto> Plans,
     IReadOnlyList<PendingFeaturedRequestDto> Featured,
-    IReadOnlyList<PendingExtensionRequestDto> Extensions);
+    IReadOnlyList<PendingExtensionRequestDto> Extensions)
+{
+    /// <summary>Owners waiting to pay for one more listing. Defaulted so existing constructors keep compiling.</summary>
+    public IReadOnlyList<PendingExtraListingRequestDto> ExtraListings { get; init; } = [];
+}

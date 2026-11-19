@@ -58,6 +58,8 @@ public static class DependencyInjection
         services.AddScoped<Investments.Services.InvestmentWatcherNotifier>();
         services.AddScoped<Contact.Services.ContactMessageNotifier>();
         services.AddScoped<Plans.Services.BillingNotifier>();
+        services.AddScoped<Listings.ExtraListing.ExtraListingService>();
+        services.AddScoped<Admin.Services.AdminExtraListingService>();
         services.AddScoped<Moderation.ListingReportAdminDetailBuilder>();
 
         // Electronic payments. Switched OFF by default (Payments:Enabled=false); providers are registered by Infrastructure.

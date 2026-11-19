@@ -7,6 +7,7 @@ using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Offices;
+using HudhudNestApi.Application.Listings.Services;
 using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -30,6 +31,7 @@ public sealed class CreatePropertyCommandHandler
     private readonly IUnitOfWork _uow;
     private readonly ILocationSuggestionService _locationSuggestions;
     private readonly IListingQuotaGuard _quotaGuard;
+    private readonly IExtraListingRequestRepository _extraListings;
     private readonly IPublisher _publisher;
     private readonly ILogger<CreatePropertyCommandHandler> _logger;
     private readonly IListingLocationApplier? _locationApplier;
@@ -41,6 +43,7 @@ public sealed class CreatePropertyCommandHandler
         IUnitOfWork uow,
         ILocationSuggestionService locationSuggestions,
         IListingQuotaGuard quotaGuard,
+        IExtraListingRequestRepository extraListings,
         IPublisher publisher,
         ILogger<CreatePropertyCommandHandler> logger,
         IListingLocationApplier? locationApplier = null)
@@ -52,6 +55,7 @@ public sealed class CreatePropertyCommandHandler
         _uow = uow;
         _locationSuggestions = locationSuggestions;
         _quotaGuard = quotaGuard;
+        _extraListings = extraListings;
         _publisher = publisher;
         _logger = logger;
     }
@@ -129,9 +133,22 @@ public sealed class CreatePropertyCommandHandler
 
             await _uow.AcquireAdvisoryLockAsync(lockKey, cancellationToken);
 
-            await _quotaGuard.EnsureCapacityAsync(ownerAccount, cancellationToken);
+            // An owner on the free plan who paid for one more listing (confirmed by an administrator) may go one over the
+            // limit exactly once per payment. An office member's quota is the office's, so it never applies there.
+            ExtraListingRequest? paidPermission = null;
+            try
+            {
+                await _quotaGuard.EnsureCapacityAsync(ownerAccount, cancellationToken);
+            }
+            catch (ConflictException ex) when (ex.Code == ListingQuotaCodes.QuotaReached && ownerAccount.AgencyId is null)
+            {
+                paidPermission = await _extraListings.GetNextApprovedAsync(ownerAccount.Id, cancellationToken);
+                if (paidPermission is null)
+                    throw;
+            }
 
             property = BuildProperty(request, ownerAccount, location);
+            paidPermission?.MarkUsed(property.Id, DateTime.UtcNow);
 
             await _repo.AddAsync(property, cancellationToken);
             await _uow.SaveChangesAsync(cancellationToken);

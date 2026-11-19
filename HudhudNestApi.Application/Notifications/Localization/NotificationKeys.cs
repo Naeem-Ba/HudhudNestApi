@@ -61,6 +61,9 @@ public static class NotificationKeys
     public const string ListingFeeConfirmedFeatured = "msg.listing_fee_confirmed_featured";
     public const string ListingFeeRejected = "msg.listing_fee_rejected";
     public const string ListingFeeRejectedWithReason = "msg.listing_fee_rejected_reason";
+    public const string ExtraListingApproved = "msg.extra_listing_approved";
+    public const string ExtraListingRejected = "msg.extra_listing_rejected";
+    public const string ExtraListingRejectedWithReason = "msg.extra_listing_rejected_reason";
     public const string PlanExpiringSoon = "msg.plan_expiring_soon";
     public const string PlanExpired = "msg.plan_expired";
     // Online payments.

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Plans.Enums;
 using HudhudNestApi.Domain.Transactions.Enums;
 using HudhudNestApi.Infrastructure.Persistence;
@@ -138,6 +139,40 @@ public sealed class AdminPaymentRequestQueryRepository : IAdminPaymentRequestQue
                 r.AmountInUSD,
                 r.TransactedAt,
                 r.ExpiresAt))
+            .ToList();
+    }
+    public async Task<IReadOnlyList<PendingExtraListingRequestDto>> GetPendingExtraListingRequestsAsync(
+        CancellationToken ct = default)
+    {
+        var rows = await (
+            from request in _db.ExtraListingRequests.AsNoTracking()
+            where request.Status == ExtraListingRequestStatus.Pending
+            join account in _db.UserAccounts.AsNoTracking() on request.UserId equals account.Id
+            join identity in _db.Users.AsNoTracking() on request.UserId equals identity.Id into identities
+            from identity in identities.DefaultIfEmpty()
+            orderby request.CreatedAt
+            select new
+            {
+                request.Id,
+                request.UserId,
+                account.FirstName,
+                account.LastName,
+                account.DisplayName,
+                Email = identity != null ? identity.Email : null,
+                request.AmountUsd,
+                request.CreatedAt
+            })
+            .Take(MaxRows)
+            .ToListAsync(ct);
+
+        return rows
+            .Select(r => new PendingExtraListingRequestDto(
+                r.Id,
+                r.UserId,
+                string.IsNullOrWhiteSpace(r.DisplayName) ? $"{r.FirstName} {r.LastName}".Trim() : r.DisplayName!,
+                r.Email,
+                r.AmountUsd,
+                r.CreatedAt))
             .ToList();
     }
 }
