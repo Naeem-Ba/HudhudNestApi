@@ -171,3 +171,12 @@ FROM "Properties";
 SELECT count(*) AS host_verification_rows FROM "HostVerificationRecords";
 
 ROLLBACK;
+
+-- Follow-up (2026-11-19): which public objects can the Supabase API roles touch, and which table has no RLS?
+-- BEGIN TRANSACTION READ ONLY;
+-- SELECT table_name, string_agg(DISTINCT grantee, ', ') AS roles
+-- FROM information_schema.role_table_grants
+-- WHERE table_schema = 'public' AND grantee IN ('anon', 'authenticated')
+-- GROUP BY table_name;
+-- SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity;
+-- ROLLBACK;
