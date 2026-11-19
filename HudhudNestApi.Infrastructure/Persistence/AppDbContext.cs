@@ -69,6 +69,7 @@ public sealed class AppDbContext
     public DbSet<AgencyInvitation> AgencyInvitations => Set<AgencyInvitation>();
     public DbSet<Plan> Plans => Set<Plan>();
     public DbSet<PlanRequest> PlanRequests => Set<PlanRequest>();
+    public DbSet<ExtraListingRequest> ExtraListingRequests => Set<ExtraListingRequest>();
     public DbSet<Property> Properties => Set<Property>();
     public DbSet<PropertyPriceHistory> PropertyPriceHistories => Set<PropertyPriceHistory>();
     public DbSet<PropertyImage> PropertyImages => Set<PropertyImage>();

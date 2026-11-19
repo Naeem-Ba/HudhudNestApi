@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
+using HudhudNestApi.Application.Admin.Services;
 using HudhudNestApi.Application.Listings.Commands.ConfirmFeaturedListingPayment;
 using HudhudNestApi.Application.Listings.Commands.ConfirmListingExtensionPayment;
 using HudhudNestApi.Domain.Users.Constants;
@@ -27,15 +28,18 @@ public sealed class AdminPaymentRequestsController : ControllerBase
     private readonly IAdminPaymentRequestService _requests;
     private readonly IAdminSubscriptionService _subscriptions;
     private readonly ISender _sender;
+    private readonly AdminExtraListingService _extraListings;
 
     public AdminPaymentRequestsController(
         IAdminPaymentRequestService requests,
         IAdminSubscriptionService subscriptions,
-        ISender sender)
+        ISender sender,
+        AdminExtraListingService extraListings)
     {
         _requests = requests;
         _subscriptions = subscriptions;
         _sender = sender;
+        _extraListings = extraListings;
     }
 
     // GET /api/admin/payment-requests — pending plan requests and pending featured requests.
@@ -155,6 +159,39 @@ public sealed class AdminPaymentRequestsController : ControllerBase
             transactionId, body.Reason, actorId.Value, GetClientIp(), ct);
 
         return ToActionResult(result);
+    }
+
+    // POST /api/admin/payment-requests/extra-listings/{requestId}/approve  { reason? }
+    // Confirms the payment for ONE listing beyond the free plan's limit; the owner can then create it.
+    [HttpPost("extra-listings/{requestId:guid}/approve")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ApproveExtraListing(
+        Guid requestId,
+        [FromBody] RejectPaymentRequestBody body,
+        CancellationToken ct)
+    {
+        var actorId = GetCurrentUserId();
+        if (actorId is null) return Unauthorized();
+
+        return ToActionResult(await _extraListings.ApproveAsync(requestId, body.Reason, actorId.Value, GetClientIp(), ct));
+    }
+
+    // POST /api/admin/payment-requests/extra-listings/{requestId}/reject  { reason? }
+    [HttpPost("extra-listings/{requestId:guid}/reject")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> RejectExtraListing(
+        Guid requestId,
+        [FromBody] RejectPaymentRequestBody body,
+        CancellationToken ct)
+    {
+        var actorId = GetCurrentUserId();
+        if (actorId is null) return Unauthorized();
+
+        return ToActionResult(await _extraListings.RejectAsync(requestId, body.Reason, actorId.Value, GetClientIp(), ct));
     }
 
     public sealed record ApprovePlanRequestBody(int DurationDays, [AdminReason] string? Reason = null);

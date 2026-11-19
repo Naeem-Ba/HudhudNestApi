@@ -42,7 +42,10 @@ public sealed class AdminPaymentRequestService : IAdminPaymentRequestService
         => new(
             await _queries.GetPendingPlanRequestsAsync(ct),
             await _queries.GetPendingFeaturedRequestsAsync(ct),
-            await _queries.GetPendingExtensionRequestsAsync(ct));
+            await _queries.GetPendingExtensionRequestsAsync(ct))
+        {
+            ExtraListings = await _queries.GetPendingExtraListingRequestsAsync(ct)
+        };
 
     public Task<AdminOperationResult> RejectFeaturedAsync(
         Guid transactionId,

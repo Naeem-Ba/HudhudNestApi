@@ -1659,6 +1659,70 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("Amenities", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.ExtraListingRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("AmountUsd")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("UsedForPropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ExtraListingRequests_UserId_Pending")
+                        .HasFilter("\"Status\" = 0");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_ExtraListingRequests_UserId_Approved")
+                        .HasFilter("\"Status\" = 1");
+
+                    b.ToTable("ExtraListingRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExtraListingRequests_Amount", "\"AmountUsd\" > 0");
+
+                            t.HasCheckConstraint("CK_ExtraListingRequests_Status", "\"Status\" IN (0, 1, 2, 3)");
+                        });
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.Favorite", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -9110,6 +9174,15 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.ExtraListingRequest", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

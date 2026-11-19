@@ -1134,6 +1134,7 @@ public sealed class ListingLifecycleTests
                 quotaPolicy ?? new FakeListingQuotaPolicy(50),
                 new PropertyOnlyActiveListingCounter(repository.Object),
                 NullLogger<ListingQuotaGuard>.Instance),
+            Mock.Of<IExtraListingRequestRepository>(),
             (publisher ?? new Mock<IPublisher>()).Object,
             NullLogger<CreatePropertyCommandHandler>.Instance);
 

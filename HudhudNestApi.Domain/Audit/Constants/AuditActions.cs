@@ -37,6 +37,8 @@ public static class AuditActions
     public const string PlanRequestRejectedByAdmin = "PlanRequestRejectedByAdmin";
     public const string FeaturedRequestRejectedByAdmin = "FeaturedRequestRejectedByAdmin";
     public const string ExtensionRequestRejectedByAdmin = "ExtensionRequestRejectedByAdmin";
+    public const string ExtraListingRequestApprovedByAdmin = "ExtraListingRequestApprovedByAdmin";
+    public const string ExtraListingRequestRejectedByAdmin = "ExtraListingRequestRejectedByAdmin";
 
     // -- Admin dashboard: listing lifecycle --------------------------------
     public const string ListingFeaturedByAdmin = "ListingFeaturedByAdmin";

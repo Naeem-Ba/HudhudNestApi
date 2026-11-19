@@ -61,6 +61,19 @@ public sealed class BillingNotifier
         return SendAsync(userId, NotificationType.ListingFeeRejected, transactionId, $"fee-rejected:{transactionId:N}", text, ct);
     }
 
+    public Task ExtraListingApprovedAsync(Guid userId, Guid requestId, CancellationToken ct)
+        => SendAsync(userId, NotificationType.ListingFeeConfirmed, requestId, $"extra-listing-approved:{requestId:N}",
+            NotificationText.Of(NotificationKeys.ExtraListingApproved), ct);
+
+    public Task ExtraListingRejectedAsync(Guid userId, Guid requestId, string? reason, CancellationToken ct)
+    {
+        var text = string.IsNullOrWhiteSpace(reason)
+            ? NotificationText.Of(NotificationKeys.ExtraListingRejected)
+            : NotificationText.Of(NotificationKeys.ExtraListingRejectedWithReason,
+                ("reason", NotificationText.FromLiteral(reason.Trim())));
+        return SendAsync(userId, NotificationType.ListingFeeRejected, requestId, $"extra-listing-rejected:{requestId:N}", text, ct);
+    }
+
     /// <summary>One notice per plan end date, so a renewal that moves the date earns a fresh warning.</summary>
     public Task PlanExpiringSoonAsync(Guid userId, string tier, DateTime expiresAt, CancellationToken ct)
         => SendAsync(userId, NotificationType.PlanExpiringSoon, null, $"plan-expiring:{userId:N}:{expiresAt:yyyyMMddHHmm}",
