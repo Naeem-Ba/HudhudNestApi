@@ -1,0 +1,31 @@
+# HudhudNest Caddy config. Lives at /opt/hudhudnest/Caddyfile. Values come from /opt/hudhudnest/.env.
+#
+# API_DOMAINS: comma-separated host list. Before cutover use a TEST name only, e.g.
+#   API_DOMAINS=api-vps.hudhudnest.com
+# At cutover (after his approval) add the real one:
+#   API_DOMAINS=api.hudhudnest.com, api-vps.hudhudnest.com
+# ACME_CA: leave unset for real Let's Encrypt; set to the staging URL while testing:
+#   ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
+{
+	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+}
+
+{$API_DOMAINS} {
+	encode zstd gzip
+
+	# The API sets its own security headers (SecurityHeadersMiddleware) and HSTS.
+	reverse_proxy api:8080 {
+		health_uri /health/live
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Frontend (hudhudnest.com + www) is NOT served here yet: Netlify edge functions
+# (auth proxy, social previews, sitemap, geo) must be ported first. See RUNBOOK.md "Frontend".

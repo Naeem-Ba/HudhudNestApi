@@ -1,0 +1,60 @@
+# HudhudNest production stack on a single VPS (Hostinger, 2026-11-23).
+# Lives on the server at /opt/hudhudnest/docker-compose.yml. See deploy/RUNBOOK.md.
+#
+# Only Caddy publishes ports. Docker-published ports bypass UFW, so NEVER add `ports:` to
+# any other service. The API is reachable only on the internal `edge` network.
+name: hudhudnest
+
+services:
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend:/srv/frontend:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on: [api]
+    mem_limit: 256m
+
+  api:
+    image: ${API_IMAGE:?set API_IMAGE in .env, e.g. ghcr.io/owner/hudhudnestapi:<sha>}
+    restart: unless-stopped
+    env_file: api.env
+    environment:
+      # These win over api.env (values copied from Render may carry Render-specific ports/proxies).
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24
+      ForwardedHeaders__ForwardLimit: "1"
+    expose: ["8080"]
+    networks: [edge]
+    mem_limit: 1536m
+    # No container healthcheck: the chiseled runtime image has no shell or curl.
+    # Health is checked by Caddy (health_uri) and by scripts/deploy.sh (via the caddy container).
+
+  # One-off migration runner. Never starts with `up`; run it explicitly:
+  #   docker compose --profile migrate run --rm migrator
+  migrator:
+    image: ${MIGRATOR_IMAGE:-ghcr.io/placeholder/migrator:unset}
+    profiles: [migrate]
+    env_file: api.env
+    networks: [edge]
+    restart: "no"
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24   # fixed so ForwardedHeaders__KnownNetworks__0 matches
+
+volumes:
+  caddy_data:
+  caddy_config:

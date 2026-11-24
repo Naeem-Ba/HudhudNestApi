@@ -1,0 +1,76 @@
+name: VPS Release (build images, optional deploy)
+
+# Manual only, on purpose: private-repo Actions minutes have hit the budget block before
+# (2026-10-12, 2026-10-29), so images are built on demand, not on every push.
+# Uses only the docker/ssh CLIs on the runner (no extra third-party actions to pin).
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the built tag to the VPS after pushing (migrations are never run here)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: vps-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and push API + Migrator images to GHCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute image names
+        id: meta
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "api=ghcr.io/${owner}/hudhudnestapi" >> "$GITHUB_OUTPUT"
+          echo "migrator=ghcr.io/${owner}/hudhudnestapi-migrator" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push API image
+        run: |
+          docker build -f HudhudNestApi/Dockerfile \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            -t "${{ steps.meta.outputs.api }}:${GITHUB_SHA}" -t "${{ steps.meta.outputs.api }}:latest" .
+          docker push --all-tags "${{ steps.meta.outputs.api }}"
+
+      - name: Build and push Migrator image
+        run: |
+          docker build -f ci/Dockerfile.migrator \
+            -t "${{ steps.meta.outputs.migrator }}:${GITHUB_SHA}" -t "${{ steps.meta.outputs.migrator }}:latest" .
+          docker push --all-tags "${{ steps.meta.outputs.migrator }}"
+
+  deploy:
+    name: Deploy to VPS
+    needs: build
+    if: ${{ inputs.deploy }}
+    runs-on: ubuntu-24.04
+    environment: vps-production
+    timeout-minutes: 15
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy tag
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: ssh -o BatchMode=yes "deploy@${VPS_HOST}" "${{ needs.build.outputs.tag }}"
