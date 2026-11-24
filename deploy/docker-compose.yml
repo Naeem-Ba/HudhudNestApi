@@ -13,7 +13,11 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"   # HTTP/3
-    env_file: .env
+    # No env_file here on purpose: Compose re-creates a container whenever its environment changes,
+    # and API_IMAGE (in .env) changes on every deploy. Caddy gets only the two values it uses.
+    environment:
+      API_DOMAINS: ${API_DOMAINS:?set API_DOMAINS in .env}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./frontend:/srv/frontend:ro

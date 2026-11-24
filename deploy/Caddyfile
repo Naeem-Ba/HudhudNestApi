@@ -17,6 +17,10 @@
 
 	# The API sets its own security headers (SecurityHeadersMiddleware) and HSTS.
 	reverse_proxy api:8080 {
+		# While the API container restarts during a deploy, hold requests for up to 30 s
+		# instead of answering 502/503 at once.
+		lb_try_duration 30s
+		lb_try_interval 500ms
 		health_uri /health/live
 		health_interval 30s
 		health_timeout 5s
