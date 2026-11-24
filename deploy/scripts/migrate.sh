@@ -9,6 +9,8 @@ REPO="$(grep -E '^MIGRATOR_IMAGE=' .env | cut -d= -f2- | sed 's/:[^:/]*$//')"
 IMAGE="${REPO}:${TAG}"
 read -r -p "Run migrations from ${IMAGE} against PRODUCTION? Type yes: " ok
 [ "${ok}" = "yes" ] || { echo "aborted"; exit 1; }
+grep -q '^ConnectionStrings__DefaultConnection=.' api.env || {
+  echo "api.env lacks ConnectionStrings__DefaultConnection (the Migrator in Testing mode reads only that key)" >&2; exit 1; }
 docker pull "${IMAGE}"
 sed -i "s|^MIGRATOR_IMAGE=.*|MIGRATOR_IMAGE=${IMAGE}|" .env
 # Same mode CI uses for the Migrator (see memory/runbook): Testing, with the Production DB string.

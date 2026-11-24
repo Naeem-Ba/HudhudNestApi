@@ -6,8 +6,9 @@
 #   API_DOMAINS=api.hudhudnest.com, api-vps.hudhudnest.com
 # ACME_CA: leave unset for real Let's Encrypt; set to the staging URL while testing:
 #   ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory
+# No ACME email on purpose: Let's Encrypt stopped expiry emails in 2025 and an empty
+# `email {$ACME_EMAIL}` line breaks the config. Caddy renews on its own.
 {
-	email {$ACME_EMAIL}
 	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
 }
 
