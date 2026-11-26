@@ -57,6 +57,7 @@ public sealed class AddShortStayListingPhotosCommandHandler
             if (error is not null) throw new DomainException(error);
         }
 
+        var existingCount = listing.Photos.Count;
         var uploadedPublicIds = new List<string>();
         var uploadedUrls = new List<string>();
 
@@ -74,12 +75,14 @@ public sealed class AddShortStayListingPhotosCommandHandler
 
                 uploadedPublicIds.Add(result.PublicId!);
 
-                listing.Photos.Add(new ShortStayListingPhoto
+                // Explicit Add (state Added) — NOT listing.Photos.Add: see IShortStayListingRepository.AddPhoto.
+                // The listing row itself is not modified, so its xmin concurrency token is left alone.
+                _listings.AddPhoto(new ShortStayListingPhoto
                 {
                     Url = result.Url!,
                     PublicId = result.PublicId!,
-                    IsMain = listing.Photos.Count == 0,
-                    SortOrder = listing.Photos.Count,
+                    IsMain = existingCount + uploadedUrls.Count == 0,
+                    SortOrder = existingCount + uploadedUrls.Count,
                     ShortStayListingId = listing.Id
                 });
 

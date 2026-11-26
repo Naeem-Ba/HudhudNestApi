@@ -267,6 +267,7 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
         public Task<bool> ExistsAsync(Guid id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<int> CountActiveByOwnerAsync(Guid ownerId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<int> CountActiveByOwnerIdsAsync(IReadOnlyCollection<Guid> ownerIds, CancellationToken ct = default) => throw new NotImplementedException();
+        public void AddPhoto(ShortStayListingPhoto photo) => _listing.Photos.Add(photo);
         public void Update(ShortStayListing listing) { }
         public void Remove(ShortStayListing listing) { }
     }

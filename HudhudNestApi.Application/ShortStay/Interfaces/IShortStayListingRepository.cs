@@ -42,6 +42,13 @@ public interface IShortStayListingRepository
     Task<PagedResult<ShortStayListing>> SearchForAdminAsync(
         string? search, bool? takenDown, int page, int pageSize, CancellationToken ct = default);
 
+    /// <summary>
+    /// Tracks a NEW photo as Added. A photo must never be appended to <c>listing.Photos</c> of an already-tracked
+    /// listing: its Guid key is generated in the constructor, and EF Core tracks such an entity as Modified, so
+    /// SaveChanges issues an UPDATE of a row that does not exist and fails with DbUpdateConcurrencyException (409).
+    /// </summary>
+    void AddPhoto(ShortStayListingPhoto photo);
+
     void Update(ShortStayListing listing);
 
     /// <summary>Soft delete — repository just tracks, UnitOfWork saves. Caller must have
