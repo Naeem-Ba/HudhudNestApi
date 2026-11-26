@@ -85,6 +85,8 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
             .CountAsync(l => ownerIds.Contains(l.OwnerId), ct);
     }
 
+    public void AddPhoto(ShortStayListingPhoto photo) => _db.Set<ShortStayListingPhoto>().Add(photo);
+
     public void Update(ShortStayListing listing) => _db.ShortStayListings.Update(listing);
 
     public void Remove(ShortStayListing listing) => _db.ShortStayListings.Remove(listing);
