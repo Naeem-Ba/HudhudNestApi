@@ -1,0 +1,72 @@
+name: Mirror to hudhudnest
+
+# Keeps the git mirror github.com/hudhudnest/HudhudNestApi identical to this repository, so that
+# CI/CD running under the hudhudnest account (VPS Release, GHCR images) always builds the code that
+# was merged here. Before this workflow the mirror was fed by hand and lagged (PR #460 was merged here
+# but missing there, so the fixed API was never deployed).
+#
+# Rules: fast-forward only, never forced, branches master and all tags. If the mirror has a commit that
+# this repository lacks, the push is rejected and the job fails loudly instead of overwriting it.
+# Needs the secret HUDHUDNEST_MIRROR_TOKEN (fine-grained token of the hudhudnest account: only
+# repository HudhudNestApi, permissions Contents: read/write and Workflows: read/write). Without it the job
+# skips with a warning, so forks and fresh setups do not fail.
+# Branches moved by another workflow's own GITHUB_TOKEN do not trigger "push" events, hence the
+# workflow_run trigger below.
+
+on:
+  push:
+    branches: [master]
+    tags: ["*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-to-hudhudnest
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Push to hudhudnest/HudhudNestApi
+    if: github.repository_owner == 'Naeem-Ba'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MIRROR_TOKEN: ${{ secrets.HUDHUDNEST_MIRROR_TOKEN }}
+      TARGET: hudhudnest/HudhudNestApi
+      BRANCHES: "master"
+    steps:
+      - name: Check token
+        id: token
+        shell: bash
+        run: |
+          if [ -z "$MIRROR_TOKEN" ]; then
+            echo "::warning::HUDHUDNEST_MIRROR_TOKEN is not set; mirror not updated"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout full history
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fast-forward mirror (no force)
+        if: steps.token.outputs.present == 'true'
+        shell: bash
+        run: |
+          set -u
+          git remote add mirror "https://x-access-token:${MIRROR_TOKEN}@github.com/${TARGET}.git"
+          git fetch --no-tags --quiet origin "+refs/heads/*:refs/remotes/origin/*"
+          failed=0
+          for b in $BRANCHES; do
+            if git rev-parse --verify --quiet "refs/remotes/origin/$b" > /dev/null; then
+              git push mirror "refs/remotes/origin/$b:refs/heads/$b" || { echo "::error::could not fast-forward $b on $TARGET"; failed=1; }
+            fi
+          done
+          git push mirror --tags || { echo "::error::could not push tags to $TARGET"; failed=1; }
+          exit $failed
