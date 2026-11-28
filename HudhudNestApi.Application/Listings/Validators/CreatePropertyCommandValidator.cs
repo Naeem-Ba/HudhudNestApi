@@ -225,15 +225,16 @@ public sealed class CreatePropertyCommandValidator : AbstractValidator<CreatePro
             .When(x => x.Floor.HasValue);
 
         // -- Ownership type (LegalStatus) ---------------------------
-        // Required for Sale/ForRentAndSale \u2014 a sale ad with no ownership
-        // document type is not usable in the Syrian market. Not required for a
-        // pure rental (the entity still defaults to Unknown, which is fine there).
+        // Required for Sale/ForRentAndSale: the owner must DECLARE one. "Unknown" is a legitimate declared
+        // answer (remote areas, post-conflict records; the UI offers it), so it passes. What is rejected is an
+        // omitted value, which is "not declared" and must not be confused with "declared unknown". Not required
+        // for a pure rental (the entity still defaults to Unknown there).
         RuleFor(x => x.LegalStatus)
             .IsInEnum()
             .When(x => x.LegalStatus.HasValue);
 
         RuleFor(x => x.LegalStatus)
-            .Must(v => v.HasValue && v.Value != LegalStatusType.Unknown)
+            .Must(v => v.HasValue)
             .WithMessage("Ownership type is required for sale listings.")
             .When(x => x.ListingType is ListingType.ForSale or ListingType.ForRentAndSale);
 
