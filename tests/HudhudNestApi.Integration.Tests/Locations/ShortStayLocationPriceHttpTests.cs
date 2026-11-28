@@ -128,6 +128,37 @@ public sealed class ShortStayLocationPriceHttpTests : LocationTestBase
         Assert.Equal(140m, preview.GetProperty("nightsSubtotal").GetDecimal());   // 2 nights x the shown 70, not the stale rule's 99
     }
 
+    [Fact(DisplayName = "P-3: the weekday price the form sends (Friday = DayOfWeek 5) is the price a Friday night is charged; other nights keep the base price")]
+    public async Task FridayPriceFromTheFormIsCharged()
+    {
+        await SeedAsync();
+        var detail = await Get(MemberClient, $"/api/short-stay/listings/{_listingId}");
+        var roomTypeId = detail.GetProperty("roomTypes")[0].GetProperty("id").GetGuid();
+        var basePrice = detail.GetProperty("roomTypes")[0].GetProperty("basePricePerNight").GetDecimal();
+
+        // Exactly the body the app builds for "Friday: 150" (rowsToRules in the form page).
+        var body = new[]
+        {
+            new { ruleType = "Weekday", dayOfWeek = (int?)5, dateRangeStart = (string?)null, dateRangeEnd = (string?)null, pricePerNight = 150m }
+        };
+        var put = await MemberClient.PutAsJsonAsync($"/api/short-stay/listings/room-types/{roomTypeId}/pricing-rules", body);
+        Assert.True(put.IsSuccessStatusCode, $"saving the weekday rule failed: {(int)put.StatusCode}");
+
+        var friday = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10));
+        while (friday.DayOfWeek != DayOfWeek.Friday) friday = friday.AddDays(1);
+
+        async Task<decimal> NightAsync(DateOnly night)
+        {
+            var preview = await Get(MemberClient,
+                $"/api/short-stay/bookings/pricing-preview?unitId={_unitId}&checkIn={night:yyyy-MM-dd}&checkOut={night.AddDays(1):yyyy-MM-dd}&adults=2&children=0&infants=0");
+            return preview.GetProperty("nightsSubtotal").GetDecimal();
+        }
+
+        Assert.Equal(150m, await NightAsync(friday));
+        Assert.Equal(basePrice, await NightAsync(friday.AddDays(-1)));   // Thursday
+        Assert.Equal(basePrice, await NightAsync(friday.AddDays(1)));    // Saturday
+    }
+
     [Fact(DisplayName = "A-3: the pets rule keeps its three values and the old yes/no flag follows it")]
     public async Task PetsPolicyRoundTrips()
     {

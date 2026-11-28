@@ -52,6 +52,19 @@ public static class AmenitiesSeed
         ("storage-room", "غرفة تخزين", "Facilities"),
         ("pets-allowed", "يُسمح بالحيوانات الأليفة", "Rules"),
         ("wheelchair-access", "مدخل لذوي الاحتياجات الخاصة", "Facilities"),
+        // Added for short stays (2026-11): appended rows only, existing ones are never touched.
+        ("hot-water", "ماء ساخن", "Comfort"),
+        ("workspace", "مكان للعمل", "Comfort"),
+        ("microwave", "مايكروويف", "Appliances"),
+        ("dishwasher", "غسالة صحون", "Appliances"),
+        ("kettle-coffee-maker", "غلاية / ماكينة قهوة", "Kitchen"),
+        ("iron", "مكواة", "Appliances"),
+        ("hair-dryer", "مجفف شعر", "Appliances"),
+        ("towels-linens", "مناشف وشراشف", "Comfort"),
+        ("smoke-detector", "كاشف دخان", "Security"),
+        ("first-aid-kit", "حقيبة إسعافات أولية", "Security"),
+        ("baby-crib", "سرير أطفال", "Facilities"),
+        ("private-entrance", "مدخل خاص", "Building"),
     };
 
     public static async Task SeedAsync(AppDbContext context)

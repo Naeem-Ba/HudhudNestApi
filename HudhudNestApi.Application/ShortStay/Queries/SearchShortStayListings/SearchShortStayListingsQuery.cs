@@ -59,7 +59,8 @@ public sealed class SearchShortStayListingsQueryHandler
                 IsPublished: listing.IsPublished,
                 MainPhotoUrl: listing.Photos.OrderBy(p => p.SortOrder).FirstOrDefault()?.Url,
                 AverageRating: ratings.TryGetValue(listing.Id, out var rating) ? Math.Round(rating.Average, 1) : null,
-                ReviewCount: ratings.TryGetValue(listing.Id, out var summary) ? summary.Count : 0);
+                ReviewCount: ratings.TryGetValue(listing.Id, out var summary) ? summary.Count : 0,
+                GovernorateId: listing.GovernorateId);
         }).ToList();
 
         return new PagedResult<ShortStayListingSummaryDto>

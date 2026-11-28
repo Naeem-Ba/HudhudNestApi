@@ -18,7 +18,9 @@ public sealed record ShortStayListingSummaryDto(
     double? AverageRating,
     int ReviewCount,
     bool IsTakenDown = false,
-    long ViewCount = 0);
+    long ViewCount = 0,
+    // The governorate: lets a card show its name in the visitor's language whatever level the host picked.
+    int? GovernorateId = null);
 
 public sealed record ShortStayListingDto(
     Guid Id,
@@ -78,5 +80,10 @@ public sealed record ShortStayListingDto(
     // The catalog place; null for a caller who may not see the exact point of an Approximate listing (a street would give it away).
     int? LocationId = null,
     string PetsPolicy = "NotAllowed",
-    // The office the listing was published under (attribution only); the page asks the offices directory for its name.
-    Guid? AgencyId = null);
+    // The office the listing was published under (attribution only).
+    Guid? AgencyId = null,
+    // Name, link and logo of that office when it is active; null for an independent host or an inactive office.
+    ShortStayAgencyBadgeDto? Agency = null);
+
+/// <summary>The office card of a short-stay listing page (the same data the property page shows).</summary>
+public sealed record ShortStayAgencyBadgeDto(string Name, string Slug, string? LogoUrl, bool IsVerified);
