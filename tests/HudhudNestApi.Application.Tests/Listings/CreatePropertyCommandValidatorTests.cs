@@ -1154,23 +1154,21 @@ public sealed class CreatePropertyCommandValidatorTests
                   .WithErrorMessage("Ownership type is required for sale listings.");
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "PropertyValidator")]
-    public async Task Sale_OwnershipTypeUnknown_FailsWithError()
+    [InlineData(ListingType.ForSale)]
+    [InlineData(ListingType.ForRentAndSale)]
+    public async Task Sale_OwnershipTypeUnknownDeclaredExplicitly_PassesValidation(ListingType listingType)
     {
-        // Unknown هي القيمة الافتراضية غير المُصرَّح بها — تُعامَل كأنها لم تُحدَّد.
+        // "Unknown" chosen by the owner is a declared answer (the UI offers it); only an omitted value is rejected.
         var cmd = ValidCommand() with
         {
-            ListingType = ListingType.ForSale,
+            ListingType = listingType,
             PurchasePrice = 300_000m,
-            ColdRent = null,
-            WarmRent = null,
             LegalStatus = LegalStatusType.Unknown
         };
 
-        (await _validator.TestValidateAsync(cmd))
-                  .ShouldHaveValidationErrorFor(x => x.LegalStatus)
-                  .WithErrorMessage("Ownership type is required for sale listings.");
+        (await _validator.TestValidateAsync(cmd)).ShouldNotHaveValidationErrorFor(x => x.LegalStatus);
     }
 
     [Fact]
