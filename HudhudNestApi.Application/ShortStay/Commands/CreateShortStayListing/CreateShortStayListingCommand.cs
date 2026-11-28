@@ -28,4 +28,5 @@ public sealed record CreateShortStayListingCommand(
     int? DistrictId = null,
     int? NeighborhoodId = null,
     string? City = null,
-    string? LocationVisibility = null) : IRequest<ShortStayListingDto>;
+    string? LocationVisibility = null,
+    int? LocationId = null) : IRequest<ShortStayListingDto>;

@@ -61,6 +61,13 @@ public sealed class ShortStayListing : AuditableEntity
     public string? City { get; private set; }
 
     /// <summary>
+    /// The place in the platform's one location catalog (Locations), the same column sale/rent listings use.
+    /// The older governorate/district/neighborhood ids above are kept in step with it. Null for listings saved
+    /// before this column existed until the startup link (LocationLegacySync) fills it from the older ids.
+    /// </summary>
+    public int? LocationId { get; private set; }
+
+    /// <summary>
     /// Normalised copy of the searchable text (title, description and city), kept by the database as a stored
     /// generated column (see ShortStayListingConfiguration) and read only by the keyword search. Never written
     /// from code. The folding rules are <c>SearchTextNormalizer</c>, which also folds the query so both sides agree.
@@ -81,6 +88,9 @@ public sealed class ShortStayListing : AuditableEntity
     public bool AllowsSmoking { get; private set; }
     public bool AllowsParties { get; private set; }
     public bool AllowsPets { get; private set; }
+
+    /// <summary>Allowed / not allowed / allowed under conditions. <see cref="AllowsPets"/> mirrors it (anything but NotAllowed).</summary>
+    public PetsPolicy PetsPolicy { get; private set; } = PetsPolicy.NotAllowed;
     public TimeOnly? QuietHoursStart { get; private set; }
     public TimeOnly? QuietHoursEnd { get; private set; }
     public string? CustomRulesText { get; private set; }
@@ -244,6 +254,9 @@ public sealed class ShortStayListing : AuditableEntity
         LocationVisibility = locationVisibility;
     }
 
+    /// <summary>Links the listing to a catalog place (or clears it). The caller has already validated the place.</summary>
+    public void SetLocationId(int? locationId) => LocationId = locationId;
+
     public void UpdatePoolDetails(PoolDetails? poolDetails) => PoolDetails = poolDetails;
 
     public void UpdateFees(decimal cleaningFee, decimal extraGuestFee, decimal extraBedFee)
@@ -257,11 +270,13 @@ public sealed class ShortStayListing : AuditableEntity
     }
 
     public void UpdateHouseRules(bool allowsSmoking, bool allowsParties, bool allowsPets,
-        TimeOnly? quietHoursStart, TimeOnly? quietHoursEnd, string? customRulesText)
+        TimeOnly? quietHoursStart, TimeOnly? quietHoursEnd, string? customRulesText, PetsPolicy? petsPolicy = null)
     {
         AllowsSmoking = allowsSmoking;
         AllowsParties = allowsParties;
-        AllowsPets = allowsPets;
+        // A client that only knows the yes/no flag keeps working: the flag decides the policy.
+        PetsPolicy = petsPolicy ?? (allowsPets ? PetsPolicy.Allowed : PetsPolicy.NotAllowed);
+        AllowsPets = PetsPolicy != PetsPolicy.NotAllowed;
         QuietHoursStart = quietHoursStart;
         QuietHoursEnd = quietHoursEnd;
         CustomRulesText = customRulesText?.Trim();

@@ -1,9 +1,11 @@
 using MediatR;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Application.ShortStay.DTOs;
 using HudhudNestApi.Application.ShortStay.Interfaces;
 using HudhudNestApi.Application.ShortStay.Mapping;
+using HudhudNestApi.Application.ShortStay.Services;
 using HudhudNestApi.Domain.ShortStay.Enums;
 using HudhudNestApi.Domain.ShortStay.ValueObjects;
 
@@ -51,7 +53,10 @@ public sealed record UpdateShortStayListingCommand(
     int CancellationFreeCancellationDays,
     bool CancellationDepositRefundable,
     string? CancellationCustomTermsText,
-    decimal? DepositPercentage) : IRequest<ShortStayListingDto>;
+    decimal? DepositPercentage,
+    int? LocationId = null,
+    string? PetsPolicy = null,
+    decimal? BasePricePerNight = null) : IRequest<ShortStayListingDto>;
 
 public sealed class UpdateShortStayListingCommandHandler
     : IRequestHandler<UpdateShortStayListingCommand, ShortStayListingDto>
@@ -59,17 +64,20 @@ public sealed class UpdateShortStayListingCommandHandler
     private readonly IShortStayListingRepository _listings;
     private readonly IAccommodationTypeRepository _accommodationTypes;
     private readonly IShortStayLocationResolver _locationResolver;
+    private readonly IListingLocationApplier _locationApplier;
     private readonly IUnitOfWork _uow;
 
     public UpdateShortStayListingCommandHandler(
         IShortStayListingRepository listings,
         IAccommodationTypeRepository accommodationTypes,
         IShortStayLocationResolver locationResolver,
+        IListingLocationApplier locationApplier,
         IUnitOfWork uow)
     {
         _listings = listings;
         _accommodationTypes = accommodationTypes;
         _locationResolver = locationResolver;
+        _locationApplier = locationApplier;
         _uow = uow;
     }
 
@@ -87,10 +95,12 @@ public sealed class UpdateShortStayListingCommandHandler
         listing.UpdateBookingSettings(request.InstantBookingEnabled, request.RequestBookingEnabled);
 
         var locationVisibility = Enum.Parse<LocationVisibility>(request.LocationVisibility, ignoreCase: true);
-        var city = await _locationResolver.ResolveCityAsync(
-            request.GovernorateId, request.DistrictId, request.NeighborhoodId, request.City, ct);
-        listing.UpdateLocation(request.Latitude, request.Longitude, request.GovernorateId, request.DistrictId,
-            request.NeighborhoodId, city, locationVisibility);
+        var place = await ShortStayPlace.ResolveAsync(
+            _locationApplier, _locationResolver, request.LocationId, request.GovernorateId, request.DistrictId,
+            request.NeighborhoodId, request.City, ct);
+        listing.UpdateLocation(request.Latitude, request.Longitude, place.GovernorateId, place.DistrictId,
+            place.NeighborhoodId, place.City, locationVisibility);
+        listing.SetLocationId(place.LocationId);
 
         if (request.PoolType is not null && request.PoolLocation is not null)
         {
@@ -108,7 +118,13 @@ public sealed class UpdateShortStayListingCommandHandler
 
         listing.UpdateFees(request.CleaningFee, request.ExtraGuestFee, request.ExtraBedFee);
         listing.UpdateHouseRules(request.AllowsSmoking, request.AllowsParties, request.AllowsPets,
-            request.QuietHoursStart, request.QuietHoursEnd, request.CustomRulesText);
+            request.QuietHoursStart, request.QuietHoursEnd, request.CustomRulesText,
+            request.PetsPolicy is null ? null : Enum.Parse<PetsPolicy>(request.PetsPolicy, ignoreCase: true));
+
+        // The base nightly price is what the card, the search and the booking all read; it is edited here, with
+        // the rest of the listing, so there is one place to change it.
+        if (request.BasePricePerNight is { } basePrice && listing.RoomTypes.FirstOrDefault() is { } room)
+            room.BasePricePerNight = basePrice;
         listing.UpdateCancellationPolicy(request.CancellationFreeCancellationDays,
             request.CancellationDepositRefundable, request.CancellationCustomTermsText);
         listing.UpdateDepositPolicy(request.DepositPercentage);

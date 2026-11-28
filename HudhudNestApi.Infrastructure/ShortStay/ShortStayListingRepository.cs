@@ -107,8 +107,8 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
         var words = SearchTextNormalizer.QueryWords(filter.SearchTerm);
         var wordPlaces = ShortStaySearchQueries.PlaceFilter.None;
         if (words.Count > 0)
-            wordPlaces = ShortStaySearchQueries.ToPlaceFilter(
-                await PropertyKeywordSearch.ResolvePlacesAsync(_db, words, ct));
+            wordPlaces = await ShortStaySearchQueries.ToPlaceFilterAsync(
+                _db, await PropertyKeywordSearch.ResolvePlacesAsync(_db, words, ct), ct);
 
         if (ShortStaySearchQueries.Keyword(words, wordPlaces) is { } keyword)
             query = query.Where(keyword);

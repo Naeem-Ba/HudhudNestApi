@@ -23,10 +23,46 @@ internal static class ShortStaySearchQueries
 {
     /// <summary>Places the typed words (or the picked catalog place) stand for, as the ids short stays store.</summary>
     public sealed record PlaceFilter(
-        IReadOnlyList<int> GovernorateIds, IReadOnlyList<int> DistrictIds, IReadOnlyList<int> NeighborhoodIds)
+        IReadOnlyList<int> GovernorateIds, IReadOnlyList<int> DistrictIds, IReadOnlyList<int> NeighborhoodIds,
+        IReadOnlyList<int>? LocationIds = null)
     {
         public static readonly PlaceFilter None = new([], [], []);
-        public bool IsEmpty => GovernorateIds.Count == 0 && DistrictIds.Count == 0 && NeighborhoodIds.Count == 0;
+
+        /// <summary>The catalog places (the chosen one and everything inside it) a listing's LocationId may be.</summary>
+        public IReadOnlyList<int> InsideLocationIds { get; } = LocationIds ?? [];
+
+        public bool IsEmpty => GovernorateIds.Count == 0 && DistrictIds.Count == 0 && NeighborhoodIds.Count == 0
+            && InsideLocationIds.Count == 0;
+    }
+
+    /// <summary>Most places one search may expand (a governorate has a few thousand neighborhoods and streets at most).</summary>
+    private const int MaxSubtreeIds = 20_000;
+
+    /// <summary>
+    /// The filter for these places, including every catalog place inside them, so a listing saved against a city or a
+    /// street (it has a LocationId and no older id at that level) is found by the place that contains it, exactly
+    /// like a sale or rent listing. Listings that only have the older ids keep matching through those.
+    /// </summary>
+    public static async Task<PlaceFilter> ToPlaceFilterAsync(
+        AppDbContext db, IReadOnlyList<PropertyKeywordSearch.MatchedPlace> places, CancellationToken ct)
+    {
+        var plain = ToPlaceFilter(places);
+        if (places.Count == 0)
+            return plain;
+
+        var ids = new HashSet<int>();
+        foreach (var place in places)
+        {
+            var path = place.Path;
+            var inside = await db.Locations.AsNoTracking()
+                .Where(l => l.Path.StartsWith(path))
+                .Select(l => l.Id)
+                .Take(MaxSubtreeIds)
+                .ToListAsync(ct);
+            foreach (var id in inside) ids.Add(id);
+        }
+
+        return new PlaceFilter(plain.GovernorateIds, plain.DistrictIds, plain.NeighborhoodIds, ids.ToList());
     }
 
     public static PlaceFilter ToPlaceFilter(IEnumerable<PropertyKeywordSearch.MatchedPlace> places)
@@ -37,9 +73,8 @@ internal static class ShortStaySearchQueries
 
         foreach (var place in places)
         {
-            // A place is matched at its own level only: a governorate by GovernorateId, a district by DistrictId, a
-            // neighborhood by NeighborhoodId. Levels without legacy ids (city, street) match nothing: no short stay
-            // can have been saved against them.
+            // A place is matched at its own level through the older ids (listings that only have those); the catalog
+            // places inside it (cities and streets too) are matched through LocationId by ToPlaceFilterAsync.
             switch (place.Type)
             {
                 case LocationType.Governorate when place.LegacyGovernorateId is { } g: governorates.Add(g); break;
@@ -57,11 +92,13 @@ internal static class ShortStaySearchQueries
         var governorates = places.GovernorateIds.ToArray();
         var districts = places.DistrictIds.ToArray();
         var neighborhoods = places.NeighborhoodIds.ToArray();
+        var locations = places.InsideLocationIds.ToArray();
 
         return l =>
             (l.GovernorateId != null && governorates.Contains(l.GovernorateId.Value))
             || (l.DistrictId != null && districts.Contains(l.DistrictId.Value))
-            || (l.NeighborhoodId != null && neighborhoods.Contains(l.NeighborhoodId.Value));
+            || (l.NeighborhoodId != null && neighborhoods.Contains(l.NeighborhoodId.Value))
+            || (l.LocationId != null && locations.Contains(l.LocationId.Value));
     }
 
     /// <summary>
@@ -235,7 +272,7 @@ internal static class ShortStaySearchQueries
                 l.Path, l.Type, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId))
             .FirstOrDefaultAsync(ct);
 
-        return place is null ? PlaceFilter.None : ToPlaceFilter([place]);
+        return place is null ? PlaceFilter.None : await ToPlaceFilterAsync(db, [place], ct);
     }
 
     private static Expression<Func<ShortStayListing, bool>> TextContains(string pattern)

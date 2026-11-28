@@ -1,4 +1,4 @@
-using HudhudNestApi.Application.ShortStay.Services;
+﻿using HudhudNestApi.Application.ShortStay.Services;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.ShortStay.Entities;
 using HudhudNestApi.Domain.ShortStay.Enums;
@@ -137,5 +137,36 @@ public sealed class PricingCalculationServiceTests
         var roomType = MakeRoomType();
         Assert.Throws<DomainException>(() => _sut.Calculate(
             roomType, [], [], 0m, 0m, 0m, 4, Base, Base, 2));
+    }
+
+    [Fact]
+    public void Calculate_StoredBaseRule_NeverOverridesTheRoomPrice()
+    {
+        // The card, the search and the booking must read the same base price: an old "Base" rule (the former form
+        // could save one) used to win here and charge a different number than the one shown.
+        var roomType = MakeRoomType(50m);
+        var rules = new List<PricingRule>
+        {
+            new() { RoomTypeId = roomType.Id, RuleType = PricingRuleType.Base, PricePerNight = 80m },
+        };
+
+        var result = _sut.Calculate(roomType, rules, [], 0m, 0m, 0m, 4, Base, Base.AddDays(2), 2);
+
+        Assert.All(result.Nights, n => Assert.Equal(50m, n.Price));
+        Assert.Equal(100m, result.TotalAmount);
+    }
+
+    [Fact]
+    public void Calculate_WeekdayRuleWithoutItsDay_NeverMatches()
+    {
+        var roomType = MakeRoomType(50m);
+        var rules = new List<PricingRule>
+        {
+            new() { RoomTypeId = roomType.Id, RuleType = PricingRuleType.Weekend, DayOfWeek = null, PricePerNight = 90m },
+        };
+
+        var result = _sut.Calculate(roomType, rules, [], 0m, 0m, 0m, 4, Base, Base.AddDays(2), 2);
+
+        Assert.All(result.Nights, n => Assert.Equal(50m, n.Price));
     }
 }

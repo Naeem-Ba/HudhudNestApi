@@ -108,6 +108,7 @@ public sealed class CreateShortStayListingCommandHandlerTests
             new FakeListingQuotaPolicy(limit),
             (propertyOwnership ?? new Mock<IPropertyOwnershipService>()).Object,
             (locationResolver ?? DefaultLocationResolver()).Object,
+            new Mock<HudhudNestApi.Application.Locations.IListingLocationApplier>().Object,
             new Mock<IUnitOfWork>().Object,
             NullLogger<CreateShortStayListingCommandHandler>.Instance);
 

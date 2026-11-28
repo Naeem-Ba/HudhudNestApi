@@ -136,7 +136,7 @@ public sealed class ShortStayListingsController : ControllerBase
             GetUserId(), dto.AccommodationTypeId, dto.Title, dto.Description, dto.Capacity, dto.Bedrooms,
             dto.Bathrooms, dto.CheckInTime, dto.CheckOutTime, dto.Latitude, dto.Longitude,
             dto.DefaultBasePricePerNight, dto.PropertyId, dto.CurrencyCode, dto.GovernorateId, dto.DistrictId,
-            dto.NeighborhoodId, dto.City, dto.LocationVisibility);
+            dto.NeighborhoodId, dto.City, dto.LocationVisibility, dto.LocationId);
 
         var result = await _mediator.Send(command, ct);
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
@@ -158,7 +158,8 @@ public sealed class ShortStayListingsController : ControllerBase
             dto.PoolIsSeasonal, dto.PoolIsHeated, dto.CleaningFee, dto.ExtraGuestFee, dto.ExtraBedFee,
             dto.AllowsSmoking, dto.AllowsParties, dto.AllowsPets, dto.QuietHoursStart, dto.QuietHoursEnd,
             dto.CustomRulesText, dto.CancellationFreeCancellationDays, dto.CancellationDepositRefundable,
-            dto.CancellationCustomTermsText, dto.DepositPercentage);
+            dto.CancellationCustomTermsText, dto.DepositPercentage, dto.LocationId, dto.PetsPolicy,
+            dto.BasePricePerNight);
 
         var result = await _mediator.Send(command, ct);
         return Ok(result);
@@ -316,7 +317,7 @@ public sealed record CreateShortStayListingRequest(
     TimeOnly CheckInTime, TimeOnly CheckOutTime, decimal? Latitude, decimal? Longitude,
     decimal DefaultBasePricePerNight, Guid? PropertyId, string? CurrencyCode = null,
     int? GovernorateId = null, int? DistrictId = null, int? NeighborhoodId = null, string? City = null,
-    string? LocationVisibility = null);
+    string? LocationVisibility = null, int? LocationId = null);
 
 public sealed record UpdateShortStayListingRequest(
     string Title, string Description, int Capacity, int Bedrooms, int Bathrooms, TimeOnly CheckInTime,
@@ -326,7 +327,8 @@ public sealed record UpdateShortStayListingRequest(
     bool? PoolIsHeated, decimal CleaningFee, decimal ExtraGuestFee, decimal ExtraBedFee, bool AllowsSmoking,
     bool AllowsParties, bool AllowsPets, TimeOnly? QuietHoursStart, TimeOnly? QuietHoursEnd,
     string? CustomRulesText, int CancellationFreeCancellationDays, bool CancellationDepositRefundable,
-    string? CancellationCustomTermsText, decimal? DepositPercentage);
+    string? CancellationCustomTermsText, decimal? DepositPercentage, int? LocationId = null,
+    string? PetsPolicy = null, decimal? BasePricePerNight = null);
 
 public sealed record AddRoomTypeRequest(string Name, decimal BasePricePerNight, int? Capacity);
 public sealed record AddAccommodationUnitRequest(string Label);

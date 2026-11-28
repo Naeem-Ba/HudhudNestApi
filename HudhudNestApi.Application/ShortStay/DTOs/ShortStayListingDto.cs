@@ -74,4 +74,9 @@ public sealed record ShortStayListingDto(
     IReadOnlyList<Guid> AmenityIds,
     bool IsTakenDown = false,
     string? TakenDownReason = null,
-    long ViewCount = 0);
+    long ViewCount = 0,
+    // The catalog place; null for a caller who may not see the exact point of an Approximate listing (a street would give it away).
+    int? LocationId = null,
+    string PetsPolicy = "NotAllowed",
+    // The office the listing was published under (attribution only); the page asks the offices directory for its name.
+    Guid? AgencyId = null);

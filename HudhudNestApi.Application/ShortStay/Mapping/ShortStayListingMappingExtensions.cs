@@ -82,5 +82,8 @@ public static class ShortStayListingMappingExtensions
         PhotoUrls: listing.Photos.OrderBy(p => p.SortOrder).Select(p => p.Url).ToList(),
         AmenityIds: listing.ListingAmenities.Select(a => a.AmenityId).ToList(),
         IsTakenDown: listing.IsTakenDown,
-        TakenDownReason: listing.TakenDownReason);
+        TakenDownReason: listing.TakenDownReason,
+        LocationId: exposeExactLocation ? listing.LocationId : null,
+        PetsPolicy: listing.PetsPolicy.ToString(),
+        AgencyId: listing.AgencyId);
 }
