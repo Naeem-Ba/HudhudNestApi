@@ -1,4 +1,4 @@
-using HudhudNestApi.Domain.Common.Exceptions;
+﻿using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.ShortStay.Entities;
 using HudhudNestApi.Domain.ShortStay.Enums;
 
@@ -191,5 +191,33 @@ public sealed class ShortStayListingTests
 
         Assert.Single(listing.ListingAmenities);
         Assert.Equal(parking, listing.ListingAmenities.Single().AmenityId);
+    }
+
+    [Theory]
+    [InlineData(true, null, PetsPolicy.Allowed, true)]
+    [InlineData(false, null, PetsPolicy.NotAllowed, false)]
+    [InlineData(false, PetsPolicy.Conditional, PetsPolicy.Conditional, true)]
+    [InlineData(true, PetsPolicy.NotAllowed, PetsPolicy.NotAllowed, false)]
+    public void UpdateHouseRules_PetsPolicyDecidesAndTheOldFlagFollows(
+        bool flag, PetsPolicy? policy, PetsPolicy expectedPolicy, bool expectedFlag)
+    {
+        var listing = CreateListing();
+
+        listing.UpdateHouseRules(false, false, flag, null, null, null, policy);
+
+        Assert.Equal(expectedPolicy, listing.PetsPolicy);
+        Assert.Equal(expectedFlag, listing.AllowsPets);
+    }
+
+    [Fact]
+    public void SetLocationId_StoresAndClearsTheCatalogPlace()
+    {
+        var listing = CreateListing();
+
+        listing.SetLocationId(42);
+        Assert.Equal(42, listing.LocationId);
+
+        listing.SetLocationId(null);
+        Assert.Null(listing.LocationId);
     }
 }

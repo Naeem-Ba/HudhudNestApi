@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,7 +90,7 @@ public sealed class ShortStaySearchPostgresTests : LocationTestBase
         int? Neighborhood = null, int Capacity = 4, int Bedrooms = 2, decimal Price = 50m, string Currency = "USD",
         int? RoomCapacity = null, bool RoomActive = true, bool UnitActive = true, bool Instant = false, bool Request = true,
         int? TypeId = null, int? MinNights = null, (DateOnly From, DateOnly To)? DatedMinNights = null, int DatedMin = 0,
-        bool Publish = true, bool TakenDown = false, Guid[]? Amenities = null, DateTime? PublishedAt = null);
+        bool Publish = true, bool TakenDown = false, Guid[]? Amenities = null, DateTime? PublishedAt = null, int? LocationId = null);
 
     private async Task<Guid> AddAsync(string key, Spec spec)
     {
@@ -101,6 +101,7 @@ public sealed class ShortStaySearchPostgresTests : LocationTestBase
                 Member.Id, spec.TypeId ?? _typeId, spec.Title, spec.Description, spec.Capacity, spec.Bedrooms, 1,
                 new TimeOnly(14, 0), new TimeOnly(11, 0), 33.5m, 36.3m, currencyCode: spec.Currency);
             listing.UpdateLocation(33.5m, 36.3m, spec.Governorate, spec.District, spec.Neighborhood, spec.City, LocationVisibility.Approximate);
+            listing.SetLocationId(spec.LocationId);
             listing.UpdateBookingSettings(spec.Instant, spec.Request);
 
             var roomType = new RoomType
@@ -313,6 +314,19 @@ public sealed class ShortStaySearchPostgresTests : LocationTestBase
         Assert.Equal(["nbh"], await KeysAsync(F(locationId: W.VillatNeighborhood)));
         Assert.Equal(["rif"], await KeysAsync(F(locationId: W.RifGov)));
         Assert.Empty(await KeysAsync(F(locationId: 999_999)));   // an unknown place matches nothing, not everything
+    }
+
+    [Fact(DisplayName = "Short-stay audit G-2: a listing saved against a city (it has a LocationId and no older id at that level) is found by the city and by the governorate above it, and not by another city")]
+    public async Task LocationIdFindsListingsLinkedOnlyThroughTheCatalog()
+    {
+        await AddAsync("dam", new Spec("في مدينة دمشق", Governorate: _damascusGovId, LocationId: W.DamascusCity));
+        await AddAsync("douma", new Spec("في دوما", Governorate: _rifGovId, LocationId: W.DoumaCity));
+        await AddAsync("legacy", new Spec("قديم بلا معرّف كتالوج", Governorate: _damascusGovId));
+
+        Assert.Equal(["dam"], await KeysAsync(F(locationId: W.DamascusCity)));      // the city level used to match nothing
+        Assert.Equal(["douma"], await KeysAsync(F(locationId: W.DoumaCity)));
+        Assert.Equal(["dam", "legacy"], await KeysAsync(F(locationId: W.DamascusGov)));   // old ids and catalog ids both count
+        Assert.Equal(["douma"], await KeysAsync(F(locationId: W.RifGov)));
     }
 
     [Fact(DisplayName = "S06: the structured legacy ids filter exactly, and the typed word 'Damascus' does not pull in 'Rural Damascus' when an id is chosen")]

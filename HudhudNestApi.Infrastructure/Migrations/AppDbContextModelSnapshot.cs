@@ -7006,6 +7006,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<decimal?>("Latitude")
                         .HasColumnType("decimal(9,6)");
 
+                    b.Property<int?>("LocationId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("LocationVisibility")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -7019,6 +7022,13 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PetsPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("NotAllowed");
 
                     b.Property<Guid?>("PropertyId")
                         .HasColumnType("uuid");
@@ -7086,6 +7096,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasIndex("GovernorateId");
 
                     b.HasIndex("IsPublished");
+
+                    b.HasIndex("LocationId")
+                        .HasDatabaseName("IX_ShortStayListings_LocationId")
+                        .HasFilter("\"LocationId\" IS NOT NULL");
 
                     b.HasIndex("NeighborhoodId");
 
@@ -10143,6 +10157,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
                         .WithMany()
                         .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Neighborhood", null)

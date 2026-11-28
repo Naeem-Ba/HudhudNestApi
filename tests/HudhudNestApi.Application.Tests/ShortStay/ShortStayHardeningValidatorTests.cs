@@ -118,7 +118,7 @@ public sealed class ShortStayHardeningValidatorTests
     public void SetPricingRules_KnownRuleType_Passes()
     {
         var command = new SetPricingRulesCommand(Guid.NewGuid(), Guid.NewGuid(),
-            [new PricingRuleInput("Weekend", null, null, null, 50m)]);
+            [new PricingRuleInput("Weekend", DayOfWeek.Friday, null, null, 50m)]);
 
         Assert.True(new SetPricingRulesCommandValidator().Validate(command).IsValid);
     }

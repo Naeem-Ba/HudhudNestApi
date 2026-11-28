@@ -6,6 +6,8 @@ using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Locations;
+using HudhudNestApi.Application.ShortStay.Services;
 using HudhudNestApi.Application.ShortStay.DTOs;
 using HudhudNestApi.Application.ShortStay.Interfaces;
 using HudhudNestApi.Application.ShortStay.Mapping;
@@ -37,6 +39,7 @@ public sealed class CreateShortStayListingCommandHandler
     private readonly IListingQuotaPolicy _quotaPolicy;
     private readonly IPropertyOwnershipService _propertyOwnership;
     private readonly IShortStayLocationResolver _locationResolver;
+    private readonly IListingLocationApplier _locationApplier;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<CreateShortStayListingCommandHandler> _logger;
 
@@ -49,6 +52,7 @@ public sealed class CreateShortStayListingCommandHandler
         IListingQuotaPolicy quotaPolicy,
         IPropertyOwnershipService propertyOwnership,
         IShortStayLocationResolver locationResolver,
+        IListingLocationApplier locationApplier,
         IUnitOfWork uow,
         ILogger<CreateShortStayListingCommandHandler> logger)
     {
@@ -60,6 +64,7 @@ public sealed class CreateShortStayListingCommandHandler
         _quotaPolicy = quotaPolicy;
         _propertyOwnership = propertyOwnership;
         _locationResolver = locationResolver;
+        _locationApplier = locationApplier;
         _uow = uow;
         _logger = logger;
     }
@@ -80,8 +85,9 @@ public sealed class CreateShortStayListingCommandHandler
 
         // Cheap and side-effect free, so it runs before any gate opens a transaction: a bad
         // governorate/district pairing is a 422 on the field, not a rolled-back create.
-        var city = await _locationResolver.ResolveCityAsync(
-            request.GovernorateId, request.DistrictId, request.NeighborhoodId, request.City, ct);
+        var place = await ShortStayPlace.ResolveAsync(
+            _locationApplier, _locationResolver, request.LocationId, request.GovernorateId, request.DistrictId,
+            request.NeighborhoodId, request.City, ct);
 
         // Same two gates CreatePropertyCommandHandler enforces before its first listing —
         // see that handler's doc comments for why both apply regardless of role. Checked
@@ -90,7 +96,7 @@ public sealed class CreateShortStayListingCommandHandler
         await EnsureContactConfirmedAsync(request.OwnerId, ct);
         var verifiedAccount = EnsurePlanSelected(ownerAccount);
 
-        var listing = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, city, ct);
+        var listing = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, place, ct);
 
         return listing.ToDto(accommodationType);
     }
@@ -103,7 +109,7 @@ public sealed class CreateShortStayListingCommandHandler
     private async Task<ShortStayListing> CreateWithQuotaEnforcedAsync(
         CreateShortStayListingCommand request,
         UserAccount ownerAccount,
-        string? city,
+        ShortStayPlaceResult place,
         CancellationToken ct)
     {
         await _uow.BeginTransactionAsync(ct);
@@ -137,8 +143,9 @@ public sealed class CreateShortStayListingCommandHandler
             var visibility = request.LocationVisibility is null
                 ? listing.LocationVisibility
                 : Enum.Parse<LocationVisibility>(request.LocationVisibility, ignoreCase: true);
-            listing.UpdateLocation(request.Latitude, request.Longitude, request.GovernorateId,
-                request.DistrictId, request.NeighborhoodId, city, visibility);
+            listing.UpdateLocation(request.Latitude, request.Longitude, place.GovernorateId,
+                place.DistrictId, place.NeighborhoodId, place.City, visibility);
+            listing.SetLocationId(place.LocationId);
 
             var defaultRoomType = new RoomType
             {

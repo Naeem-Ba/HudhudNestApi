@@ -39,6 +39,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
     {
         var report = await SyncStructureAsync(ct);
         var (linked, without) = await LinkPropertiesAsync(ct);
+        linked += await LinkShortStaysAsync(ct);
         report = report with { PropertiesLinked = linked, PropertiesWithoutLocation = without };
 
         _logger.LogInformation(
@@ -169,6 +170,31 @@ public sealed class LocationLegacySync : ILocationLegacySync
         foreach (var row in pending)
             row.SetPath(row.ParentLocationId is { } p && parents.TryGetValue(p, out var parent) ? parent : null);
         await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Same rule as for properties, for the short-stay table: the most specific old id decides, only LocationId is written.</summary>
+    private async Task<int> LinkShortStaysAsync(CancellationToken ct)
+    {
+        if (!(_db.Database.ProviderName ?? string.Empty).Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+            return 0;
+
+        var linked = 0;
+        linked += await _db.Database.ExecuteSqlRawAsync("""
+            UPDATE "ShortStayListings" s SET "LocationId" = l."Id"
+            FROM "Locations" l
+            WHERE s."LocationId" IS NULL AND s."NeighborhoodId" IS NOT NULL AND l."LegacyNeighborhoodId" = s."NeighborhoodId"
+            """, ct);
+        linked += await _db.Database.ExecuteSqlRawAsync("""
+            UPDATE "ShortStayListings" s SET "LocationId" = l."Id"
+            FROM "Locations" l
+            WHERE s."LocationId" IS NULL AND s."DistrictId" IS NOT NULL AND l."LegacyDistrictId" = s."DistrictId"
+            """, ct);
+        linked += await _db.Database.ExecuteSqlRawAsync("""
+            UPDATE "ShortStayListings" s SET "LocationId" = l."Id"
+            FROM "Locations" l
+            WHERE s."LocationId" IS NULL AND s."GovernorateId" IS NOT NULL AND l."LegacyGovernorateId" = s."GovernorateId"
+            """, ct);
+        return linked;
     }
 
     private async Task<(int Linked, int Without)> LinkPropertiesAsync(CancellationToken ct)

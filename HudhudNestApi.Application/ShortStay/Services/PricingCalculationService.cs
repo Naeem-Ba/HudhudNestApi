@@ -85,7 +85,10 @@ public sealed class PricingCalculationService : IPricingCalculationService
                         && date >= rule.DateRangeStart.Value && date <= rule.DateRangeEnd.Value,
                 PricingRuleType.Weekday or PricingRuleType.Weekend =>
                     rule.DayOfWeek.HasValue && rule.DayOfWeek.Value == date.DayOfWeek,
-                PricingRuleType.Base => true,
+                // The base nightly price lives on the room (RoomType.BasePricePerNight): the one number the card, the
+                // search and this calculation all read. A stored "Base" rule (the old form could create one) must not
+                // override it, or the guest would be shown one price and charged another.
+                PricingRuleType.Base => false,
                 _ => false,
             };
 

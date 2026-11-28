@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Listings.Views;
 using HudhudNestApi.Application.ShortStay.DTOs;
@@ -18,10 +19,13 @@ public sealed class GetShortStayListingByIdQueryHandler
     private readonly IShortStayListingRepository _listings;
     private readonly IAccommodationTypeRepository _accommodationTypes;
     private readonly IListingViewRepository _views;
+    private readonly IAgencyDirectoryReader _agencies;
 
     public GetShortStayListingByIdQueryHandler(
-        IShortStayListingRepository listings, IAccommodationTypeRepository accommodationTypes, IListingViewRepository views)
+        IShortStayListingRepository listings, IAccommodationTypeRepository accommodationTypes, IListingViewRepository views,
+        IAgencyDirectoryReader agencies)
     {
+        _agencies = agencies;
         _listings = listings;
         _accommodationTypes = accommodationTypes;
         _views = views;
@@ -41,6 +45,15 @@ public sealed class GetShortStayListingByIdQueryHandler
             ?? throw new NotFoundException("AccommodationType was not found.");
 
         var dto = isOwner ? listing.ToDto(accommodationType) : listing.ToPublicDto(accommodationType);
-        return await _views.WithViewCountAsync(dto, ct);
+        dto = await _views.WithViewCountAsync(dto, ct);
+
+        // Office card: one extra command, and only for a listing published under an office.
+        if (listing.AgencyId is { } agencyId
+            && await _agencies.GetListingBadgeAsync(agencyId, ct) is { } office)
+        {
+            dto = dto with { Agency = new ShortStayAgencyBadgeDto(office.Name, office.Slug, office.LogoUrl, office.IsVerified) };
+        }
+
+        return dto;
     }
 }

@@ -103,6 +103,20 @@ public sealed class ShortStayListingConfiguration : IEntityTypeConfiguration<Sho
             .HasForeignKey(l => l.NeighborhoodId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // The platform's one location catalog, the same column and the same Restrict rule as Properties.LocationId.
+        builder.HasOne<Location>()
+            .WithMany()
+            .HasForeignKey(l => l.LocationId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(l => l.LocationId)
+            .HasDatabaseName("IX_ShortStayListings_LocationId")
+            .HasFilter("\"LocationId\" IS NOT NULL");
+
+        // Pets house rule: stored as text like the other enums of this table. Existing rows take the value of
+        // their old yes/no flag in the migration.
+        builder.Property(l => l.PetsPolicy).HasConversion<string>().HasMaxLength(20)
+            .HasDefaultValue(HudhudNestApi.Domain.ShortStay.Enums.PetsPolicy.NotAllowed);
+
         builder.HasMany(l => l.RoomTypes)
             .WithOne(rt => rt.ShortStayListing)
             .HasForeignKey(rt => rt.ShortStayListingId)
