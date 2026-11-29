@@ -33,7 +33,7 @@ public sealed class ListingViewRepository : IListingViewRepository
 
         return await _db.ShortStayListings.AsNoTracking()
             .Where(l => l.Id == listingId)
-            .Select(l => new ListingViewTarget(l.OwnerId, null, l.Title, l.IsPublished))
+            .Select(l => new ListingViewTarget(l.OwnerId, l.AgencyId, l.Title, l.IsPublished))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -110,8 +110,12 @@ public sealed class ListingViewRepository : IListingViewRepository
             .Where(p => p.AgencyId == agencyId)
             .Select(p => new ListingBase(ListingKind.Property, p.Id, p.Title))
             .ToListAsync(ct);
+        var stays = await _db.ShortStayListings.AsNoTracking()
+            .Where(l => l.AgencyId == agencyId)
+            .Select(l => new ListingBase(ListingKind.ShortStay, l.Id, l.Title))
+            .ToListAsync(ct);
 
-        return await WithWindowsAsync(properties, nowUtc, ct);
+        return await WithWindowsAsync(properties.Concat(stays).ToList(), nowUtc, ct);
     }
 
     public async Task<IReadOnlyDictionary<DateOnly, int>> GetDailyViewsAsync(
@@ -163,16 +167,63 @@ public sealed class ListingViewRepository : IListingViewRepository
             .Where(c => ids.Contains(c.ListingId))
             .ToDictionaryAsync(c => (c.Kind, c.ListingId), c => c.ViewCount, ct);
 
+        var contacts = await LoadContactsAsync(ids, ct);
+
         var byKey = windows.ToDictionary(w => (w.Kind, w.ListingId));
         return listings
             .Select(l =>
             {
                 var total = totals.TryGetValue((l.Kind, l.Id), out var t) ? t : 0;
+                var c = contacts.TryGetValue((l.Kind, l.Id), out var found) ? found : default;
                 return byKey.TryGetValue((l.Kind, l.Id), out var w)
-                    ? new ListingViewStatsRow(l.Kind, l.Id, l.Title, total, w.Views7, w.Views30, w.Unique30)
-                    : new ListingViewStatsRow(l.Kind, l.Id, l.Title, total, 0, 0, 0);
+                    ? new ListingViewStatsRow(l.Kind, l.Id, l.Title, total, w.Views7, w.Views30, w.Unique30, c.Contacts, c.Messages, c.BookingRequests)
+                    : new ListingViewStatsRow(l.Kind, l.Id, l.Title, total, 0, 0, 0, c.Contacts, c.Messages, c.BookingRequests);
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// What reached the owner, apart from views: for a sale/rent listing the people who wrote to the owner and what they wrote
+    /// (the owner's own replies are not contact); for a short stay the guests who wrote about a booking, their messages, and the
+    /// booking requests. Two grouped queries, no per-listing round trips.
+    /// </summary>
+    private async Task<Dictionary<(ListingKind, Guid), (int Contacts, int Messages, int BookingRequests)>> LoadContactsAsync(
+        List<Guid> ids, CancellationToken ct)
+    {
+        var result = new Dictionary<(ListingKind, Guid), (int Contacts, int Messages, int BookingRequests)>();
+
+        var inbound = await _db.Messages.AsNoTracking()
+            .Where(m => ids.Contains(m.PropertyId))
+            .Join(_db.Properties.AsNoTracking(), m => m.PropertyId, p => p.Id, (m, p) => new { m.PropertyId, m.SenderId, p.OwnerId })
+            .Where(x => x.SenderId != x.OwnerId)
+            .GroupBy(x => x.PropertyId)
+            .Select(g => new { Id = g.Key, Messages = g.Count(), Contacts = g.Select(x => x.SenderId).Distinct().Count() })
+            .ToListAsync(ct);
+        foreach (var r in inbound)
+            result[(ListingKind.Property, r.Id)] = (r.Contacts, r.Messages, 0);
+
+        var bookingMessages = await _db.ShortStayBookingMessages.AsNoTracking()
+            .Join(_db.ShortStayBookings.AsNoTracking(), m => m.BookingId, b => b.Id,
+                (m, b) => new { ListingId = b.Unit!.RoomType.ShortStayListingId, m.SenderUserId, b.GuestId })
+            .Where(x => ids.Contains(x.ListingId) && x.SenderUserId == x.GuestId)
+            .GroupBy(x => x.ListingId)
+            .Select(g => new { Id = g.Key, Messages = g.Count(), Contacts = g.Select(x => x.SenderUserId).Distinct().Count() })
+            .ToListAsync(ct);
+
+        var requests = await _db.ShortStayBookings.AsNoTracking()
+            .Where(b => ids.Contains(b.Unit!.RoomType.ShortStayListingId))
+            .GroupBy(b => b.Unit!.RoomType.ShortStayListingId)
+            .Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        foreach (var id in bookingMessages.Select(x => x.Id).Concat(requests.Select(x => x.Id)).Distinct())
+        {
+            var m = bookingMessages.FirstOrDefault(x => x.Id == id);
+            var q = requests.FirstOrDefault(x => x.Id == id);
+            result[(ListingKind.ShortStay, id)] = (m?.Contacts ?? 0, m?.Messages ?? 0, q?.Count ?? 0);
+        }
+
+        return result;
     }
 
     private sealed record ListingBase(ListingKind Kind, Guid Id, string Title);

@@ -293,4 +293,7 @@ public enum NotificationType
 
     /// <summary>A customer's valuation request was sent to the agency; RelatedEntityId is the invitation id.</summary>
     ValuationOfficeInvited = 80,
+
+    /// <summary>A guest or host wrote about a short-stay booking; RelatedEntityId is the booking id.</summary>
+    ShortStayBookingMessage = 81,
 }

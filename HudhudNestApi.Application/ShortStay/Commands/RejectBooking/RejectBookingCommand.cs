@@ -43,6 +43,6 @@ public sealed class RejectBookingCommandHandler : IRequestHandler<RejectBookingC
             NotificationType.ShortStayBookingRejected,
             NotificationText.Of(NotificationKeys.ShortStayRejectedDetail, ("title", listing.Title)), ct);
 
-        return booking.ToDto(listing.Id, listing.Title, listing.CurrencyCode);
+        return booking.ToDto(listing, request.HostId);
     }
 }

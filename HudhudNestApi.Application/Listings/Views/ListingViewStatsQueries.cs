@@ -44,13 +44,15 @@ public sealed class GetListingViewStatsQueryHandler : IRequestHandler<GetListing
             .OrderByDescending(r => r.Views30Days)
             .ThenByDescending(r => r.TotalViews)
             .Select(r => new ListingViewStatsItemDto(
-                r.Kind, r.ListingId, r.Title, r.TotalViews, r.Views7Days, r.Views30Days, r.UniqueViewers30Days))
+                r.Kind, r.ListingId, r.Title, r.TotalViews, r.Views7Days, r.Views30Days, r.UniqueViewers30Days,
+                r.Contacts, r.Messages, r.BookingRequests))
             .ToList();
 
         var scope = string.Equals(request.Scope, ScopeAgency, StringComparison.OrdinalIgnoreCase) ? ScopeAgency : ScopeMine;
         return new ListingViewStatsDto(
             scope, now, _policy.RetentionDays,
-            items.Sum(i => i.TotalViews), items.Sum(i => i.Views7Days), items.Sum(i => i.Views30Days), items);
+            items.Sum(i => i.TotalViews), items.Sum(i => i.Views7Days), items.Sum(i => i.Views30Days), items,
+            items.Sum(i => i.Contacts), items.Sum(i => i.Messages), items.Sum(i => i.BookingRequests));
     }
 }
 

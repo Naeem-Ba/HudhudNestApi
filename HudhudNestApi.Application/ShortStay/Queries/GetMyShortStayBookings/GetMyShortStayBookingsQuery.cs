@@ -13,11 +13,14 @@ public sealed class GetMyShortStayBookingsQueryHandler
 {
     private readonly IBookingRepository _bookings;
     private readonly IShortStayReviewRepository _reviews;
+    private readonly IBookingMessageRepository _messages;
 
-    public GetMyShortStayBookingsQueryHandler(IBookingRepository bookings, IShortStayReviewRepository reviews)
+    public GetMyShortStayBookingsQueryHandler(
+        IBookingRepository bookings, IShortStayReviewRepository reviews, IBookingMessageRepository messages)
     {
         _bookings = bookings;
         _reviews = reviews;
+        _messages = messages;
     }
 
     public async Task<IReadOnlyList<BookingDto>> Handle(GetMyShortStayBookingsQuery request, CancellationToken ct)
@@ -28,10 +31,15 @@ public sealed class GetMyShortStayBookingsQueryHandler
         var reviewed = await _reviews.GetReviewedBookingIdsAsync(
             bookings.Where(b => b.Status == Domain.ShortStay.Enums.BookingStatus.Completed).Select(b => b.Id).ToList(), ct);
 
+        var unread = await _messages.CountUnreadAsync(request.GuestId, bookings.Select(b => b.Id).ToList(), ct);
+
         return bookings
-            .Select(b => b.ToDto(b.Unit!.RoomType.ShortStayListingId, b.Unit.RoomType.ShortStayListing.Title, b.Unit.RoomType.ShortStayListing.CurrencyCode)
+            .Select(b => b.ToDto(b.Unit!.RoomType.ShortStayListing, request.GuestId)
                 with
-            { Reviewed = reviewed.Contains(b.Id) })
+            {
+                Reviewed = reviewed.Contains(b.Id),
+                UnreadMessageCount = unread.GetValueOrDefault(b.Id),
+            })
             .ToList();
     }
 }

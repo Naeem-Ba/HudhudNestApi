@@ -76,6 +76,7 @@ public static class NotificationKindCatalog
         [NotificationType.ShortStayBookingConfirmed] = new(ShortStay, NotificationPriority.High, "short-stay-booking", true),
         [NotificationType.ShortStayBookingCancelled] = new(ShortStay, NotificationPriority.Normal, "short-stay-booking", false),
         [NotificationType.ShortStayReviewAdded] = new(ShortStay, NotificationPriority.Low, "short-stay-booking", false),
+        [NotificationType.ShortStayBookingMessage] = new(ShortStay, NotificationPriority.Normal, "short-stay-booking", false),
 
         [NotificationType.ServiceRequestSubmitted] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceRequestAccepted] = new(Services, NotificationPriority.Normal, "service-request", false),

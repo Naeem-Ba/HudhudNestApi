@@ -22,7 +22,13 @@ public sealed record ListingViewStatsItemDto(
     long TotalViews,
     int Views7Days,
     int Views30Days,
-    int UniqueViewers30Days);
+    int UniqueViewers30Days,
+    // Contact is counted apart from views: opening a page is not writing to the owner, and one message is not one more view.
+    // Contacts = different people who wrote to the owner about this listing; Messages = what they wrote;
+    // BookingRequests = short-stay booking requests (always 0 for sale/rent). All-time, from the stored messages and bookings.
+    int Contacts = 0,
+    int Messages = 0,
+    int BookingRequests = 0);
 
 public sealed record ListingViewStatsDto(
     string Scope,
@@ -31,7 +37,10 @@ public sealed record ListingViewStatsDto(
     long TotalViews,
     int Views7Days,
     int Views30Days,
-    IReadOnlyList<ListingViewStatsItemDto> Items);
+    IReadOnlyList<ListingViewStatsItemDto> Items,
+    int TotalContacts = 0,
+    int TotalMessages = 0,
+    int TotalBookingRequests = 0);
 
 public sealed record ListingViewTrendPointDto(DateOnly Date, int Views);
 
@@ -50,4 +59,7 @@ public sealed record ListingViewStatsRow(
     long TotalViews,
     int Views7Days,
     int Views30Days,
-    int UniqueViewers30Days);
+    int UniqueViewers30Days,
+    int Contacts = 0,
+    int Messages = 0,
+    int BookingRequests = 0);

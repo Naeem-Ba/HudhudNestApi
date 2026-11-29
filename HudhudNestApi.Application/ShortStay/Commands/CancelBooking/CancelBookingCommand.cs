@@ -46,6 +46,6 @@ public sealed class CancelBookingCommandHandler : IRequestHandler<CancelBookingC
             NotificationType.ShortStayBookingCancelled,
             NotificationText.Of(NotificationKeys.ShortStayCancelledByGuestDetail, ("title", listing.Title)), ct);
 
-        return booking.ToDto(listing.Id, listing.Title, listing.CurrencyCode);
+        return booking.ToDto(listing, request.GuestId);
     }
 }

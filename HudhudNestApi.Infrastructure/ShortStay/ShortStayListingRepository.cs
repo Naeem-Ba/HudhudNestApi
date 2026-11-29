@@ -142,6 +142,11 @@ public sealed class ShortStayListingRepository : IShortStayListingRepository
         if (filter.AccommodationTypeId.HasValue)
             query = query.Where(l => l.AccommodationTypeId == filter.AccommodationTypeId.Value);
 
+        // An office page: only the listings published under that office (the stamp set at creation), never a guess
+        // from who works there. Visibility (published, not taken down, not deleted) is applied by the same query as for everyone.
+        if (filter.AgencyId.HasValue)
+            query = query.Where(l => l.AgencyId == filter.AgencyId.Value);
+
         if (filter.MinBedrooms.HasValue)
             query = query.Where(l => l.Bedrooms >= filter.MinBedrooms.Value);
 
