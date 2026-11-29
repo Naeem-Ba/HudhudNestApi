@@ -195,6 +195,7 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<IPricingRuleRepository, PricingRuleRepository>();
         services.AddScoped<IMinimumStayRuleRepository, MinimumStayRuleRepository>();
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<IBookingMessageRepository, BookingMessageRepository>();
         services.AddScoped<IShortStayReviewRepository, ShortStayReviewRepository>();
         services.AddScoped<IPricingCalculationService, PricingCalculationService>();
         services.AddScoped<IReviewTargetPolicy, ReviewTargetPolicy>();

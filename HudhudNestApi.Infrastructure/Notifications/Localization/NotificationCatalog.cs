@@ -514,6 +514,10 @@ public static partial class NotificationCatalog
             "أعادت الإدارة نشر إعلانك '{title}'.",
             "Your listing '{title}' was restored by the administrators.",
             "Ihre Anzeige '{title}' wurde von der Verwaltung wiederhergestellt."),
+        ["shortstay.detail.booking_message"] = new(
+            "رسالة جديدة من {name} بخصوص الحجز في '{title}'.",
+            "New message from {name} about the booking at '{title}'.",
+            "Neue Nachricht von {name} zur Buchung bei '{title}'."),
         ["shortstay.detail.review_added"] = new(
             "حصل إعلانك '{title}' على تقييم جديد.",
             "Your listing '{title}' received a new review.",

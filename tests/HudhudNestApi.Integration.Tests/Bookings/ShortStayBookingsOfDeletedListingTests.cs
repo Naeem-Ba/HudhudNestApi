@@ -1,3 +1,4 @@
+using HudhudNestApi.Application.ShortStay.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using HudhudNestApi.Application.ShortStay.Queries.GetHostBookingRequests;
@@ -88,9 +89,9 @@ public sealed class ShortStayBookingsOfDeletedListingTests : IAsyncLifetime
         await using var readScope = _factory.Services.CreateAsyncScope();
         var repository = new BookingRepository(readScope.ServiceProvider.GetRequiredService<AppDbContext>());
 
-        var guestBookings = await new GetMyShortStayBookingsQueryHandler(repository, new ShortStayReviewRepository(readScope.ServiceProvider.GetRequiredService<AppDbContext>()))
+        var guestBookings = await new GetMyShortStayBookingsQueryHandler(repository, new ShortStayReviewRepository(readScope.ServiceProvider.GetRequiredService<AppDbContext>()), readScope.ServiceProvider.GetRequiredService<IBookingMessageRepository>())
             .Handle(new GetMyShortStayBookingsQuery(guest.UserAccountId), CancellationToken.None);
-        var hostBookings = await new GetHostBookingRequestsQueryHandler(repository)
+        var hostBookings = await new GetHostBookingRequestsQueryHandler(repository, readScope.ServiceProvider.GetRequiredService<IBookingMessageRepository>(), readScope.ServiceProvider.GetRequiredService<HudhudNestApi.Application.Users.Interfaces.IUserDirectoryReadService>())
             .Handle(new GetHostBookingRequestsQuery(host.UserAccountId), CancellationToken.None);
 
         var mine = Assert.Single(guestBookings);

@@ -42,6 +42,6 @@ public sealed class ConfirmBookingCommandHandler : IRequestHandler<ConfirmBookin
             NotificationType.ShortStayBookingConfirmed,
             NotificationText.Of(NotificationKeys.ShortStayConfirmedDetail, ("title", listing.Title)), ct);
 
-        return booking.ToDto(listing.Id, listing.Title, listing.CurrencyCode);
+        return booking.ToDto(listing, request.HostId);
     }
 }

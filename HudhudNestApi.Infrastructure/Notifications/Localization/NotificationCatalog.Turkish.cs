@@ -153,6 +153,7 @@ public static partial class NotificationCatalog
         ["shortstay.detail.expired_guest"] = "'{title}' için rezervasyon talebiniz zamanında onaylanmadı ve süresi doldu.",
         ["shortstay.detail.expired_host"] = "'{title}' ilanınız için bir rezervasyon talebi zamanında onaylanmadı ve süresi doldu.",
         ["shortstay.detail.listing_restored"] = "'{title}' ilanınız yöneticiler tarafından geri yüklendi.",
+        ["shortstay.detail.booking_message"] = "'{title}' rezervasyonu hakkında {name} yeni bir mesaj gönderdi.",
         ["shortstay.detail.review_added"] = "'{title}' ilanınız yeni bir değerlendirme aldı.",
     };
 }

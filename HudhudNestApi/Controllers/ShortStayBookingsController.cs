@@ -13,6 +13,7 @@ using HudhudNestApi.Application.ShortStay.Commands.CreateBooking;
 using HudhudNestApi.Application.ShortStay.Commands.RecordBookingDepositPaid;
 using HudhudNestApi.Application.ShortStay.Commands.RejectBooking;
 using HudhudNestApi.Application.ShortStay.DTOs;
+using HudhudNestApi.Application.ShortStay.Messaging;
 using HudhudNestApi.Application.ShortStay.Queries.GetHostBookingRequests;
 using HudhudNestApi.Application.ShortStay.Queries.GetMyShortStayBookings;
 using HudhudNestApi.Application.ShortStay.Queries.GetPricingPreview;
@@ -146,6 +147,28 @@ public sealed class ShortStayBookingsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>The thread of one booking: only its guest and the owner of the listing; anyone else gets 404.</summary>
+    [HttpGet("{id:guid}/messages")]
+    [ProducesResponseType(typeof(BookingThreadDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMessages(Guid id, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetBookingThreadQuery(id, GetUserId()), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/messages")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(BookingMessageDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendMessage(Guid id, [FromBody] SendBookingMessageRequest dto, CancellationToken ct)
+    {
+        var result = await _mediator.Send(
+            new SendBookingMessageCommand(id, GetUserId(), dto.Body, HttpContext.Connection.RemoteIpAddress?.ToString()), ct);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
     private Guid GetUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -162,3 +185,5 @@ public sealed record CreateBookingRequest(
     string PaymentMethod, bool HouseRulesAccepted);
 
 public sealed record HostNoteRequest(string? Note);
+
+public sealed record SendBookingMessageRequest(string? Body);

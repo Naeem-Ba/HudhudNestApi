@@ -167,6 +167,7 @@ public sealed class AppDbContext
     public DbSet<ShortStayListingAmenity> ShortStayListingAmenities => Set<ShortStayListingAmenity>();
     public DbSet<ShortStayListingPhoto> ShortStayListingPhotos => Set<ShortStayListingPhoto>();
     public DbSet<Booking> ShortStayBookings => Set<Booking>();
+    public DbSet<BookingMessage> ShortStayBookingMessages => Set<BookingMessage>();
     public DbSet<ShortStayReview> ShortStayReviews => Set<ShortStayReview>();
     public DbSet<HostVerificationRecord> HostVerificationRecords => Set<HostVerificationRecord>();
 
@@ -300,6 +301,7 @@ public sealed class AppDbContext
         builder.Entity<ServiceRequestStatusHistory>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<ServiceRequestDocument>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<ServiceRequestMessage>().HasQueryFilter(e => !e.IsDeleted);
+        builder.Entity<BookingMessage>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<ServiceReview>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<ServiceProviderApplication>().HasQueryFilter(e => !e.IsDeleted);
         builder.Entity<ServiceProviderEvent>().HasQueryFilter(e => !e.IsDeleted);

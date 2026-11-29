@@ -6734,6 +6734,53 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.BookingMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("ReceiverUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SenderUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("BookingId", "CreatedAt");
+
+                    b.HasIndex("ReceiverUserId", "BookingId")
+                        .HasFilter("\"ReadAt\" IS NULL");
+
+                    b.ToTable("ShortStayBookingMessages", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.HostVerificationRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10092,6 +10139,27 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Unit");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.BookingMessage", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiverUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.HostVerificationRecord", b =>

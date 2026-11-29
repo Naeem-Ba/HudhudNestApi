@@ -201,7 +201,7 @@ public sealed class CreateBookingCommandHandler : IRequestHandler<CreateBookingC
                     booking.Id, listing.Id);
             }
 
-            return booking.ToDto(listing.Id, listing.Title, listing.CurrencyCode);
+            return booking.ToDto(listing, request.GuestId);
         }
         catch
         {

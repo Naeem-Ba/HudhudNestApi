@@ -32,6 +32,9 @@ public sealed class ShortStayListingSearchFilter
     /// <summary>People who sleep there (adults and children). Compared with the capacity of the room that is booked.</summary>
     public int? Guests { get; init; }
 
+    /// <summary>Only the listings published under this office (its public page).</summary>
+    public Guid? AgencyId { get; init; }
+
     public int? MinBedrooms { get; init; }
     public bool? InstantBooking { get; init; }
 
