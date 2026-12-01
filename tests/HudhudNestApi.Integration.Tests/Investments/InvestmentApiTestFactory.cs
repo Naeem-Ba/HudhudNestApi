@@ -223,6 +223,29 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
             return agency.Id;
         });
 
+    /// <summary>Makes an existing account a member of an office, the way accepting an invitation does.</summary>
+    public Task JoinAgencyAsync(Guid userId, Guid agencyId) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var user = await db.UserAccounts.SingleAsync(u => u.Id == userId);
+            user.JoinAgency(agencyId, DateTime.UtcNow);
+            await db.SaveChangesAsync(CancellationToken.None);
+        });
+
+    /// <summary>A listing attributed to an office (<c>Property.AgencyId</c>), published by <paramref name="ownerId"/>.</summary>
+    public Task<Guid> SeedAgencyPropertyAsync(Guid ownerId, Guid agencyId) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var property = Property.Create(
+                $"Office Property {Guid.NewGuid():N}", "Integration test property", ownerId, ListingType.ForSale);
+            property.SetAgency(agencyId);
+            db.Properties.Add(property);
+            await db.SaveChangesAsync(CancellationToken.None);
+            return property.Id;
+        });
+
     /// <summary>Seeds an InvestmentProject directly at an arbitrary lifecycle status by driving
     /// its real state-machine methods in sequence (never an arbitrary field assignment) — lets
     /// tests start from Approved/Published/etc. without re-exercising every HTTP workflow step
@@ -381,9 +404,31 @@ public sealed record SeededUser(Guid Id, string Email, string AccessToken);
 /// persistence; only the actual network call to Cloudinary is faked.</summary>
 public sealed class FakeMediaStorageService : IMediaStorageService
 {
+    /// <summary>Public ids of the files stored through the private path, so a test can prove a deed never went to the
+    /// public store. Signed links are faked as <c>https://fake.local/signed/&lt;publicId&gt;</c>.</summary>
+    public System.Collections.Concurrent.ConcurrentBag<string> PrivateUploads { get; } = new();
+    public System.Collections.Concurrent.ConcurrentBag<string> PublicUploads { get; } = new();
+
     public Task<MediaUploadResult> UploadImageAsync(
-        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default) =>
-        Task.FromResult(MediaUploadResult.Success($"https://fake.local/{folder}/{Guid.NewGuid():N}-{fileName}", $"fake-{Guid.NewGuid():N}"));
+        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default)
+    {
+        var publicId = $"fake-{Guid.NewGuid():N}";
+        PublicUploads.Add(publicId);
+        return Task.FromResult(MediaUploadResult.Success($"https://fake.local/{folder}/{Guid.NewGuid():N}-{fileName}", publicId));
+    }
+
+    public Task<MediaUploadResult> UploadPrivateImageAsync(
+        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default)
+    {
+        var publicId = $"fake-private-{Guid.NewGuid():N}";
+        PrivateUploads.Add(publicId);
+        return Task.FromResult(MediaUploadResult.Success($"https://fake.local/private/{folder}/{Guid.NewGuid():N}-{fileName}", publicId));
+    }
+
+    public string? CreatePrivateDownloadUrl(string storedUrl, string? publicId, TimeSpan lifetime) =>
+        publicId is not null && publicId.StartsWith("fake-private-", StringComparison.Ordinal)
+            ? $"https://fake.local/signed/{publicId}"
+            : null;
 
     public Task DeleteImageAsync(string publicId, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;

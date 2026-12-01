@@ -73,6 +73,8 @@ public static class AuditActions
 
     // -- Admin dashboard: investment projects -----------------------------
     public const string InvestmentOwnershipVerifiedByAdmin = "InvestmentOwnershipVerifiedByAdmin";
+    public const string InvestmentProjectCreatedByOffice = "InvestmentProjectCreatedByOffice";
+    public const string InvestmentSubmittedByOffice = "InvestmentSubmittedByOffice";
 
     // -- Admin dashboard: service provider onboarding and management -----
     public const string ServiceProviderApplicationInfoRequestedByAdmin = "ServiceProviderApplicationInfoRequestedByAdmin";

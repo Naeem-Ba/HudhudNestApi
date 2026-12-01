@@ -45,7 +45,7 @@ public sealed class GetInvestmentProjectReviewQueryHandler
         var rejectionReason = projectEntity?.RejectionReason;
 
         var financialsEntity = await _financials.GetByProjectIdAsync(request.Id, ct);
-        var financialsSummary = financialsEntity is null ? null : await _financials.GetSummaryAsync(request.Id, ct);
+        var financialsSummary = financialsEntity is null ? null : await _financials.GetSummaryForStaffAsync(request.Id, ct);
         var riskDto = await _risk.GetDtoAsync(request.Id, ct);
 
         var publicDocuments = await _documents.GetPublicDocumentsAsync(request.Id, ct);

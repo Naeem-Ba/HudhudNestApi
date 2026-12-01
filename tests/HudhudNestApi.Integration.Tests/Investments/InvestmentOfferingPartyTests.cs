@@ -48,6 +48,7 @@ public sealed class InvestmentOfferingPartyTests : IClassFixture<InvestmentApiTe
         await _factory.SeedRiskAsync(projectId);
         await _factory.SeedDocumentAsync(projectId, isPublic: true, InvestmentDocumentType.ProjectPlan);
         await _factory.SeedDocumentAsync(projectId, isPublic: true, InvestmentDocumentType.FinancialStatement);
+        await _factory.SeedDocumentAsync(projectId, isPublic: false, InvestmentDocumentType.OwnershipDocument);
         return new Setup(creator, reviewer, propertyId, agencyId, projectId);
     }
 

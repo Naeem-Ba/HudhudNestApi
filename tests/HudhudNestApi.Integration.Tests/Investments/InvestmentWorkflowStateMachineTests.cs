@@ -36,6 +36,7 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
         await _factory.SeedRiskAsync(projectId);
         await _factory.SeedDocumentAsync(projectId, isPublic: true, InvestmentDocumentType.ProjectPlan);
         await _factory.SeedDocumentAsync(projectId, isPublic: true, InvestmentDocumentType.FinancialStatement);
+        await _factory.SeedDocumentAsync(projectId, isPublic: false, InvestmentDocumentType.OwnershipDocument);
 
         var client = _factory.AuthedClient(admin.AccessToken);
 
