@@ -51,9 +51,9 @@
       },
       "Microsoft.Bcl.Memory": {
         "type": "Direct",
-        "requested": "[10.0.14, )",
-        "resolved": "10.0.14",
-        "contentHash": "jo1HIWeMOhYoyGrFVIGYdLEDsioD+djIXSqtzIpv3bp4bk/d/K58vYdJGlWBh9AqFaTPUUMtTdl2a9mcf/wduA=="
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "fDc1TyuzrRiOYC/236zhciksJFvjR8EtvT1wO1oSeBWfn9P1/FQ7eo+8DH0q1B/d+kk4k4dZMVwyaAsVilRWXQ=="
       },
       "Microsoft.EntityFrameworkCore": {
         "type": "Direct",
