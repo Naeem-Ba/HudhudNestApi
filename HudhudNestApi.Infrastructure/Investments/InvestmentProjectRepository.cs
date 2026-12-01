@@ -4,6 +4,7 @@ using HudhudNestApi.Application.Investments.Interfaces;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
+using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Application.Common.Paging;
@@ -46,11 +47,31 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         };
     }
 
-    public Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default) =>
-        Joined()
+    public async Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default)
+    {
+        var details = await Joined()
             .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published)
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
+
+        if (details is null || details.PropertyLatitude is null && details.PropertyLongitude is null)
+            return details;
+
+        // Investment audit 2026-12-01 (INV-01): an owner who hid the exact spot of the property gets the same
+        // protection here as on every other public output (the exact pin stays on the admin view).
+        var hideExactLocation = await _db.Properties.AsNoTracking()
+            .Where(p => p.Id == details.PropertyId)
+            .Select(p => p.HideExactLocation)
+            .FirstOrDefaultAsync(ct);
+
+        return hideExactLocation
+            ? details with
+            {
+                PropertyLatitude = LocationPrivacy.Approximate(details.PropertyLatitude),
+                PropertyLongitude = LocationPrivacy.Approximate(details.PropertyLongitude),
+            }
+            : details;
+    }
 
     public Task<InvestmentProjectListDto?> GetListItemAsync(Guid id, CancellationToken ct = default) =>
         Joined()
