@@ -33,6 +33,10 @@ public sealed class CreateInvestmentProjectCommandHandler
         if (property.IsTakenDown)
             throw new ConflictException("لا يمكن إنشاء مشروع استثماري على عقار أوقفته الإدارة.");
 
+        // Investment audit 2026-12-01 (INV-04): one live offer per property.
+        if (await _projects.HasOtherOpenProjectForPropertyAsync(property.Id, null, ct))
+            throw new ConflictException("يوجد مشروع استثماري مفتوح لهذا العقار؛ أغلقه أو ارفضه قبل إنشاء مشروع آخر.");
+
         var project = InvestmentProject.Create(
             property.Id,
             request.OwnerUserId,

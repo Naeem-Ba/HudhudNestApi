@@ -11,6 +11,10 @@ public interface IInvestmentProjectRepository
 
     void Add(InvestmentProject project);
 
+    /// <summary>True when another project on the same property is still in play (any status except Closed and
+    /// Rejected). Two live offers on one asset would contradict each other (investment audit INV-04).</summary>
+    Task<bool> HasOtherOpenProjectForPropertyAsync(Guid propertyId, Guid? exceptProjectId, CancellationToken ct = default);
+
     /// <summary>Public list — Published projects only, server-side filtered/paged/projected.</summary>
     Task<PagedResult<InvestmentProjectListDto>> GetPublishedListAsync(
         InvestmentProjectFilterDto filter,

@@ -22,6 +22,14 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
 
     public void Add(InvestmentProject project) => _db.InvestmentProjects.Add(project);
 
+    public Task<bool> HasOtherOpenProjectForPropertyAsync(Guid propertyId, Guid? exceptProjectId, CancellationToken ct = default) =>
+        _db.InvestmentProjects.AnyAsync(
+            p => p.PropertyId == propertyId
+                 && p.Id != exceptProjectId
+                 && p.Status != InvestmentProjectStatus.Closed
+                 && p.Status != InvestmentProjectStatus.Rejected,
+            ct);
+
     public async Task<PagedResult<InvestmentProjectListDto>> GetPublishedListAsync(
         InvestmentProjectFilterDto filter,
         CancellationToken ct = default)
