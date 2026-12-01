@@ -21,5 +21,27 @@ public sealed class SetInvestmentProjectFinancialsCommandValidator
         RuleFor(x => x.ContingencyReserve).GreaterThanOrEqualTo(0).WithinMoneyRange();
         RuleFor(x => x.ExpectedRevenue).GreaterThanOrEqualTo(0).WithinMoneyRange();
         RuleFor(x => x.ExpectedProfit).GreaterThanOrEqualTo(0).WithinMoneyRange();
+
+        // Audit INV-08: a stated profit cannot exceed what the stated revenue leaves after the stated costs. A zero
+        // profit stays allowed so a draft can be saved before the revenue side is known.
+        RuleFor(x => x)
+            .Must(x => x.ExpectedProfit <= x.ExpectedRevenue - TotalCost(x))
+            .When(x => x.ExpectedProfit > 0)
+            .WithName(nameof(SetInvestmentProjectFinancialsCommand.ExpectedProfit))
+            .WithMessage("الربح المتوقع لا يمكن أن يتجاوز الإيراد المتوقع مطروحًا منه إجمالي التكاليف.");
+    }
+
+    // Absurd inputs are already rejected by WithinMoneyRange; this only keeps their sum from throwing.
+    private static decimal TotalCost(SetInvestmentProjectFinancialsCommand x)
+    {
+        try
+        {
+            return x.PurchasePrice + x.RenovationCost + x.ConstructionCost + x.Taxes + x.NotaryCost +
+                   x.BrokerCost + x.FinancingCost + x.OperatingCost + x.ContingencyReserve;
+        }
+        catch (OverflowException)
+        {
+            return decimal.MaxValue;
+        }
     }
 }
