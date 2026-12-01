@@ -38,7 +38,10 @@ jobs:
   build-and-test:
     name: Build + Test + PostGIS Migrations
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Measured 2026-12-01: the integration test step swings 15-33 min between
+    # runners, which brought this job close to 40 min. 60 min keeps a margin;
+    # a real hang still stops at 60.
+    timeout-minutes: 60
 
     services:
       postgres:
