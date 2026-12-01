@@ -4,4 +4,6 @@ namespace HudhudNestApi.Application.Investments.Commands.UpdateInvestmentProgres
 
 /// <summary>Staff-entered progress figure for a project past the editing stage (informational only; never derived
 /// from a payment).</summary>
-public sealed record UpdateInvestmentProgressCommand(Guid Id, decimal RaisedAmount) : IRequest;
+public sealed record UpdateInvestmentProgressCommand(Guid Id, decimal RaisedAmount,
+    Guid? PerformedByUserId = null,
+    string? IpAddress = null) : IRequest;
