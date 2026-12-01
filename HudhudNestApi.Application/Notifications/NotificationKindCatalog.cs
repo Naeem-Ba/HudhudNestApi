@@ -114,6 +114,10 @@ public static class NotificationKindCatalog
         [NotificationType.ListingReportClosed] = new(Account, NotificationPriority.Normal, "my-listing-report", true),
         // Admin-only; mandatory like the listing-report notice so the account category stays un-mutable.
         [NotificationType.InvestmentInterestReceived] = new(Account, NotificationPriority.Normal, "admin-investment", true),
+        // The office hears what the administrator decided about its project: operational, so not switchable.
+        [NotificationType.InvestmentOfficeReturned] = new(Agency, NotificationPriority.High, "agency-investment", true),
+        [NotificationType.InvestmentOfficeApproved] = new(Agency, NotificationPriority.Normal, "agency-investment", true),
+        [NotificationType.InvestmentOfficePublished] = new(Agency, NotificationPriority.Normal, "agency-investment", true),
         // Admin-only, like the two notices above.
         [NotificationType.ContactMessageReceived] = new(Account, NotificationPriority.Normal, "admin-contact", true),
         // Money and plan events are never switchable: the user paid by hand and must hear what became of it.

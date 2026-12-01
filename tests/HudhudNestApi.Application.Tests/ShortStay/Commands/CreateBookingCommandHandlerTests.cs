@@ -272,6 +272,7 @@ public sealed class CreateBookingCommandHandlerTests
         public Task NotifyShortStayBookingUpdateAsync(Guid recipientId, Guid bookingId, string listingTitle, NotificationType type, NotificationText detail, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyServiceProviderUpdateAsync(Guid recipientId, NotificationType type, NotificationText message, Guid relatedEntityId, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyListingReportAsync(Guid recipientId, NotificationType type, NotificationText message, Guid reportId, Guid? propertyId, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
+        public Task NotifyInvestmentOfficeAsync(Guid recipientId, NotificationType type, NotificationText message, Guid investmentProjectId, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyInvestmentInterestAsync(Guid recipientId, NotificationText message, Guid investmentProjectId, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyContactMessageAsync(Guid recipientId, NotificationText message, Guid contactMessageId, string dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
         public Task NotifyBillingAsync(Guid recipientId, NotificationType type, NotificationText message, Guid? relatedEntityId, string? dedupeKey, CancellationToken ct = default) => Task.CompletedTask;
