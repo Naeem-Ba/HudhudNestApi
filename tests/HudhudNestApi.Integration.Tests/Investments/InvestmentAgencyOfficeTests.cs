@@ -442,6 +442,42 @@ public sealed class InvestmentAgencyOfficeTests : IClassFixture<InvestmentApiTes
         Assert.Equal("Approved", await StatusOfAsync(id));
     }
 
+    [Fact(DisplayName = "The office is told when the administrator returns, approves and publishes its project (owner and creating member; nobody else)")]
+    public async Task Office_IsNotifiedOfEachDecision()
+    {
+        var office = await SeedOfficeAsync();
+        var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
+        var bystander = await _factory.SeedUserAsync("bystander", RoleNames.AgencyAgent);
+        var propertyId = await _factory.SeedAgencyPropertyAsync(office.Owner.Id, office.AgencyId);
+        var created = await As(office.Agent).PostAsJsonAsync(Office, NewProject(propertyId));
+        var id = (await JsonAsync(created)).GetProperty("id").GetGuid();
+        await As(office.Agent).PutAsJsonAsync($"{Office}/{id}/financials", FinancialsBody());
+        await As(office.Agent).PostAsync($"{Office}/{id}/documents", PdfUpload(InvestmentDocumentType.OwnershipDocument));
+        Assert.Equal(HttpStatusCode.NoContent, (await As(office.Owner).PostAsync($"{Office}/{id}/submit", null)).StatusCode);
+
+        // Returned, with the reason.
+        Assert.Equal(HttpStatusCode.NoContent, (await As(admin).PostAsJsonAsync($"{Admin}/{id}/reject", new { reason = "أرفقوا سندًا أوضح" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await As(office.Owner).PostAsync($"{Office}/{id}/submit", null)).StatusCode);
+
+        // Approved.
+        Assert.Equal(HttpStatusCode.NoContent, (await As(admin).PostAsJsonAsync($"{Admin}/{id}/verify-ownership", new { note = "ok" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await As(admin).PostAsync($"{Admin}/{id}/approve", null)).StatusCode);
+
+        await _factory.InScopeAsync(async s =>
+        {
+            var db = s.GetRequiredService<AppDbContext>();
+            var notes = await db.Notifications.AsNoTracking().Where(n => n.RelatedEntityId == id).ToListAsync();
+
+            foreach (var recipient in new[] { office.Owner.Id, office.Agent.Id })
+            {
+                Assert.Single(notes, n => n.RecipientId == recipient && n.Type == HudhudNestApi.Domain.Notifications.Enums.NotificationType.InvestmentOfficeReturned);
+                Assert.Single(notes, n => n.RecipientId == recipient && n.Type == HudhudNestApi.Domain.Notifications.Enums.NotificationType.InvestmentOfficeApproved);
+            }
+            Assert.Contains("أرفقوا سندًا أوضح", notes.First(n => n.Type == HudhudNestApi.Domain.Notifications.Enums.NotificationType.InvestmentOfficeReturned).Message);
+            Assert.DoesNotContain(notes, n => n.RecipientId == bystander.Id || n.RecipientId == admin.Id);
+        });
+    }
+
     [Fact(DisplayName = "The administrator cannot verify ownership when no ownership document is attached (409)")]
     public async Task Admin_CannotVerifyWithoutDocument()
     {

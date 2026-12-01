@@ -2,6 +2,7 @@ using MediatR;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Investments.Interfaces;
+using HudhudNestApi.Application.Investments.Services;
 
 namespace HudhudNestApi.Application.Investments.Commands.RejectInvestmentProject;
 
@@ -9,11 +10,14 @@ public sealed class RejectInvestmentProjectCommandHandler : IRequestHandler<Reje
 {
     private readonly IInvestmentProjectRepository _projects;
     private readonly IUnitOfWork _uow;
+    private readonly InvestmentOfficeNotifier _officeNotifier;
 
-    public RejectInvestmentProjectCommandHandler(IInvestmentProjectRepository projects, IUnitOfWork uow)
+    public RejectInvestmentProjectCommandHandler(
+        IInvestmentProjectRepository projects, IUnitOfWork uow, InvestmentOfficeNotifier officeNotifier)
     {
         _projects = projects;
         _uow = uow;
+        _officeNotifier = officeNotifier;
     }
 
     public async Task Handle(RejectInvestmentProjectCommand request, CancellationToken ct)
@@ -23,5 +27,7 @@ public sealed class RejectInvestmentProjectCommandHandler : IRequestHandler<Reje
 
         project.Reject(request.Reason);
         await _uow.SaveChangesAsync(ct);
+
+        await _officeNotifier.NotifyReturnedAsync(project, project.RejectionReason ?? request.Reason, ct);
     }
 }
