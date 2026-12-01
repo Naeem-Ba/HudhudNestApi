@@ -64,4 +64,33 @@ public sealed class InvestmentInterestNotifierTests
 
         await notifier.NotifyAdminsAsync(interest, "x", CancellationToken.None);
     }
+
+    [Fact]
+    public async Task NotifyAdmins_UsesOneDedupeKeyPerInterestPerUtcDay()
+    {
+        var projectId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var interest = InvestmentInterest.Create(Guid.NewGuid(), projectId);
+        var keys = new List<string>();
+
+        var interests = new Mock<IInvestmentInterestRepository>();
+        interests.Setup(x => x.ListAdminIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([adminId]);
+        var notifications = new Mock<INotificationService>();
+        notifications.Setup(x => x.NotifyInvestmentInterestAsync(
+                adminId, It.IsAny<NotificationText>(), projectId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, NotificationText, Guid, string, CancellationToken>((_, _, _, key, _) => keys.Add(key))
+            .Returns(Task.CompletedTask);
+        var notifier = new InvestmentInterestNotifier(
+            notifications.Object, interests.Object, NullLogger<InvestmentInterestNotifier>.Instance);
+
+        interest.UpdatedAt = new DateTime(2026, 12, 1, 1, 0, 0, DateTimeKind.Utc);
+        await notifier.NotifyAdminsAsync(interest, "x", CancellationToken.None);
+        interest.UpdatedAt = new DateTime(2026, 12, 1, 23, 59, 0, DateTimeKind.Utc);
+        await notifier.NotifyAdminsAsync(interest, "x", CancellationToken.None);
+        interest.UpdatedAt = new DateTime(2026, 12, 2, 0, 1, 0, DateTimeKind.Utc);
+        await notifier.NotifyAdminsAsync(interest, "x", CancellationToken.None);
+
+        Assert.Equal(keys[0], keys[1]);
+        Assert.NotEqual(keys[1], keys[2]);
+    }
 }
