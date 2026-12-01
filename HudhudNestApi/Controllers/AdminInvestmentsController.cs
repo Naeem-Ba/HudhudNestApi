@@ -156,7 +156,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateProgress(Guid id, [FromBody] UpdateInvestmentProgressRequest request, CancellationToken ct)
     {
-        await _sender.Send(new UpdateInvestmentProgressCommand(id, request.RaisedAmount), ct);
+        await _sender.Send(new UpdateInvestmentProgressCommand(id, request.RaisedAmount, GetUserId(), GetIpAddress()), ct);
         return NoContent();
     }
 
@@ -166,7 +166,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetInterests(Guid id, CancellationToken ct)
     {
-        var result = await _sender.Send(new GetAdminInvestmentInterestsQuery(id), ct);
+        var result = await _sender.Send(new GetAdminInvestmentInterestsQuery(id, GetUserId(), GetIpAddress()), ct);
         return Ok(result);
     }
 
@@ -188,7 +188,8 @@ public sealed class AdminInvestmentsController : ControllerBase
             new SetInvestmentProjectFinancialsCommand(
                 id, request.PurchasePrice, request.RenovationCost, request.ConstructionCost, request.Taxes,
                 request.NotaryCost, request.BrokerCost, request.FinancingCost, request.OperatingCost,
-                request.ContingencyReserve, request.ExpectedRevenue, request.ExpectedProfit),
+                request.ContingencyReserve, request.ExpectedRevenue, request.ExpectedProfit,
+                GetUserId(), GetIpAddress()),
             ct);
         return NoContent();
     }
@@ -200,7 +201,8 @@ public sealed class AdminInvestmentsController : ControllerBase
         await _sender.Send(
             new SetInvestmentProjectRiskAssessmentCommand(
                 id, request.RiskLevel, request.MarketRisk, request.LiquidityRisk, request.ProjectRisk,
-                request.FinancingRisk, request.DeveloperRisk, request.RiskScore, request.RiskSummary),
+                request.FinancingRisk, request.DeveloperRisk, request.RiskScore, request.RiskSummary,
+                GetUserId(), GetIpAddress()),
             ct);
         return NoContent();
     }
@@ -268,6 +270,8 @@ public sealed class AdminInvestmentsController : ControllerBase
             new AddInvestmentUpdateCommand(id, request.Title, request.Content, request.UpdateType, GetUserId()), ct);
         return StatusCode(StatusCodes.Status201Created, new { id = updateId });
     }
+
+    private string? GetIpAddress() => HttpContext.Connection.RemoteIpAddress?.ToString();
 
     private Guid GetUserId()
     {

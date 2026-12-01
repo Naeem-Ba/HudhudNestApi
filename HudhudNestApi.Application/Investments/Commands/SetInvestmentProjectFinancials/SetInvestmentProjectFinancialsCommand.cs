@@ -15,4 +15,6 @@ public sealed record SetInvestmentProjectFinancialsCommand(
     decimal OperatingCost,
     decimal ContingencyReserve,
     decimal ExpectedRevenue,
-    decimal ExpectedProfit) : IRequest;
+    decimal ExpectedProfit,
+    Guid? PerformedByUserId = null,
+    string? IpAddress = null) : IRequest;
