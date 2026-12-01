@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 using HudhudNestApi.Application.Investments.Commands.AddInvestmentDocument;
 using HudhudNestApi.Application.Investments.Commands.AddInvestmentUpdate;
 using HudhudNestApi.Application.Investments.Commands.ApproveInvestmentProject;
+using HudhudNestApi.Application.Investments.Commands.AssignInvestmentOfferingAgency;
+using HudhudNestApi.Application.Investments.Commands.VerifyInvestmentOwnership;
 using HudhudNestApi.Application.Investments.Commands.CloseInvestmentProject;
 using HudhudNestApi.Application.Investments.Commands.CreateInvestmentProject;
 using HudhudNestApi.Application.Investments.Commands.PublishInvestmentProject;
@@ -68,7 +70,7 @@ public sealed class AdminInvestmentsController : ControllerBase
         var id = await _sender.Send(
             new CreateInvestmentProjectCommand(
                 request.PropertyId, GetUserId(), request.Title, request.Description,
-                request.ProjectType, request.Currency),
+                request.ProjectType, request.Currency, request.OfferingAgencyId),
             ct);
 
         return CreatedAtAction(nameof(GetProjectReview), new { id }, new { id });
@@ -99,11 +101,34 @@ public sealed class AdminInvestmentsController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Names or changes the office that offers the project (only while it is a draft or returned).</summary>
+    [HttpPut("projects/{id:guid}/offering-agency")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AssignOfferingAgency(Guid id, [FromBody] AssignInvestmentOfferingAgencyRequest request, CancellationToken ct)
+    {
+        await _sender.Send(new AssignInvestmentOfferingAgencyCommand(id, request.AgencyId), ct);
+        return NoContent();
+    }
+
+    /// <summary>An administrator confirms the office's ownership or authority over the property. The creator of the
+    /// project cannot do this (403, separation of duties).</summary>
+    [HttpPost("projects/{id:guid}/verify-ownership")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> VerifyOwnership(Guid id, [FromBody] VerifyInvestmentOwnershipRequest request, CancellationToken ct)
+    {
+        await _sender.Send(new VerifyInvestmentOwnershipCommand(id, GetUserId(), request.Note, HttpContext.Connection.RemoteIpAddress?.ToString()), ct);
+        return NoContent();
+    }
+
     [HttpPost("projects/{id:guid}/approve")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
     {
-        await _sender.Send(new ApproveInvestmentProjectCommand(id), ct);
+        await _sender.Send(new ApproveInvestmentProjectCommand(id, GetUserId()), ct);
         return NoContent();
     }
 
@@ -119,7 +144,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Schedule(Guid id, [FromBody] ScheduleInvestmentProjectRequest request, CancellationToken ct)
     {
-        await _sender.Send(new ScheduleInvestmentProjectCommand(id, request.ScheduledPublishAt), ct);
+        await _sender.Send(new ScheduleInvestmentProjectCommand(id, request.ScheduledPublishAt, GetUserId()), ct);
         return NoContent();
     }
 
@@ -128,7 +153,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Publish(Guid id, CancellationToken ct)
     {
-        await _sender.Send(new PublishInvestmentProjectCommand(id), ct);
+        await _sender.Send(new PublishInvestmentProjectCommand(id, GetUserId()), ct);
         return NoContent();
     }
 
@@ -287,7 +312,12 @@ public sealed record CreateInvestmentProjectRequest(
     string Title,
     string Description,
     Domain.Investments.Enums.InvestmentProjectType ProjectType,
-    string Currency);
+    string Currency,
+    Guid? OfferingAgencyId = null);
+
+public sealed record AssignInvestmentOfferingAgencyRequest(Guid AgencyId);
+
+public sealed record VerifyInvestmentOwnershipRequest(string? Note);
 
 public sealed record UpdateInvestmentProjectRequest(
     string Title,
