@@ -134,6 +134,28 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
 
+    public async Task<IReadOnlyList<AgencyInvestmentListDto>> GetAgencyListAsync(Guid agencyId, CancellationToken ct = default) =>
+        await (
+            from project in _db.InvestmentProjects.AsNoTracking()
+            join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
+            where project.OfferingAgencyId == agencyId
+            orderby project.CreatedAt descending
+            select new AgencyInvestmentListDto(
+                project.Id,
+                project.PropertyId,
+                property.Title,
+                project.Title,
+                project.Status,
+                project.ProjectType,
+                project.TargetAmount,
+                project.Currency,
+                project.CreatedAt,
+                project.PublishedAt,
+                project.RejectionReason,
+                project.OwnershipVerifiedAt != null,
+                project.Status == InvestmentProjectStatus.Draft || project.Status == InvestmentProjectStatus.Rejected))
+        .ToListAsync(ct);
+
     /// <summary>
     /// Deliberately a POCO, not a <c>ValueTuple</c>/anonymous-tuple projection: composing further
     /// <c>.Where()</c> calls on a queryable already projected to a <c>(T1, T2)</c> tuple made EF

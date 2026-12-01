@@ -30,6 +30,8 @@ public sealed class SetInvestmentDocumentVisibilityCommandHandler : IRequestHand
 
         if (request.IsPublic)
         {
+            if (document.DocumentType == Domain.Investments.Enums.InvestmentDocumentType.OwnershipDocument)
+                throw new ConflictException("مستند الملكية خاص ولا يُنشر علنًا.");
             document.Publish();
         }
         else

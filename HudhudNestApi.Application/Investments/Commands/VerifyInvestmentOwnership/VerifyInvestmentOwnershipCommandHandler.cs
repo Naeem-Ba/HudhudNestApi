@@ -10,13 +10,15 @@ namespace HudhudNestApi.Application.Investments.Commands.VerifyInvestmentOwnersh
 public sealed class VerifyInvestmentOwnershipCommandHandler : IRequestHandler<VerifyInvestmentOwnershipCommand>
 {
     private readonly IInvestmentProjectRepository _projects;
+    private readonly IInvestmentDocumentRepository _documents;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _auditLog;
 
     public VerifyInvestmentOwnershipCommandHandler(
-        IInvestmentProjectRepository projects, IUnitOfWork uow, IAuditLogService auditLog)
+        IInvestmentProjectRepository projects, IInvestmentDocumentRepository documents, IUnitOfWork uow, IAuditLogService auditLog)
     {
         _projects = projects;
+        _documents = documents;
         _uow = uow;
         _auditLog = auditLog;
     }
@@ -27,6 +29,10 @@ public sealed class VerifyInvestmentOwnershipCommandHandler : IRequestHandler<Ve
             ?? throw new NotFoundException($"Investment project {request.Id} was not found.");
 
         InvestmentOfferingGate.EnsureActorIsNotCreator(project, request.AdministratorUserId, "توثيق ملكية");
+
+        // The administrator verifies a document, not a claim: there must be one to look at.
+        if (!await _documents.HasOwnershipDocumentAsync(project.Id, ct))
+            throw new ConflictException("أرفق مستند الملكية أو التفويض قبل توثيق الملكية.");
 
         project.VerifyOwnership(request.AdministratorUserId, request.Note);
         await _uow.SaveChangesAsync(ct);

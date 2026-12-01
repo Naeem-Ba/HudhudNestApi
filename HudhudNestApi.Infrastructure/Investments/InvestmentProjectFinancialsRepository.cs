@@ -44,4 +44,27 @@ public sealed class InvestmentProjectFinancialsRepository : IInvestmentProjectFi
              financials.ExpectedRevenue,
              financials.ExpectedProfit))
         .FirstOrDefaultAsync(ct);
+
+    /// <summary>Staff and office view: no status filter (the project's own page checks who may ask).</summary>
+    public Task<InvestmentFinancialSummaryDto?> GetSummaryForStaffAsync(Guid investmentProjectId, CancellationToken ct = default) =>
+        (from financials in _db.InvestmentProjectFinancials.AsNoTracking()
+         join project in _db.InvestmentProjects.AsNoTracking() on financials.InvestmentProjectId equals project.Id
+         join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
+         where financials.InvestmentProjectId == investmentProjectId
+         select new InvestmentFinancialSummaryDto(
+             financials.InvestmentProjectId,
+             property.PurchasePrice ?? property.ColdRent,
+             financials.PurchasePrice,
+             financials.RenovationCost,
+             financials.ConstructionCost,
+             financials.Taxes,
+             financials.NotaryCost,
+             financials.BrokerCost,
+             financials.FinancingCost,
+             financials.OperatingCost,
+             financials.ContingencyReserve,
+             financials.TotalProjectCost,
+             financials.ExpectedRevenue,
+             financials.ExpectedProfit))
+        .FirstOrDefaultAsync(ct);
 }
