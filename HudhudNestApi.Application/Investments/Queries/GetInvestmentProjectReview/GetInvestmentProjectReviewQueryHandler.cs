@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Investments.Commands.PublishInvestmentProject;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -16,17 +17,20 @@ public sealed class GetInvestmentProjectReviewQueryHandler
     private readonly IInvestmentProjectFinancialsRepository _financials;
     private readonly IInvestmentRiskAssessmentRepository _risk;
     private readonly IInvestmentDocumentRepository _documents;
+    private readonly IAgencyRepository _agencies;
 
     public GetInvestmentProjectReviewQueryHandler(
         IInvestmentProjectRepository projects,
         IInvestmentProjectFinancialsRepository financials,
         IInvestmentRiskAssessmentRepository risk,
-        IInvestmentDocumentRepository documents)
+        IInvestmentDocumentRepository documents,
+        IAgencyRepository agencies)
     {
         _projects = projects;
         _financials = financials;
         _risk = risk;
         _documents = documents;
+        _agencies = agencies;
     }
 
     public async Task<InvestmentProjectReviewDto?> Handle(GetInvestmentProjectReviewQuery request, CancellationToken ct)
@@ -60,12 +64,24 @@ public sealed class GetInvestmentProjectReviewQueryHandler
             hasRequiredDocuments,
             IsReady: hasTitleAndDescription && hasFinancials && hasRisk && hasRequiredDocuments);
 
+        InvestmentOfferingReviewDto? offering = null;
+        if (projectEntity?.OfferingAgencyId is { } agencyId && await _agencies.GetByIdAsync(agencyId, ct) is { } agency)
+        {
+            offering = new InvestmentOfferingReviewDto(
+                agency.Id, agency.Name, agency.Slug, agency.VerificationStatus.ToString(), agency.LicenseNumber,
+                agency.ContactEmail, agency.ContactPhone, agency.City, agency.IsActive,
+                projectEntity.IsOwnershipVerified, projectEntity.OwnershipVerifiedAt,
+                projectEntity.OwnershipVerifiedByUserId, projectEntity.OwnershipVerificationNote,
+                projectEntity.CreatorUserId);
+        }
+
         return new InvestmentProjectReviewDto(
             project,
             rejectionReason,
             financialsSummary,
             riskDto,
             publicDocuments.Count,
-            readiness);
+            readiness,
+            offering);
     }
 }

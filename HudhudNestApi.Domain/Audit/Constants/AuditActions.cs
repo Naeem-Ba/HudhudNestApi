@@ -71,6 +71,9 @@ public static class AuditActions
     public const string OfferUpdatedByAdmin = "OfferUpdatedByAdmin";
     public const string OfferStatusChangedByAdmin = "OfferStatusChangedByAdmin";
 
+    // -- Admin dashboard: investment projects -----------------------------
+    public const string InvestmentOwnershipVerifiedByAdmin = "InvestmentOwnershipVerifiedByAdmin";
+
     // -- Admin dashboard: service provider onboarding and management -----
     public const string ServiceProviderApplicationInfoRequestedByAdmin = "ServiceProviderApplicationInfoRequestedByAdmin";
     public const string ServiceProviderApplicationApprovedByAdmin = "ServiceProviderApplicationApprovedByAdmin";

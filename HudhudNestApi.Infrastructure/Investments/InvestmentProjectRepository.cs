@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
 using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
 using HudhudNestApi.Domain.Listings;
@@ -111,7 +113,10 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             .Select(p => new AdminInvestmentProjectListDto(
                 p.Id, p.Title, p.Status, p.ProjectType, p.OwnerUserId,
                 p.TargetAmount, p.RaisedAmount, p.CreatedAt, p.PublishedAt,
-                _db.InvestmentInterests.Count(i => i.InvestmentProjectId == p.Id && i.Status == InvestmentInterestStatus.Active)))
+                _db.InvestmentInterests.Count(i => i.InvestmentProjectId == p.Id && i.Status == InvestmentInterestStatus.Active),
+                p.OfferingAgencyId,
+                _db.Agencies.Where(a => a.Id == p.OfferingAgencyId).Select(a => a.Name).FirstOrDefault(),
+                p.OwnershipVerifiedAt != null))
             .ToListAsync(ct);
 
         return new PagedResult<AdminInvestmentProjectListDto>
@@ -141,12 +146,15 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
     {
         public required InvestmentProject Project { get; init; }
         public required Property Property { get; init; }
+        public Agency? Agency { get; init; }
     }
 
     private IQueryable<ProjectWithProperty> Joined() =>
         from project in _db.InvestmentProjects.AsNoTracking()
         join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
-        select new ProjectWithProperty { Project = project, Property = property };
+        join agency in _db.Agencies.AsNoTracking() on project.OfferingAgencyId equals (Guid?)agency.Id into agencies
+        from agency in agencies.DefaultIfEmpty()
+        select new ProjectWithProperty { Project = project, Property = property, Agency = agency };
 
     private const string LikeEscape = "\\";
 
@@ -239,5 +247,10 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             x.Project.RiskLevel,
             x.Project.StartDate,
             x.Project.EndDate,
-            x.Project.PublishedAt);
+            x.Project.PublishedAt,
+            x.Agency == null
+                ? null
+                : new InvestmentOfferingPartyDto(
+                    x.Agency.Id, x.Agency.Name, x.Agency.Slug,
+                    x.Agency.VerificationStatus == AgencyVerificationStatus.Verified));
 }

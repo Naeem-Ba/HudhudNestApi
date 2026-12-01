@@ -25,9 +25,13 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
     [Fact(DisplayName = "Valid path: Draft -> UnderReview -> Approved -> Scheduled -> Published -> Suspended -> Closed, each over real HTTP")]
     public async Task ValidTransitionPath_Succeeds()
     {
+        // D-03: the creator submits; a different administrator verifies, approves and publishes.
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
+        var reviewer = await _factory.SeedUserAsync("reviewer", RoleNames.Admin);
         var propertyId = await _factory.SeedPropertyAsync(admin.Id);
-        var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
+        var agencyId = await _factory.SeedOfferingAgencyAsync(admin.Id);
+        var projectId = await _factory.SeedInvestmentProjectAsync(
+            propertyId, admin.Id, InvestmentProjectStatus.Draft, offeringAgencyId: agencyId);
         await _factory.SeedFinancialsAsync(projectId);
         await _factory.SeedRiskAsync(projectId);
         await _factory.SeedDocumentAsync(projectId, isPublic: true, InvestmentDocumentType.ProjectPlan);
@@ -36,6 +40,9 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
         var client = _factory.AuthedClient(admin.AccessToken);
 
         await AssertNoContent(client.PostAsync($"/api/admin/investments/projects/{projectId}/submit-review", null));
+
+        client = _factory.AuthedClient(reviewer.AccessToken);
+        await AssertNoContent(client.PostAsJsonAsync($"/api/admin/investments/projects/{projectId}/verify-ownership", new { note = "سند مراجع" }));
         await AssertNoContent(client.PostAsync($"/api/admin/investments/projects/{projectId}/approve", null));
         await AssertNoContent(client.PostAsJsonAsync($"/api/admin/investments/projects/{projectId}/schedule", new { scheduledPublishAt = (DateTime?)null }));
 
@@ -61,10 +68,12 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
     public async Task InvalidTransition_IsRejected(InvestmentProjectStatus fromStatus, string action)
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
+        var reviewer = await _factory.SeedUserAsync("reviewer", RoleNames.Admin);
         var propertyId = await _factory.SeedPropertyAsync(admin.Id);
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, fromStatus);
 
-        var response = await _factory.AuthedClient(admin.AccessToken)
+        // A second administrator acts, so it is the state machine (not the separation-of-duties rule) that refuses.
+        var response = await _factory.AuthedClient(reviewer.AccessToken)
             .PostAsync($"/api/admin/investments/projects/{projectId}/{action}", null);
 
         Assert.True(
@@ -127,9 +136,14 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
         var userResponse = await _factory.AuthedClient(user.AccessToken).PostAsync($"/api/admin/investments/projects/{userProjectId}/{action}", null);
         Assert.Equal(HttpStatusCode.Forbidden, userResponse.StatusCode);
 
-        // Admin
-        var adminProjectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, fromStatus);
-        var adminResponse = await _factory.AuthedClient(admin.AccessToken).PostAsync($"/api/admin/investments/projects/{adminProjectId}/{action}", null);
+        // Admin: a second administrator acts on a project the first created (D-03); approval also needs a
+        // verified office and verified ownership (D-02).
+        var reviewer = await _factory.SeedUserAsync("reviewer", RoleNames.Admin);
+        var agencyId = await _factory.SeedOfferingAgencyAsync(admin.Id);
+        var adminProjectId = await _factory.SeedInvestmentProjectAsync(
+            propertyId, admin.Id, fromStatus, offeringAgencyId: agencyId,
+            ownershipVerifiedBy: action == "approve" ? reviewer.Id : null);
+        var adminResponse = await _factory.AuthedClient(reviewer.AccessToken).PostAsync($"/api/admin/investments/projects/{adminProjectId}/{action}", null);
         Assert.Equal(HttpStatusCode.NoContent, adminResponse.StatusCode);
     }
 

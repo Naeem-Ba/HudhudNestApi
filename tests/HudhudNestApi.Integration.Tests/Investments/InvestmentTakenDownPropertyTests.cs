@@ -122,10 +122,11 @@ public sealed class InvestmentTakenDownPropertyTests : IClassFixture<InvestmentA
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
         var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var offeringAgencyId = await _factory.SeedOfferingAgencyAsync(admin.Id);
         await SetTakenDownAsync(propertyId, admin.Id, takenDown: true);
 
         var response = await _factory.AuthedClient(admin.AccessToken).PostAsJsonAsync("/api/admin/investments/projects",
-            new { propertyId, title = "T", description = "D", projectType = "Residential", currency = "USD" });
+            new { propertyId, title = "T", description = "D", projectType = "Residential", currency = "USD", offeringAgencyId });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
         var count = await _factory.InScopeAsync(async services =>

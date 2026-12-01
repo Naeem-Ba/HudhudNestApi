@@ -13,6 +13,8 @@ using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Models;
+using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
@@ -201,6 +203,26 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
             return property.Id;
         });
 
+    /// <summary>An office (agency) to be the offering party of investment projects (audit D-02). Verified by an
+    /// administrator by default, through the entity's own verification method and history row.</summary>
+    public Task<Guid> SeedOfferingAgencyAsync(Guid ownerUserId, bool verified = true, bool active = true) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var slug = $"office-{Guid.NewGuid():N}"[..20];
+            var agency = Agency.Create($"Test Office {slug}", slug, ownerUserId, "SY", DateTime.UtcNow);
+            if (verified)
+            {
+                db.AgencyVerificationEvents.Add(agency.SetVerification(
+                    AgencyVerificationStatus.Verified, ownerUserId, "integration test", DateTime.UtcNow));
+            }
+            if (!active)
+                agency.Deactivate(DateTime.UtcNow);
+            db.Agencies.Add(agency);
+            await db.SaveChangesAsync(CancellationToken.None);
+            return agency.Id;
+        });
+
     /// <summary>Seeds an InvestmentProject directly at an arbitrary lifecycle status by driving
     /// its real state-machine methods in sequence (never an arbitrary field assignment) — lets
     /// tests start from Approved/Published/etc. without re-exercising every HTTP workflow step
@@ -210,20 +232,25 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
         Guid ownerUserId,
         InvestmentProjectStatus status = InvestmentProjectStatus.Draft,
         decimal targetAmount = 100_000m,
-        decimal minimumInvestment = 1_000m) =>
+        decimal minimumInvestment = 1_000m,
+        Guid? offeringAgencyId = null,
+        Guid? ownershipVerifiedBy = null) =>
         InScopeAsync(async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();
 
             var project = InvestmentProject.Create(
                 propertyId, ownerUserId, $"Test Project {Guid.NewGuid():N}",
-                "Integration test project description.", InvestmentProjectType.Residential);
+                "Integration test project description.", InvestmentProjectType.Residential,
+                offeringAgencyId: offeringAgencyId);
 
             project.UpdateInvestmentParameters(
                 targetAmount, minimumInvestment, null, "USD", 12, 5m, 10m);
 
             if (status is not InvestmentProjectStatus.Draft)
                 project.SubmitForReview();
+            if (ownershipVerifiedBy is { } verifier && status is not InvestmentProjectStatus.Draft)
+                project.VerifyOwnership(verifier, "integration test");
             if (status is InvestmentProjectStatus.Approved or InvestmentProjectStatus.Scheduled
                 or InvestmentProjectStatus.Published or InvestmentProjectStatus.Suspended or InvestmentProjectStatus.Closed)
                 project.Approve();

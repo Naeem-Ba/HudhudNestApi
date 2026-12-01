@@ -1,3 +1,4 @@
+using HudhudNestApi.Application.Agencies.Interfaces;
 using Moq;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -75,6 +76,7 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
             financialsRepo.Object,
             riskRepo.Object,
             documentsRepo.Object,
+            Mock.Of<IAgencyRepository>(),
             Mock.Of<IUnitOfWork>());
     }
 
@@ -162,6 +164,7 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
             Mock.Of<IInvestmentProjectFinancialsRepository>(),
             Mock.Of<IInvestmentRiskAssessmentRepository>(),
             Mock.Of<IInvestmentDocumentRepository>(),
+            Mock.Of<IAgencyRepository>(),
             Mock.Of<IUnitOfWork>());
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(new PublishInvestmentProjectCommand(Guid.NewGuid()), default));
