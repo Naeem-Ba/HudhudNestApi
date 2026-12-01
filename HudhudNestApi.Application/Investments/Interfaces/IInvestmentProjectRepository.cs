@@ -34,4 +34,7 @@ public interface IInvestmentProjectRepository
 
     /// <summary>Full detail projection regardless of status — for the admin review screen.</summary>
     Task<InvestmentProjectDetailsDto?> GetDetailsForAdminAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>The projects an office offers, newest first (audit D-02): its own workbench list.</summary>
+    Task<IReadOnlyList<AgencyInvestmentListDto>> GetAgencyListAsync(Guid agencyId, CancellationToken ct = default);
 }
