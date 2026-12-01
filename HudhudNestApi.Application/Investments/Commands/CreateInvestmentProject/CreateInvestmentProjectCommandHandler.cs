@@ -28,6 +28,11 @@ public sealed class CreateInvestmentProjectCommandHandler
         var property = await _properties.GetByIdAsync(request.PropertyId, ct)
             ?? throw new NotFoundException($"Property {request.PropertyId} was not found.");
 
+        // Investment audit 2026-12-01 (INV-03): an administrator took this listing down (fraud report etc.); the same
+        // moderation decision must not be bypassed by building an investment opportunity on it.
+        if (property.IsTakenDown)
+            throw new ConflictException("لا يمكن إنشاء مشروع استثماري على عقار أوقفته الإدارة.");
+
         var project = InvestmentProject.Create(
             property.Id,
             request.OwnerUserId,

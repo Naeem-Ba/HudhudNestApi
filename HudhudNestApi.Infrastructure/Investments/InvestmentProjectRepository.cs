@@ -26,7 +26,7 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         InvestmentProjectFilterDto filter,
         CancellationToken ct = default)
     {
-        var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published);
+        var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null);
         query = ApplyPublicFilters(query, filter);
 
         var totalCount = await query.CountAsync(ct);
@@ -50,7 +50,7 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
     public async Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default)
     {
         var details = await Joined()
-            .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published)
+            .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null)
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
 

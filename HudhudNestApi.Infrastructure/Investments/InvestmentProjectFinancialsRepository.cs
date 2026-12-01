@@ -27,6 +27,7 @@ public sealed class InvestmentProjectFinancialsRepository : IInvestmentProjectFi
          join project in _db.InvestmentProjects.AsNoTracking() on financials.InvestmentProjectId equals project.Id
          join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
          where financials.InvestmentProjectId == investmentProjectId && project.Status == InvestmentProjectStatus.Published
+         && property.TakenDownAt == null
          select new InvestmentFinancialSummaryDto(
              financials.InvestmentProjectId,
              property.PurchasePrice ?? property.ColdRent,

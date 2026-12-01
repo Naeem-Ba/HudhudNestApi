@@ -34,7 +34,8 @@ public sealed class PropertyReadRepository : IPropertyReadRepository
                 p.PurchasePrice ?? p.ColdRent,
                 p.CurrencyCode,
                 p.GovernorateId,
-                p.Status))
+                p.Status,
+                p.TakenDownAt != null))
             .FirstOrDefaultAsync(ct);
     }
 }

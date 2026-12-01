@@ -37,5 +37,6 @@ public sealed record PropertySummary(
     decimal? EstimatedValue = null,
     string? CurrencyCode = null,
     int? GovernorateId = null,
-    HudhudNestApi.Domain.Enums.PropertyStatus? Status = null
+    HudhudNestApi.Domain.Enums.PropertyStatus? Status = null,
+    bool IsTakenDown = false
 );

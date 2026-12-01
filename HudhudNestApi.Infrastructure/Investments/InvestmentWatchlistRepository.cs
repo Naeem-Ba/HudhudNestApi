@@ -20,7 +20,8 @@ public sealed class InvestmentWatchlistRepository : IInvestmentWatchlistReposito
         _db.InvestmentWatchlistItems.FirstOrDefaultAsync(w => w.UserId == userId && w.InvestmentProjectId == investmentProjectId, ct);
 
     public Task<bool> ProjectExistsAndPublishedAsync(Guid investmentProjectId, CancellationToken ct = default) =>
-        _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published, ct);
+        _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published
+            && _db.Properties.Any(pr => pr.Id == p.PropertyId && pr.TakenDownAt == null), ct);
 
     public async Task<IReadOnlyList<Guid>> ListWatcherIdsAsync(Guid investmentProjectId, int max, CancellationToken ct = default) =>
         await _db.InvestmentWatchlistItems.AsNoTracking()
@@ -43,7 +44,7 @@ public sealed class InvestmentWatchlistRepository : IInvestmentWatchlistReposito
             from item in _db.InvestmentWatchlistItems.AsNoTracking()
             join project in _db.InvestmentProjects.AsNoTracking() on item.InvestmentProjectId equals project.Id
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
-            where item.UserId == userId && project.Status == InvestmentProjectStatus.Published
+            where item.UserId == userId && project.Status == InvestmentProjectStatus.Published && property.TakenDownAt == null
             orderby item.CreatedAt descending
             select new InvestmentWatchlistDto(
                 item.InvestmentProjectId,

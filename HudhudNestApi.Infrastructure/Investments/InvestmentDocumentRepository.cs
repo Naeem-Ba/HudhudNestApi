@@ -29,7 +29,8 @@ public sealed class InvestmentDocumentRepository : IInvestmentDocumentRepository
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
             where document.InvestmentProjectId == investmentProjectId &&
                   document.IsPublic &&
-                  project.Status == InvestmentProjectStatus.Published
+                  project.Status == InvestmentProjectStatus.Published &&
+                  property.TakenDownAt == null
             orderby document.CreatedAt descending
             select new InvestmentDocumentDto(document.Id, document.DocumentType, document.FileName, document.Version, document.PublishedAt, document.Url, document.IsPublic);
 
