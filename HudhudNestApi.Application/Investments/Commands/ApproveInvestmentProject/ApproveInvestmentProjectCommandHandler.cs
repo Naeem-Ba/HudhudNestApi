@@ -12,13 +12,15 @@ public sealed class ApproveInvestmentProjectCommandHandler : IRequestHandler<App
     private readonly IInvestmentProjectRepository _projects;
     private readonly IAgencyRepository _agencies;
     private readonly IUnitOfWork _uow;
+    private readonly InvestmentOfficeNotifier _officeNotifier;
 
     public ApproveInvestmentProjectCommandHandler(
-        IInvestmentProjectRepository projects, IAgencyRepository agencies, IUnitOfWork uow)
+        IInvestmentProjectRepository projects, IAgencyRepository agencies, IUnitOfWork uow, InvestmentOfficeNotifier officeNotifier)
     {
         _projects = projects;
         _agencies = agencies;
         _uow = uow;
+        _officeNotifier = officeNotifier;
     }
 
     public async Task Handle(ApproveInvestmentProjectCommand request, CancellationToken ct)
@@ -31,5 +33,7 @@ public sealed class ApproveInvestmentProjectCommandHandler : IRequestHandler<App
 
         project.Approve();
         await _uow.SaveChangesAsync(ct);
+
+        await _officeNotifier.NotifyApprovedAsync(project, ct);
     }
 }

@@ -30,6 +30,7 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
     private readonly IInvestmentDocumentRepository _documents;
     private readonly IAgencyRepository _agencies;
     private readonly IUnitOfWork _uow;
+    private readonly InvestmentOfficeNotifier _officeNotifier;
 
     public PublishInvestmentProjectCommandHandler(
         IInvestmentProjectRepository projects,
@@ -37,7 +38,8 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
         IInvestmentRiskAssessmentRepository risk,
         IInvestmentDocumentRepository documents,
         IAgencyRepository agencies,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        InvestmentOfficeNotifier officeNotifier)
     {
         _projects = projects;
         _financials = financials;
@@ -45,6 +47,7 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
         _documents = documents;
         _agencies = agencies;
         _uow = uow;
+        _officeNotifier = officeNotifier;
     }
 
     public async Task Handle(PublishInvestmentProjectCommand request, CancellationToken ct)
@@ -97,5 +100,7 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
 
         project.Publish();
         await _uow.SaveChangesAsync(ct);
+
+        await _officeNotifier.NotifyPublishedAsync(project, ct);
     }
 }
