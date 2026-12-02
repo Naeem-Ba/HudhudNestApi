@@ -101,6 +101,13 @@ internal sealed class PostgresAuthTestFactory : WebApplicationFactory<Program>
 
         await db.Database.MigrateAsync();
         await TruncateMutableTablesAsync(db);
+
+        // TRUNCATE ... RESTART IDENTITY reuses ids, but in CI the lookup cache is the shared Redis,
+        // so a governorate list cached by an earlier test would answer for the new rows with the
+        // old rows' names (seen 2026-12-01: "Damaskus" instead of "Damaskus-<suffix>").
+        await scope.ServiceProvider.GetRequiredService<HudhudNestApi.Application.Common.Interfaces.ICommonLookupService>()
+            .RefreshAllAsync();
+
         await EnsureUserRoleAsync(scope.ServiceProvider);
         Sms.Clear();
     }

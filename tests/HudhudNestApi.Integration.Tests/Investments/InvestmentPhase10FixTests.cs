@@ -34,9 +34,14 @@ public sealed class InvestmentPhase10FixTests : IClassFixture<InvestmentApiTestF
     private async Task<(SeededUser admin, Guid propertyId, Guid projectId)> SeedAsync(
         InvestmentProjectStatus status, bool withReadiness = true)
     {
+        // Separation of duties (audit D-03): the project is created by one administrator, and the
+        // administrator these tests act as (the reviewer) is a different one, who also verified ownership.
+        var creator = await _factory.SeedUserAsync("creator", RoleNames.Admin);
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
-        var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, status);
+        var propertyId = await _factory.SeedPropertyAsync(creator.Id);
+        var agencyId = await _factory.SeedOfferingAgencyAsync(creator.Id);
+        var projectId = await _factory.SeedInvestmentProjectAsync(
+            propertyId, creator.Id, status, offeringAgencyId: agencyId, ownershipVerifiedBy: admin.Id);
         if (withReadiness)
         {
             await _factory.SeedFinancialsAsync(projectId);

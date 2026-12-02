@@ -7,6 +7,7 @@ using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Models;
 using HudhudNestApi.Application.Investments.Interfaces;
 using HudhudNestApi.Domain.Investments.Entities;
+using HudhudNestApi.Domain.Investments.Enums;
 
 namespace HudhudNestApi.Application.Investments.Commands.AddInvestmentDocument;
 
@@ -64,6 +65,12 @@ public sealed class AddInvestmentDocumentCommandHandler : IRequestHandler<AddInv
 
         var file = request.File;
 
+        // Audit D-02: a deed or authorisation is never a public asset. It goes to private storage and is opened only
+        // through a signed, expiring link after an access check.
+        var isPrivate = request.DocumentType == InvestmentDocumentType.OwnershipDocument;
+        if (isPrivate && request.IsPublic)
+            throw new ValidationException(nameof(request.IsPublic), "مستند الملكية لا يكون علنيًا أبدًا.");
+
         if (file.Length <= 0 || file.Length > MaxDocumentSize)
             throw new ValidationException(nameof(file.Length), "حجم الملف غير صالح (الحد الأقصى 15 ميجابايت).");
 
@@ -88,12 +95,9 @@ public sealed class AddInvestmentDocumentCommandHandler : IRequestHandler<AddInv
         using var uploadStream = new MemoryStream(bytes);
         var folder = _folderBuilder.BuildFolder(
             MediaEntityType.Investment, request.InvestmentProjectId, MediaCategories.Documents);
-        var uploadResult = await _storage.UploadImageAsync(
-            uploadStream,
-            file.FileName,
-            file.ContentType,
-            folder,
-            ct);
+        var uploadResult = isPrivate
+            ? await _storage.UploadPrivateImageAsync(uploadStream, file.FileName, file.ContentType, folder, ct)
+            : await _storage.UploadImageAsync(uploadStream, file.FileName, file.ContentType, folder, ct);
 
         if (!uploadResult.Succeeded)
             throw new ValidationException(nameof(file), uploadResult.ErrorMessage ?? "فشل رفع الملف.");
@@ -117,18 +121,21 @@ public sealed class AddInvestmentDocumentCommandHandler : IRequestHandler<AddInv
         {
             // P18-D06: the file is already in the media store; without this it stayed there with no
             // database row pointing at it (an orphan nobody could ever delete).
-            await DeleteUploadedAsync(uploadResult.PublicId!);
+            await DeleteUploadedAsync(uploadResult.PublicId!, isPrivate);
             throw;
         }
 
         return document.Id;
     }
 
-    private async Task DeleteUploadedAsync(string publicId)
+    private async Task DeleteUploadedAsync(string publicId, bool isPrivate)
     {
         try
         {
-            await _storage.DeleteImageAsync(publicId, CancellationToken.None);
+            if (isPrivate)
+                await _storage.DeletePrivateImageAsync(publicId, CancellationToken.None);
+            else
+                await _storage.DeleteImageAsync(publicId, CancellationToken.None);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -47,6 +47,15 @@ public sealed class InvestmentDocumentRepository : IInvestmentDocumentRepository
             .ToListAsync(ct);
     }
 
+    public Task<bool> HasOwnershipDocumentAsync(Guid investmentProjectId, CancellationToken ct = default) =>
+        _db.InvestmentDocuments.AnyAsync(
+            d => d.InvestmentProjectId == investmentProjectId && d.DocumentType == InvestmentDocumentType.OwnershipDocument, ct);
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetOwnershipStorageKeysAsync(Guid investmentProjectId, CancellationToken ct = default) =>
+        await _db.InvestmentDocuments.AsNoTracking()
+            .Where(d => d.InvestmentProjectId == investmentProjectId && d.DocumentType == InvestmentDocumentType.OwnershipDocument)
+            .ToDictionaryAsync(d => d.Id, d => d.StorageKey, ct);
+
     public Task<int> CountPublicAsync(Guid investmentProjectId, CancellationToken ct = default) =>
         _db.InvestmentDocuments.CountAsync(d => d.InvestmentProjectId == investmentProjectId && d.IsPublic, ct);
 }

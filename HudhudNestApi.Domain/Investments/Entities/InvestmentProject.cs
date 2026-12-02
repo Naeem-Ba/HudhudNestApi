@@ -25,6 +25,23 @@ public sealed class InvestmentProject : AuditableEntity
     /// the row — ownership can be reassigned without rewriting history.</summary>
     public Guid OwnerUserId { get; private set; }
 
+    /// <summary>The real-estate office that offers this project and answers for it (audit 2026-12-01, D-02).
+    /// Null only for a project created before the offering party existed; every new project names one.</summary>
+    public Guid? OfferingAgencyId { get; private set; }
+
+    // ── Ownership verification (administrative, D-02) ─────────────
+    /// <summary>When an administrator confirmed, outside the platform, that the offering office owns or is authorised
+    /// to offer the property. Cleared whenever the project is (re)submitted or the office changes.</summary>
+    public DateTime? OwnershipVerifiedAt { get; private set; }
+    public Guid? OwnershipVerifiedByUserId { get; private set; }
+    public string? OwnershipVerificationNote { get; private set; }
+
+    public bool IsOwnershipVerified => OwnershipVerifiedAt is not null;
+
+    /// <summary>Who created the project: the separation-of-duties rule (D-03) keeps this person from approving or
+    /// publishing it. Falls back to the responsible user for rows created before the creator was recorded.</summary>
+    public Guid CreatorUserId => CreatedByUserId ?? OwnerUserId;
+
     // ── Content ───────────────────────────────────────────────────
     public string Title { get; private set; } = string.Empty;
     public string? ShortDescription { get; private set; }
@@ -73,8 +90,12 @@ public sealed class InvestmentProject : AuditableEntity
         string title,
         string description,
         InvestmentProjectType projectType,
-        string currency = "USD")
+        string currency = "USD",
+        Guid? offeringAgencyId = null)
     {
+        if (offeringAgencyId == Guid.Empty)
+            throw new DomainException("الجهة العارضة غير صالحة.");
+
         if (propertyId == Guid.Empty)
             throw new DomainException("يجب ربط المشروع الاستثماري بعقار موجود.");
 
@@ -99,6 +120,8 @@ public sealed class InvestmentProject : AuditableEntity
             ProjectType = projectType,
             Currency = currency.Trim().ToUpperInvariant(),
             Status = InvestmentProjectStatus.Draft,
+            OfferingAgencyId = offeringAgencyId,
+            CreatedByUserId = ownerUserId,
         };
     }
 
@@ -186,6 +209,42 @@ public sealed class InvestmentProject : AuditableEntity
     /// in sync. Not a public workflow action in its own right.</summary>
     public void SetOverallRiskLevel(InvestmentRiskLevel riskLevel) => RiskLevel = riskLevel;
 
+    /// <summary>Names (or changes) the offering office while the project is still editable. A different office
+    /// invalidates any earlier ownership verification.</summary>
+    public void AssignOfferingAgency(Guid agencyId)
+    {
+        EnsureEditable();
+        if (agencyId == Guid.Empty)
+            throw new DomainException("الجهة العارضة غير صالحة.");
+        if (agencyId == OfferingAgencyId)
+            return;
+
+        OfferingAgencyId = agencyId;
+        ClearOwnershipVerification();
+    }
+
+    /// <summary>An administrator confirms the office's ownership or authority over the property. Only while the
+    /// project is under review, and only once an offering office is named.</summary>
+    public void VerifyOwnership(Guid administratorUserId, string? note)
+    {
+        EnsureStatus([InvestmentProjectStatus.UnderReview], "توثيق ملكية المشروع");
+        if (OfferingAgencyId is null)
+            throw new DomainException("حدّد الجهة العارضة قبل توثيق الملكية.");
+        if (administratorUserId == Guid.Empty)
+            throw new DomainException("المراجع غير معروف.");
+
+        OwnershipVerifiedAt = DateTime.UtcNow;
+        OwnershipVerifiedByUserId = administratorUserId;
+        OwnershipVerificationNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    }
+
+    private void ClearOwnershipVerification()
+    {
+        OwnershipVerifiedAt = null;
+        OwnershipVerifiedByUserId = null;
+        OwnershipVerificationNote = null;
+    }
+
     // ── State machine ─────────────────────────────────────────────
 
     public void SubmitForReview()
@@ -195,6 +254,8 @@ public sealed class InvestmentProject : AuditableEntity
             "إرسال المشروع للمراجعة");
         Status = InvestmentProjectStatus.UnderReview;
         RejectionReason = null;
+        // A returned project was edited by the office; whatever was verified before must be checked again.
+        ClearOwnershipVerification();
     }
 
     public void Approve()

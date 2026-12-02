@@ -12,6 +12,11 @@ public sealed class CreateInvestmentProjectCommandValidator : AbstractValidator<
         RuleFor(x => x.PropertyId).NotEmpty();
         RuleFor(x => x.OwnerUserId).NotEmpty();
 
+        // Audit D-02: every new project names the office that offers it.
+        RuleFor(x => x.OfferingAgencyId)
+            .NotNull().WithMessage("الجهة العارضة (المكتب) مطلوبة.")
+            .NotEqual(Guid.Empty).WithMessage("الجهة العارضة (المكتب) مطلوبة.");
+
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage("عنوان المشروع مطلوب.")
             .MaximumLength(200)
