@@ -120,6 +120,9 @@ public static class PropertyMapper
         // Publishing
         IsPublished = p.IsPublished,
         PublishedAt = p.PublishedAt,
+        RenewedAt = p.RenewedAt,
+        DisplayDate = p.DisplayDate,
+        DisplayDateKind = p.DisplayDateKind,
         ExpiresAt = p.ExpiresAt,
         IsTakenDown = p.IsTakenDown,
         TakenDownReason = p.TakenDownReason,
