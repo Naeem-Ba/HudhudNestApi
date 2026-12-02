@@ -165,6 +165,11 @@ public sealed class PropertyRepositoryGetPagedTests : IAsyncLifetime
         }
 
         await db.SaveChangesAsync();
+
+        // The default list orders by the activity date (renewal, else publication), which Create() stamps with "now":
+        // the fixture's spread of listing ages must reach PublishedAt too.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"Properties\" SET \"PublishedAt\" = \"CreatedAt\" WHERE \"Title\" LIKE {_marker + "%"}");
     }
 
     private async Task<PagedResult<Property>> GetAsync(PropertyFilterDto filter)
