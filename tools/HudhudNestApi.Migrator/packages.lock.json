@@ -464,7 +464,7 @@
           "MediatR": "[12.5.0, )",
           "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore": "[10.0.15, )",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.15, )",
-          "Microsoft.Bcl.Memory": "[10.0.14, )",
+          "Microsoft.Bcl.Memory": "[11.0.0, )",
           "Microsoft.EntityFrameworkCore": "[10.0.15, )",
           "Microsoft.Extensions.Caching.StackExchangeRedis": "[10.0.15, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
@@ -540,9 +540,9 @@
       },
       "Microsoft.Bcl.Memory": {
         "type": "CentralTransitive",
-        "requested": "[10.0.14, )",
-        "resolved": "10.0.14",
-        "contentHash": "jo1HIWeMOhYoyGrFVIGYdLEDsioD+djIXSqtzIpv3bp4bk/d/K58vYdJGlWBh9AqFaTPUUMtTdl2a9mcf/wduA=="
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "fDc1TyuzrRiOYC/236zhciksJFvjR8EtvT1wO1oSeBWfn9P1/FQ7eo+8DH0q1B/d+kk4k4dZMVwyaAsVilRWXQ=="
       },
       "Microsoft.EntityFrameworkCore": {
         "type": "CentralTransitive",
