@@ -147,7 +147,7 @@ public sealed class CommonLookupService : ICommonLookupService
         var governorate = await _db.Governorates
             .AsNoTracking()
             .Where(g => g.Id == governorateId && g.IsActive)
-            .Select(g => new { g.NameAr, g.NameEn, g.NameDe })
+            .Select(g => new { g.NameAr, g.NameEn, g.NameDe, g.NameTr })
             .FirstOrDefaultAsync(ct);
 
         if (governorate is null)
@@ -165,6 +165,7 @@ public sealed class CommonLookupService : ICommonLookupService
             .Append(governorate.NameAr)
             .Append(governorate.NameEn)
             .Append(governorate.NameDe)
+            .Append(governorate.NameTr)
             .Where(city => !string.IsNullOrWhiteSpace(city))
             .Select(city => city!.Trim())
             .GroupBy(city => city, StringComparer.OrdinalIgnoreCase)
@@ -198,7 +199,7 @@ public sealed class CommonLookupService : ICommonLookupService
                     .Where(g => g.IsActive && g.CountryCode == normalizedCountryCode)
                     .OrderBy(g => g.SortOrder)
                     .ThenBy(g => g.NameEn)
-                    .Select(g => new StructuredLocationLookupDto(g.Id, g.NameAr, g.NameEn, null, g.NameDe))
+                    .Select(g => new StructuredLocationLookupDto(g.Id, g.NameAr, g.NameEn, null, g.NameDe, g.NameTr))
                     .ToListAsync(token);
 
                 return (IReadOnlyList<StructuredLocationLookupDto>)items;
@@ -223,7 +224,7 @@ public sealed class CommonLookupService : ICommonLookupService
             .Where(d => d.IsActive && d.GovernorateId == governorateId)
             .OrderBy(d => d.SortOrder)
             .ThenBy(d => d.NameEn)
-            .Select(d => new StructuredLocationLookupDto(d.Id, d.NameAr, d.NameEn, d.GovernorateId, d.NameDe))
+            .Select(d => new StructuredLocationLookupDto(d.Id, d.NameAr, d.NameEn, d.GovernorateId, d.NameDe, d.NameTr))
             .ToListAsync(ct);
     }
 
@@ -237,7 +238,7 @@ public sealed class CommonLookupService : ICommonLookupService
             .Where(n => n.IsActive && n.DistrictId == districtId)
             .OrderBy(n => n.SortOrder)
             .ThenBy(n => n.NameEn)
-            .Select(n => new StructuredLocationLookupDto(n.Id, n.NameAr, n.NameEn, n.DistrictId, n.NameDe))
+            .Select(n => new StructuredLocationLookupDto(n.Id, n.NameAr, n.NameEn, n.DistrictId, n.NameDe, n.NameTr))
             .ToListAsync(ct);
     }
 

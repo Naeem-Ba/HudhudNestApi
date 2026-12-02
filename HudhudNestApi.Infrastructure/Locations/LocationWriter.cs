@@ -22,11 +22,15 @@ internal sealed class LocationWriter
     {
         if (string.IsNullOrWhiteSpace(location.OfficialName))
             location.OfficialName = !string.IsNullOrWhiteSpace(location.NameAr) ? location.NameAr : location.NameEn;
-        if (string.IsNullOrWhiteSpace(location.NameEn)) location.NameEn = location.OfficialName;
+        // An Arabic official name is not an English name: copying it here is what left places such as "جديدة عرطوز"
+        // untranslated in the English, German and Turkish interface. Left empty, clients fall back to the Arabic name
+        // honestly and the admin catalog shows the gap. A Latin official name is still a usable English name.
+        if (string.IsNullOrWhiteSpace(location.NameEn))
+            location.NameEn = LocationTextNormalizer.HasArabicLetters(location.OfficialName) ? string.Empty : location.OfficialName;
         if (string.IsNullOrWhiteSpace(location.NameAr)) location.NameAr = location.OfficialName;
 
         location.NormalizedKey = LocationTextNormalizer.Normalize(location.OfficialName);
-        location.SearchText = LocationTextNormalizer.BuildSearchText(location.OfficialName, location.NameAr, location.NameEn, location.NameDe);
+        location.SearchText = LocationTextNormalizer.BuildSearchText(location.OfficialName, location.NameAr, location.NameEn, location.NameDe, location.NameTr);
         if (location.NormalizedKey.Length == 0)
             throw new DomainException("The location name has no usable letters.");
         location.UpdatedAt = DateTime.UtcNow;
@@ -100,7 +104,7 @@ internal sealed class LocationWriter
         var ids = LocationMapping.PathIds(created.Path).ToList();
         var chain = (await _db.Locations.AsNoTracking().Where(l => ids.Contains(l.Id)).ToListAsync(ct)).OrderBy(l => l.Depth).ToList();
         var legacy = LocationMapping.LegacyOf(chain.Select(l => new LocationNodeDto(
-            l.Id, l.Type.ToString(), l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId)));
+            l.Id, l.Type.ToString(), l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId, l.NameTr)));
 
         property.LocationId = created.Id;
         property.GovernorateId = legacy.GovernorateId ?? property.GovernorateId;
@@ -136,6 +140,7 @@ internal sealed class LocationWriter
         l.NameAr,
         l.NameEn,
         l.NameDe,
+        l.NameTr,
         l.Latitude,
         l.Longitude,
         Source = l.Source.ToString(),
@@ -172,6 +177,7 @@ internal sealed class LocationWriter
                     var governorate = Governorate.Create(location.NameAr, location.NameEn, location.CountryCode,
                         await NextSortAsync(_db.Governorates.Where(g => g.CountryCode == location.CountryCode).Select(g => (int?)g.SortOrder), ct),
                         location.NameDe);
+                    governorate.SetTranslations(location.NameDe, location.NameTr);
                     _db.Governorates.Add(governorate);
                     await _db.SaveChangesAsync(ct);
                     location.LegacyGovernorateId = governorate.Id;
@@ -184,6 +190,7 @@ internal sealed class LocationWriter
 
                     var district = District.Create(governorateId, location.NameAr, location.NameEn,
                         await NextSortAsync(_db.Districts.Where(d => d.GovernorateId == governorateId).Select(d => (int?)d.SortOrder), ct));
+                    district.SetTranslations(location.NameDe, location.NameTr);
                     _db.Districts.Add(district);
                     await _db.SaveChangesAsync(ct);
                     location.LegacyDistrictId = district.Id;
@@ -196,6 +203,7 @@ internal sealed class LocationWriter
 
                     var neighborhood = Neighborhood.Create(districtId, location.NameAr, location.NameEn,
                         await NextSortAsync(_db.Neighborhoods.Where(n => n.DistrictId == districtId).Select(n => (int?)n.SortOrder), ct));
+                    neighborhood.SetTranslations(location.NameDe, location.NameTr);
                     _db.Neighborhoods.Add(neighborhood);
                     await _db.SaveChangesAsync(ct);
                     location.LegacyNeighborhoodId = neighborhood.Id;

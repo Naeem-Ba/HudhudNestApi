@@ -9,7 +9,8 @@ public sealed record LocationNodeDto(
     string? NameDe,
     int? LegacyGovernorateId = null,
     int? LegacyDistrictId = null,
-    int? LegacyNeighborhoodId = null);
+    int? LegacyNeighborhoodId = null,
+    string? NameTr = null);
 
 /// <summary>The ids the older parts of the system understand, derived from a place and its ancestors.</summary>
 public sealed record LegacyLocationIds(int? GovernorateId, int? DistrictId, int? NeighborhoodId);
@@ -27,7 +28,8 @@ public sealed record LocationDto(
     decimal? Longitude,
     IReadOnlyList<LocationNodeDto> Path,
     LegacyLocationIds Legacy,
-    string? MatchedAlias = null);
+    string? MatchedAlias = null,
+    string? NameTr = null);
 
 public sealed record LocationSearchResultDto(IReadOnlyList<LocationDto> Items, int Total);
 
@@ -162,7 +164,8 @@ public sealed record LocationAdminDto(
     IReadOnlyList<string> Aliases,
     IReadOnlyList<LocationNodeDto> Path,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    string? NameTr = null);
 
 public sealed record LocationChangeDto(long Id, int LocationId, string Action, Guid? ActorUserId, string? Reason, string? BeforeJson, string? AfterJson, DateTime At);
 
@@ -191,7 +194,8 @@ public sealed record CreateLocationDto(
     string? OfficialName,
     decimal? Latitude,
     decimal? Longitude,
-    string? Reason);
+    string? Reason,
+    string? NameTr = null);
 
 public sealed record UpdateLocationDto(
     string? OfficialName,
@@ -203,7 +207,8 @@ public sealed record UpdateLocationDto(
     bool? ClearCoordinates,
     string? VerificationStatus,
     int? SortOrder,
-    string? Reason);
+    string? Reason,
+    string? NameTr = null);
 
 public sealed record ReviewLocationRequestDto(string? Notes, string? NameAr, string? NameEn, string? NameDe, int? DuplicateOfLocationId);
 
@@ -227,7 +232,8 @@ public sealed record ImportLocationRowDto(
     decimal? Longitude,
     string? ExternalProvider,
     string? ExternalPlaceId,
-    IReadOnlyList<string>? Aliases);
+    IReadOnlyList<string>? Aliases,
+    string? NameTr = null);
 
 public sealed record ImportLocationsDto(string Name, string Source, string? License, bool DryRun, IReadOnlyList<ImportLocationRowDto> Rows);
 
