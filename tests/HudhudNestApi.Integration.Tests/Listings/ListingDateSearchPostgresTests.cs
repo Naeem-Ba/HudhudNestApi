@@ -121,7 +121,11 @@ public sealed class ListingDateSearchPostgresTests : IAsyncLifetime
 
         var between = await TitlesAsync(new PropertyFilterDto
         {
-            DatePreset = "custom", DateBasis = "published", DateFrom = Ago(25), DateTo = Ago(2), SortBy = "Date"
+            DatePreset = "custom",
+            DateBasis = "published",
+            DateFrom = Ago(25),
+            DateTo = Ago(2),
+            SortBy = "Date"
         });
         Assert.Equal(["pub-3d", "no-dates-legacy", "pub-20d"], between); // the legacy row counts from its creation date (10 days)
 
@@ -188,7 +192,10 @@ public sealed class ListingDateSearchPostgresTests : IAsyncLifetime
 
         var titles = await TitlesAsync(new PropertyFilterDto
         {
-            DatePreset = "7d", MinRooms = 4, ListingType = ListingType.ForSale, SortBy = "Date"
+            DatePreset = "7d",
+            MinRooms = 4,
+            ListingType = ListingType.ForSale,
+            SortBy = "Date"
         });
 
         Assert.Equal(["five-rooms-new"], titles);
@@ -203,7 +210,11 @@ public sealed class ListingDateSearchPostgresTests : IAsyncLifetime
 
         var titles = await TitlesAsync(new PropertyFilterDto
         {
-            DatePreset = "7d", ListingType = ListingType.ForSale, SortBy = "Price", SortDescending = false, CurrencyCode = "USD"
+            DatePreset = "7d",
+            ListingType = ListingType.ForSale,
+            SortBy = "Price",
+            SortDescending = false,
+            CurrencyCode = "USD"
         });
 
         Assert.Equal(["cheap-new", "dear-new"], titles);
@@ -226,8 +237,13 @@ public sealed class ListingDateSearchPostgresTests : IAsyncLifetime
                 new Microsoft.AspNetCore.Http.HttpContextAccessor());
             var result = await repository.SearchNearbyAsync(new GeoPropertySearchRequestDto
             {
-                Latitude = lat, Longitude = lng, RadiusKm = 10, PageSize = 50, OwnerId = _ownerId,
-                DatePreset = preset, DateBasis = basis
+                Latitude = lat,
+                Longitude = lng,
+                RadiusKm = 10,
+                PageSize = 50,
+                OwnerId = _ownerId,
+                DatePreset = preset,
+                DateBasis = basis
             });
             return result.Items.Select(i => i.Title).ToArray();
         }
