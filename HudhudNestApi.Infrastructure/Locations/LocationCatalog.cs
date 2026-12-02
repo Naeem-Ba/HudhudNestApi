@@ -119,7 +119,7 @@ public sealed class LocationCatalog : ILocationCatalog, ILocationResolver
 
         var ranked = candidates.Select(l =>
         {
-            var nameKeys = new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }
+            var nameKeys = new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }
                 .Select(LocationTextNormalizer.Normalize).Where(n => n.Length > 0).ToList();
             var nameRank = BestRank(nameKeys, normalized);
             var rank = nameRank;
@@ -185,7 +185,7 @@ public sealed class LocationCatalog : ILocationCatalog, ILocationResolver
 
         var chain = ancestors.OrderBy(a => a.Depth).Append(row).ToList();
         var legacy = LocationMapping.LegacyOf(chain.Select(l => new LocationNodeDto(
-            l.Id, l.Type.ToString(), l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId)));
+            l.Id, l.Type.ToString(), l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId, l.NameTr)));
 
         var city = chain.LastOrDefault(l => l.Type == LocationType.City);
         var governorate = chain.LastOrDefault(l => l.Type == LocationType.Governorate);

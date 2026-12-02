@@ -17,6 +17,9 @@ public class District
 
     /// <summary>German name; null where none was entered, in which case clients show <see cref="NameEn"/>.</summary>
     public string? NameDe { get; private set; }
+
+    /// <summary>Turkish name (e.g. "Şam" for Damascus); null where none was entered, in which case clients show <see cref="NameEn"/>.</summary>
+    public string? NameTr { get; private set; }
     public int SortOrder { get; private set; }
     public bool IsActive { get; private set; } = true;
 
@@ -26,6 +29,13 @@ public class District
     public ICollection<Property> Properties { get; private set; } = new List<Property>();
 
     private District() { }
+
+    /// <summary>Copies the catalog's German and Turkish names (the Locations table is the source of truth).</summary>
+    public void SetTranslations(string? nameDe, string? nameTr)
+    {
+        NameDe = string.IsNullOrWhiteSpace(nameDe) ? null : nameDe.Trim();
+        NameTr = string.IsNullOrWhiteSpace(nameTr) ? null : nameTr.Trim();
+    }
 
     public static District Create(int governorateId, string nameAr,
         string nameEn, int sortOrder = 0)

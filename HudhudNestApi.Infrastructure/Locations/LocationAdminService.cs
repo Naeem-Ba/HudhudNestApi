@@ -54,6 +54,7 @@ public sealed class LocationAdminService : ILocationAdminService
         request.ProposedNameAr = Clean(review.NameAr) ?? request.ProposedNameAr;
         request.ProposedNameEn = Clean(review.NameEn) ?? request.ProposedNameEn;
         request.ProposedNameDe = Clean(review.NameDe) ?? request.ProposedNameDe;
+        RejectArabicInLatinNames(request.ProposedNameEn, request.ProposedNameDe);
 
         var nameProblem = LocationApprovalPolicy.NameProblem(request.ProposedName);
         if (nameProblem is not null) throw new DomainException(nameProblem);
@@ -68,7 +69,7 @@ public sealed class LocationAdminService : ILocationAdminService
         var existing = await _db.Locations.AsNoTracking().Include(l => l.Aliases)
             .Where(l => l.ParentLocationId == parent.Id && l.Type == request.Type && !l.IsArchived && l.ApprovalStatus != LocationApprovalStatus.Rejected)
             .ToListAsync(ct);
-        var clash = existing.FirstOrDefault(l => new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }.Concat(l.Aliases.Select(a => a.Name))
+        var clash = existing.FirstOrDefault(l => new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }.Concat(l.Aliases.Select(a => a.Name))
             .Select(LocationTextNormalizer.Normalize).Any(keys.Contains));
         if (clash is not null)
         {
@@ -208,6 +209,7 @@ public sealed class LocationAdminService : ILocationAdminService
 
         var nameProblem = LocationApprovalPolicy.NameProblem(dto.NameAr) ?? (string.IsNullOrWhiteSpace(dto.NameEn) ? null : LocationApprovalPolicy.NameProblem(dto.NameEn));
         if (nameProblem is not null) throw new DomainException(nameProblem);
+        RejectArabicInLatinNames(dto.NameEn, dto.NameDe, dto.NameTr);
         ValidateCoordinates(dto.Latitude, dto.Longitude);
 
         var location = new Location
@@ -217,6 +219,7 @@ public sealed class LocationAdminService : ILocationAdminService
             NameAr = dto.NameAr.Trim(),
             NameEn = (dto.NameEn ?? string.Empty).Trim(),
             NameDe = Clean(dto.NameDe),
+            NameTr = Clean(dto.NameTr),
             OfficialName = Clean(dto.OfficialName) ?? dto.NameAr.Trim(),
             Latitude = dto.Latitude,
             Longitude = dto.Longitude,
@@ -248,10 +251,12 @@ public sealed class LocationAdminService : ILocationAdminService
             ?? throw new NotFoundException("Location not found.");
         var before = LocationWriter.Snapshot(location);
 
-        var oldKeys = new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe }.ToList();
+        var oldKeys = new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe, location.NameTr }.ToList();
+        RejectArabicInLatinNames(dto.NameEn, dto.NameDe, dto.NameTr);
         if (Clean(dto.NameAr) is { } ar) location.NameAr = ar;
         if (Clean(dto.NameEn) is { } en) location.NameEn = en;
         if (dto.NameDe is not null) location.NameDe = Clean(dto.NameDe);
+        if (dto.NameTr is not null) location.NameTr = Clean(dto.NameTr);
         if (Clean(dto.OfficialName) is { } official) location.OfficialName = official;
         if (dto.SortOrder is { } sort) location.SortOrder = sort;
         if (dto.ClearCoordinates == true) { location.Latitude = null; location.Longitude = null; }
@@ -267,7 +272,7 @@ public sealed class LocationAdminService : ILocationAdminService
             location.VerificationStatus = verification;
         }
 
-        foreach (var name in new[] { location.NameAr, location.NameEn, location.NameDe, location.OfficialName }.Where(n => !string.IsNullOrWhiteSpace(n)))
+        foreach (var name in new[] { location.NameAr, location.NameEn, location.NameDe, location.NameTr, location.OfficialName }.Where(n => !string.IsNullOrWhiteSpace(n)))
         {
             var problem = LocationApprovalPolicy.NameProblem(name);
             if (problem is not null) throw new DomainException(problem);
@@ -282,7 +287,7 @@ public sealed class LocationAdminService : ILocationAdminService
         foreach (var old in oldKeys.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct())
         {
             var normalized = LocationTextNormalizer.Normalize(old);
-            var stillAName = new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe }.Any(n => LocationTextNormalizer.Normalize(n) == normalized);
+            var stillAName = new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe, location.NameTr }.Any(n => LocationTextNormalizer.Normalize(n) == normalized);
             if (!stillAName && normalized.Length > 0 && location.Aliases.All(a => a.NormalizedName != normalized))
                 location.Aliases.Add(new LocationAlias { Name = old!, NormalizedName = normalized, Language = LocationTextNormalizer.GuessLanguage(old), Kind = LocationAliasKind.Historical, Source = LocationSource.Admin });
         }
@@ -446,8 +451,8 @@ public sealed class LocationAdminService : ILocationAdminService
 
         // Every name of the merged place keeps finding the target.
         var aliasesAdded = 0;
-        var targetKeysNow = new[] { target.OfficialName, target.NameAr, target.NameEn, target.NameDe }.Select(LocationTextNormalizer.Normalize).Concat(target.Aliases.Select(a => a.NormalizedName)).ToHashSet();
-        foreach (var name in new[] { source.OfficialName, source.NameAr, source.NameEn, source.NameDe }.Concat(source.Aliases.Select(a => a.Name)).Where(n => !string.IsNullOrWhiteSpace(n)))
+        var targetKeysNow = new[] { target.OfficialName, target.NameAr, target.NameEn, target.NameDe, target.NameTr }.Select(LocationTextNormalizer.Normalize).Concat(target.Aliases.Select(a => a.NormalizedName)).ToHashSet();
+        foreach (var name in new[] { source.OfficialName, source.NameAr, source.NameEn, source.NameDe, source.NameTr }.Concat(source.Aliases.Select(a => a.Name)).Where(n => !string.IsNullOrWhiteSpace(n)))
         {
             var normalized = LocationTextNormalizer.Normalize(name);
             if (normalized.Length == 0 || !targetKeysNow.Add(normalized)) continue;
@@ -459,7 +464,7 @@ public sealed class LocationAdminService : ILocationAdminService
         source.IsActive = false;
         source.MergedIntoLocationId = target.Id;
         source.UpdatedAt = DateTime.UtcNow;
-        target.SearchText = LocationTextNormalizer.BuildSearchText(target.OfficialName, target.NameAr, target.NameEn, target.NameDe);
+        target.SearchText = LocationTextNormalizer.BuildSearchText(target.OfficialName, target.NameAr, target.NameEn, target.NameDe, target.NameTr);
         target.UpdatedAt = DateTime.UtcNow;
         await SaveUniqueAsync(ct);
 
@@ -541,6 +546,7 @@ public sealed class LocationAdminService : ILocationAdminService
             if (!LocationMapping.TryParseType(row.Type, out var type) || type == LocationType.Country) { Issue("TYPE_INVALID", "Unknown or unsupported type."); continue; }
             var problem = LocationApprovalPolicy.NameProblem(row.NameAr);
             if (problem is not null) { Issue("NAME_INVALID", problem); continue; }
+            if (new[] { row.NameEn, row.NameDe, row.NameTr }.Any(LocationTextNormalizer.HasArabicLetters)) { Issue("NAME_SCRIPT_INVALID", ArabicInLatinNameMessage); continue; }
             if (row.Latitude is < -90 or > 90 || row.Longitude is < -180 or > 180) { Issue("COORDINATES_INVALID", "Coordinates are out of range."); continue; }
 
             Location? parent = null;
@@ -566,6 +572,7 @@ public sealed class LocationAdminService : ILocationAdminService
                 NameAr = row.NameAr.Trim(),
                 NameEn = (row.NameEn ?? string.Empty).Trim(),
                 NameDe = Clean(row.NameDe),
+                NameTr = Clean(row.NameTr),
                 OfficialName = Clean(row.OfficialName) ?? row.NameAr.Trim(),
                 Latitude = row.Latitude,
                 Longitude = row.Longitude,
@@ -691,14 +698,23 @@ public sealed class LocationAdminService : ILocationAdminService
 
     // ---------------------------------------------------------------- helpers
 
+    private const string ArabicInLatinNameMessage =
+        "The English, German and Turkish names must be written in Latin letters (for example \"Jdeidet Artouz\"), not in Arabic.";
+
+    /// <summary>An English, German or Turkish name typed in Arabic letters is shown untranslated to every non-Arabic visitor.</summary>
+    private static void RejectArabicInLatinNames(params string?[] names)
+    {
+        if (names.Any(LocationTextNormalizer.HasArabicLetters)) throw new DomainException(ArabicInLatinNameMessage);
+    }
+
     private async Task<bool> DuplicateExistsAsync(int parentId, LocationType type, Location candidate, int? excludeId, CancellationToken ct)
     {
-        var keys = new[] { candidate.OfficialName, candidate.NameAr, candidate.NameEn, candidate.NameDe }
+        var keys = new[] { candidate.OfficialName, candidate.NameAr, candidate.NameEn, candidate.NameDe, candidate.NameTr }
             .Select(LocationTextNormalizer.Normalize).Where(k => k.Length > 0).Distinct().ToList();
         var siblings = await _db.Locations.AsNoTracking().Include(l => l.Aliases)
             .Where(l => l.ParentLocationId == parentId && l.Type == type && l.Id != (excludeId ?? 0) && !l.IsArchived && l.ApprovalStatus != LocationApprovalStatus.Rejected)
             .ToListAsync(ct);
-        return siblings.Any(l => new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }.Concat(l.Aliases.Select(a => a.Name))
+        return siblings.Any(l => new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }.Concat(l.Aliases.Select(a => a.Name))
             .Select(LocationTextNormalizer.Normalize).Any(keys.Contains));
     }
 
@@ -717,13 +733,13 @@ public sealed class LocationAdminService : ILocationAdminService
         var active = l.IsActive && !l.IsArchived;
         if (l.LegacyGovernorateId is { } g)
             await _db.Governorates.Where(x => x.Id == g).ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.IsActive, active), ct);
+                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.NameTr, l.NameTr).SetProperty(x => x.IsActive, active), ct);
         if (l.LegacyDistrictId is { } d)
             await _db.Districts.Where(x => x.Id == d).ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.IsActive, active), ct);
+                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.NameTr, l.NameTr).SetProperty(x => x.IsActive, active), ct);
         if (l.LegacyNeighborhoodId is { } n)
             await _db.Neighborhoods.Where(x => x.Id == n).ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.IsActive, active), ct);
+                .SetProperty(x => x.NameAr, l.NameAr).SetProperty(x => x.NameEn, l.NameEn).SetProperty(x => x.NameDe, l.NameDe).SetProperty(x => x.NameTr, l.NameTr).SetProperty(x => x.IsActive, active), ct);
     }
 
     private async Task<List<LocationAdminDto>> ToAdminDtosAsync(IReadOnlyList<Location> rows, CancellationToken ct)
@@ -742,7 +758,7 @@ public sealed class LocationAdminService : ILocationAdminService
             l.Source.ToString(), l.ExternalProvider, l.ExternalPlaceId, l.SourceLicense, l.VerificationStatus.ToString(), l.ApprovalStatus.ToString(),
             l.ConfidenceScore, l.AutoApproved, l.ApprovalReason, l.IsActive, l.IsArchived, l.MergedIntoLocationId, l.ImportBatchId,
             childCounts.GetValueOrDefault(l.Id), listingCounts.GetValueOrDefault(l.Id), aliases[l.Id].ToList(),
-            LocationMapping.BuildPath(l, nodes), l.CreatedAt, l.UpdatedAt)).ToList();
+            LocationMapping.BuildPath(l, nodes), l.CreatedAt, l.UpdatedAt, l.NameTr)).ToList();
     }
 
     private static void ValidateCoordinates(decimal? latitude, decimal? longitude)

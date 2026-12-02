@@ -65,6 +65,16 @@ public sealed class LocationTextNormalizerTests
     public void BuildSearchText_JoinsDistinctNames() =>
         Assert.Equal("مزه mazzeh", LocationTextNormalizer.BuildSearchText("المزة", "Mazzeh", "Al-Mazzeh", null, "مزة"));
 
+    [Theory(DisplayName = "HasArabicLetters spots an Arabic spelling stored where a Latin name belongs")]
+    [InlineData("جديدة عرطوز", true)]
+    [InlineData("Jdeidet Artouz", false)]
+    [InlineData("Şam Kırsalı", false)]
+    [InlineData("Damascus دمشق", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void HasArabicLetters_FollowsTheScript(string? input, bool expected) =>
+        Assert.Equal(expected, LocationTextNormalizer.HasArabicLetters(input));
+
     [Fact]
     public void EscapeLike_EscapesWildcards() =>
         Assert.Equal("100\\%\\_a\\\\b", LocationTextNormalizer.EscapeLike("100%_a\\b"));

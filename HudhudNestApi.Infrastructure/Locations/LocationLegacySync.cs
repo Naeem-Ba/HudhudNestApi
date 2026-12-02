@@ -13,17 +13,17 @@ namespace HudhudNestApi.Infrastructure.Locations;
 /// </summary>
 public sealed class LocationLegacySync : ILocationLegacySync
 {
-    private static readonly Dictionary<string, (string Ar, string En, string De)> CountryNames = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, (string Ar, string En, string De, string Tr)> CountryNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["SY"] = ("سوريا", "Syria", "Syrien"),
-        ["DE"] = ("ألمانيا", "Germany", "Deutschland"),
-        ["LB"] = ("لبنان", "Lebanon", "Libanon"),
-        ["JO"] = ("الأردن", "Jordan", "Jordanien"),
-        ["TR"] = ("تركيا", "Türkiye", "Türkei"),
-        ["IQ"] = ("العراق", "Iraq", "Irak"),
-        ["EG"] = ("مصر", "Egypt", "Ägypten"),
-        ["SA"] = ("السعودية", "Saudi Arabia", "Saudi-Arabien"),
-        ["AE"] = ("الإمارات", "United Arab Emirates", "Vereinigte Arabische Emirate")
+        ["SY"] = ("سوريا", "Syria", "Syrien", "Suriye"),
+        ["DE"] = ("ألمانيا", "Germany", "Deutschland", "Almanya"),
+        ["LB"] = ("لبنان", "Lebanon", "Libanon", "Lübnan"),
+        ["JO"] = ("الأردن", "Jordan", "Jordanien", "Ürdün"),
+        ["TR"] = ("تركيا", "Türkiye", "Türkei", "Türkiye"),
+        ["IQ"] = ("العراق", "Iraq", "Irak", "Irak"),
+        ["EG"] = ("مصر", "Egypt", "Ägypten", "Mısır"),
+        ["SA"] = ("السعودية", "Saudi Arabia", "Saudi-Arabien", "Suudi Arabistan"),
+        ["AE"] = ("الإمارات", "United Arab Emirates", "Vereinigte Arabische Emirate", "Birleşik Arap Emirlikleri")
     };
 
     private readonly AppDbContext _db;
@@ -69,7 +69,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
         foreach (var code in governorates.Select(g => g.CountryCode.ToUpperInvariant()).Distinct())
         {
             if (countries.ContainsKey(code)) continue;
-            var names = CountryNames.TryGetValue(code, out var n) ? n : (code, code, code);
+            var names = CountryNames.TryGetValue(code, out var n) ? n : (code, code, code, code);
             var country = new Location
             {
                 Type = LocationType.Country,
@@ -77,6 +77,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
                 NameAr = names.Item1,
                 NameEn = names.Item2,
                 NameDe = names.Item3,
+                NameTr = names.Item4,
                 OfficialName = names.Item2,
                 Source = LocationSource.Legacy,
                 VerificationStatus = LocationVerificationStatus.Unverified,
@@ -101,7 +102,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
         foreach (var g in governorates.Where(g => !governorateByLegacy.ContainsKey(g.Id)))
         {
             var parent = countries[g.CountryCode.ToUpperInvariant()];
-            var row = NewLegacyRow(LocationType.Governorate, parent, g.NameAr, g.NameEn, g.NameDe, g.SortOrder, g.IsActive);
+            var row = NewLegacyRow(LocationType.Governorate, parent, g.NameAr, g.NameEn, g.NameDe, g.SortOrder, g.IsActive, g.NameTr);
             row.LegacyGovernorateId = g.Id;
             if (!siblingKeys.Add((parent.Id, row.Type, row.NormalizedKey))) { unmappable++; continue; }
             _db.Locations.Add(row);
@@ -113,7 +114,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
         foreach (var d in districts.Where(d => !districtByLegacy.ContainsKey(d.Id)))
         {
             if (!governorateByLegacy.TryGetValue(d.GovernorateId, out var parent)) { unmappable++; continue; }
-            var row = NewLegacyRow(LocationType.District, parent, d.NameAr, d.NameEn, d.NameDe, d.SortOrder, d.IsActive);
+            var row = NewLegacyRow(LocationType.District, parent, d.NameAr, d.NameEn, d.NameDe, d.SortOrder, d.IsActive, d.NameTr);
             row.LegacyDistrictId = d.Id;
             if (!siblingKeys.Add((parent.Id, row.Type, row.NormalizedKey))) { unmappable++; continue; }
             _db.Locations.Add(row);
@@ -125,7 +126,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
         foreach (var n in neighborhoods.Where(n => !neighborhoodByLegacy.ContainsKey(n.Id)))
         {
             if (!districtByLegacy.TryGetValue(n.DistrictId, out var parent)) { unmappable++; continue; }
-            var row = NewLegacyRow(LocationType.Neighborhood, parent, n.NameAr, n.NameEn, n.NameDe, n.SortOrder, n.IsActive);
+            var row = NewLegacyRow(LocationType.Neighborhood, parent, n.NameAr, n.NameEn, n.NameDe, n.SortOrder, n.IsActive, n.NameTr);
             row.LegacyNeighborhoodId = n.Id;
             if (!siblingKeys.Add((parent.Id, row.Type, row.NormalizedKey))) { unmappable++; continue; }
             _db.Locations.Add(row);
@@ -139,7 +140,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
             countriesCreated, gAdded, dAdded, nAdded, 0, 0, unmappable);
     }
 
-    private static Location NewLegacyRow(LocationType type, Location parent, string nameAr, string nameEn, string? nameDe, int sortOrder, bool isActive)
+    private static Location NewLegacyRow(LocationType type, Location parent, string nameAr, string nameEn, string? nameDe, int sortOrder, bool isActive, string? nameTr = null)
     {
         var row = new Location
         {
@@ -149,6 +150,7 @@ public sealed class LocationLegacySync : ILocationLegacySync
             NameAr = nameAr,
             NameEn = nameEn,
             NameDe = nameDe,
+            NameTr = nameTr,
             OfficialName = nameAr,
             SortOrder = sortOrder,
             IsActive = isActive,

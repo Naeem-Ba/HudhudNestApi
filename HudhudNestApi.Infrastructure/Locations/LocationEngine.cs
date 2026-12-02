@@ -181,7 +181,7 @@ public sealed class LocationEngine : ILocationEngine
         var candidates = await query.Include(l => l.Aliases).Take(25).ToListAsync(ct);
 
         return candidates.FirstOrDefault(l =>
-            new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }.Concat(l.Aliases.Select(a => a.Name))
+            new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }.Concat(l.Aliases.Select(a => a.Name))
                 .Any(n => LocationTextNormalizer.NormalizeCore(n) == core));
     }
 
@@ -197,12 +197,13 @@ public sealed class LocationEngine : ILocationEngine
         await _db.LocationPolicySettings.AsNoTracking().FirstOrDefaultAsync(ct) ?? new LocationPolicySettings();
 
     private static string NormalizeLanguage(string? language) =>
-        language?.ToLowerInvariant() switch { "ar" => "ar", "de" => "de", _ => "en" };
+        language?.ToLowerInvariant() switch { "ar" => "ar", "de" => "de", "tr" => "tr", _ => "en" };
 
     private static string NameOf(LocationNodeDto n, string language) => language switch
     {
         "ar" => string.IsNullOrWhiteSpace(n.NameAr) ? n.NameEn : n.NameAr,
         "de" => !string.IsNullOrWhiteSpace(n.NameDe) ? n.NameDe! : n.NameEn,
+        "tr" => !string.IsNullOrWhiteSpace(n.NameTr) ? n.NameTr! : string.IsNullOrWhiteSpace(n.NameEn) ? n.NameAr : n.NameEn,
         _ => string.IsNullOrWhiteSpace(n.NameEn) ? n.NameAr : n.NameEn
     };
 
@@ -210,6 +211,7 @@ public sealed class LocationEngine : ILocationEngine
     {
         "ar" => string.IsNullOrWhiteSpace(l.NameAr) ? l.NameEn : l.NameAr,
         "de" => !string.IsNullOrWhiteSpace(l.NameDe) ? l.NameDe! : l.NameEn,
+        "tr" => !string.IsNullOrWhiteSpace(l.NameTr) ? l.NameTr! : string.IsNullOrWhiteSpace(l.NameEn) ? l.NameAr : l.NameEn,
         _ => string.IsNullOrWhiteSpace(l.NameEn) ? l.NameAr : l.NameEn
     };
 }
