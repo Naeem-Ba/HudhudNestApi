@@ -122,6 +122,16 @@ public sealed class PropertyDto
     // Publishing
     public bool IsPublished { get; set; }
     public DateTime? PublishedAt { get; set; }
+
+    /// <summary>When the listing was last renewed (extended); null if never. The first publication is not a renewal.</summary>
+    public DateTime? RenewedAt { get; set; }
+
+    /// <summary>The date to show users: <see cref="RenewedAt"/> when set, else <see cref="PublishedAt"/>.</summary>
+    public DateTime? DisplayDate { get; set; }
+
+    /// <summary>"renewed" or "published": which of the two <see cref="DisplayDate"/> is, for the label.</summary>
+    public string DisplayDateKind { get; set; } = "published";
+
     public DateTime? ExpiresAt { get; set; }
 
     /// <summary>Counted detail-page views (cooldown-deduplicated). Read-only: only POST /views can raise it.</summary>

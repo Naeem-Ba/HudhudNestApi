@@ -385,6 +385,7 @@ public sealed class AdminListingService : IAdminListingService
         Status = p.Status.ToString(),
         IsPublished = p.IsPublished,
         PublishedAt = p.PublishedAt,
+        RenewedAt = p.RenewedAt,
         ExpiresAt = p.ExpiresAt,
         IsFeatured = p.IsFeatured,
         FeaturedUntil = p.FeaturedUntil,

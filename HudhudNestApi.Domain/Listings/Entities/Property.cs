@@ -113,7 +113,26 @@ public class Property : AuditableEntity
 
     // -- Publishing ---------------------------------------------
     public bool IsPublished { get; private set; } = true;
+    /// <summary>
+    /// When the listing first went on the market. Set once and never rewritten: hiding and re-showing a listing,
+    /// editing it, or renewing it all leave it alone (listing dates, 2026-12-02). Null for a draft never published.
+    /// </summary>
     public DateTime? PublishedAt { get; private set; }
+
+    /// <summary>
+    /// When the listing was last actually renewed, that is when its publication window was extended (a paid
+    /// extension or an administrator's extension, see <see cref="ExtendPublication"/>). Null while it has never
+    /// been renewed, and the first publication is not a renewal. Editing, hiding or re-showing never touch it.
+    /// Unlike <see cref="UpdatedAt"/> (touched by edits and by background jobs) this is safe to show to users.
+    /// </summary>
+    public DateTime? RenewedAt { get; private set; }
+
+    /// <summary>The date users see: the last renewal when there is one, else the original publication.</summary>
+    public DateTime? DisplayDate => RenewedAt ?? PublishedAt;
+
+    /// <summary>"renewed" when <see cref="DisplayDate"/> is a renewal, "published" otherwise.</summary>
+    public string DisplayDateKind => RenewedAt is null ? "published" : "renewed";
+
     public DateTime? ExpiresAt { get; set; }
 
     // -- Administrative take-down (QA Phase 8, P8-D10) -----------
@@ -410,7 +429,9 @@ public class Property : AuditableEntity
         EnsureCanBePublished();
 
         IsPublished = true;
-        PublishedAt = DateTime.UtcNow;
+        // The original publication date survives a hide and re-show: showing a hidden listing again is not a new
+        // publication and not a renewal (only ExtendPublication renews).
+        PublishedAt ??= DateTime.UtcNow;
         UpdatedAt = DateTime.UtcNow;
     }
 
@@ -637,6 +658,9 @@ public class Property : AuditableEntity
 
         ExpiresAt = windowStart.Add(period);
         ExpiryWarningSentAt = null;
+
+        // An extension is the one real renewal. PublishedAt stays as it is (except for the first-ever fallback below).
+        RenewedAt = fromUtc;
 
         if (reviving)
         {

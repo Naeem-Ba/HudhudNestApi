@@ -12,6 +12,7 @@ public sealed class AdminPropertySummaryDto
     public string Status { get; init; } = string.Empty;
     public bool IsPublished { get; init; }
     public DateTime? PublishedAt { get; init; }
+    public DateTime? RenewedAt { get; init; }
     public DateTime? ExpiresAt { get; init; }
     public bool IsFeatured { get; init; }
     public DateTime? FeaturedUntil { get; init; }

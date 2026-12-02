@@ -18,7 +18,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2087,6 +2087,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<string>("Region")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime?>("RenewedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<string>("RentalDurationType")
                         .HasMaxLength(20)
