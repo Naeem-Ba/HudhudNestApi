@@ -145,6 +145,8 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<HudhudNestApi.Application.Agencies.Analytics.IAgencyAnalyticsRepository, HudhudNestApi.Infrastructure.Agencies.AgencyAnalyticsRepository>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Listings.ListingViewRetentionHostedService>();
         services.AddScoped<IPropertyImageRepository, PropertyImageRepository>();
+        services.AddScoped<HudhudNestApi.Application.Listings.Videos.IPropertyVideoRepository, PropertyVideoRepository>();
+        services.AddScoped<HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup, PropertyVideoCleanup>();
         services.AddScoped<IFavoriteRepository, FavoriteRepository>();
         services.AddScoped<IConsentRecordRepository, ConsentRecordRepository>();
         services.AddScoped<HudhudNestApi.Application.Newsletter.INewsletterSubscriptionRepository, HudhudNestApi.Infrastructure.Newsletter.NewsletterSubscriptionRepository>();

@@ -54,6 +54,26 @@ public interface IMediaStorageService
     string? CreatePrivateDownloadUrl(string storedUrl, string? publicId, TimeSpan lifetime)
         => null;
 
+    // -- Video (listing videos, 2026-12-02). Defaults throw so a store without video support fails loudly. --
+
+    /// <summary>
+    /// A signed authorisation for the browser to upload ONE video of the given asset name into <paramref name="folder"/>
+    /// (video type, mp4 only, valid for <paramref name="lifetime"/>). The store applies its own folder prefix.
+    /// </summary>
+    VideoUploadTicket CreateVideoUploadTicket(string folder, string assetName, TimeSpan lifetime)
+        => throw new NotSupportedException("This media store does not support video.");
+
+    /// <summary>What the store reports about the stored video, or null when no such asset exists.</summary>
+    Task<VideoAssetInfo?> GetVideoAssetAsync(string publicId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This media store does not support video.");
+
+    /// <summary>Deletes a video by its public id (video resource type; deleting it as an image would not remove it).</summary>
+    Task DeleteVideoAsync(string publicId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This media store does not support video.");
+
+    /// <summary>A still-frame image URL for the video (its thumbnail), or null when the store cannot make one.</summary>
+    string? BuildVideoPosterUrl(string publicId) => null;
+
     Task<MediaFileResult?> GetImageAsync(
         string imageUrl,
         CancellationToken cancellationToken = default);

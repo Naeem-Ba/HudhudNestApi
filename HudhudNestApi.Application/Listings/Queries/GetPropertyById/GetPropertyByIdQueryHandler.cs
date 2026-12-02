@@ -41,7 +41,7 @@ public sealed class GetPropertyByIdQueryHandler
         if (property is null)
             return null;
 
-        var dto = PropertyMapper.ToDto(property);
+        var dto = PropertyMapper.ToDto(property, includeVideo: true);
         await _views.ApplyViewCountsAsync(new[] { dto }, cancellationToken);
 
         // Office card: one extra command, and only for a listing published under an office.

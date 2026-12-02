@@ -362,6 +362,8 @@ public class Property : AuditableEntity
 
     // -- Navigation ---------------------------------------------
     public ICollection<PropertyImage> Images { get; set; } = new List<PropertyImage>();
+    /// <summary>The Ready video (at most one) and any Pending replacement; read only the Ready one for display.</summary>
+    public ICollection<PropertyVideo> Videos { get; set; } = new List<PropertyVideo>();
     public ICollection<Message> Messages { get; set; } = new List<Message>();
     public ICollection<PropertyAmenity> PropertyAmenities { get; set; } = new List<PropertyAmenity>();
     public ICollection<Favorite> Favorites { get; set; } = new List<Favorite>();

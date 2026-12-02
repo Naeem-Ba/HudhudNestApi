@@ -11,6 +11,7 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
     private readonly HttpClient _httpClient;
     private readonly Cloudinary _cloudinary;
     private readonly string? _folderPrefix;
+    private readonly string _cloudName;
 
     public CloudinaryMediaStorageService(
         IOptions<CloudinaryOptions> options,
@@ -39,6 +40,7 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
             value.ApiSecret);
 
         _cloudinary = new Cloudinary(account);
+        _cloudName = value.CloudName;
         _folderPrefix = string.IsNullOrWhiteSpace(value.FolderPrefix) ? null : value.FolderPrefix;
     }
 
@@ -207,6 +209,80 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
             throw new InvalidOperationException(result.Error.Message);
         }
     }
+
+    // -- Video (listing videos, 2026-12-02) ---------------------------------------------------------
+
+    /// <summary>
+    /// Signs one direct browser upload: video type, mp4 only, a public id the server chose, valid for a short time.
+    /// Signed parameters are exactly the ones the browser must send back; changing any of them breaks the signature.
+    /// </summary>
+    public VideoUploadTicket CreateVideoUploadTicket(string folder, string assetName, TimeSpan lifetime)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) throw new ArgumentException("Folder is required.", nameof(folder));
+        if (string.IsNullOrWhiteSpace(assetName)) throw new ArgumentException("Asset name is required.", nameof(assetName));
+
+        var fullFolder = _folderPrefix is null ? folder : $"{_folderPrefix}/{folder}";
+        var publicId = $"{fullFolder}/{assetName}";
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        var signed = new SortedDictionary<string, object>
+        {
+            ["allowed_formats"] = VideoAllowedFormats,
+            ["public_id"] = publicId,
+            ["timestamp"] = timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+        var signature = _cloudinary.Api.SignParameters(signed);
+
+        // lifetime is enforced by the store: it refuses a signature whose timestamp is more than an hour old.
+        _ = lifetime;
+
+        return new VideoUploadTicket(
+            $"https://api.cloudinary.com/v1_1/{_cloudName}/video/upload",
+            _cloudinary.Api.Account.ApiKey,
+            timestamp,
+            signature,
+            publicId,
+            VideoAllowedFormats);
+    }
+
+    internal const string VideoAllowedFormats = "mp4";
+
+    public async Task<VideoAssetInfo?> GetVideoAssetAsync(string publicId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(publicId)) throw new ArgumentException("PublicId is required.", nameof(publicId));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = await _cloudinary.GetResourceAsync(
+            new GetResourceParams(publicId) { ResourceType = ResourceType.Video }, cancellationToken);
+
+        if (result.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        if (result.Error is not null)
+            throw new InvalidOperationException(result.Error.Message);
+
+        return CloudinaryVideoJson.Parse(publicId, result.JsonObj);
+    }
+
+    public async Task DeleteVideoAsync(string publicId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(publicId)) throw new ArgumentException("PublicId is required.", nameof(publicId));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Video resource type: destroying a video as an image finds nothing and leaves the file (and its bill) behind.
+        var result = await _cloudinary.DestroyAsync(new DeletionParams(publicId) { ResourceType = ResourceType.Video });
+
+        if (result.Error is not null)
+            throw new InvalidOperationException(result.Error.Message);
+    }
+
+    public string? BuildVideoPosterUrl(string publicId)
+        => string.IsNullOrWhiteSpace(publicId)
+            ? null
+            : _cloudinary.Api.UrlVideoUp
+                .Secure(true)
+                .Format("jpg")
+                .Transform(new Transformation().StartOffset("0").Width(960).Crop("limit"))
+                .BuildUrl(publicId);
 
     public async Task<MediaFileResult?> GetImageAsync(
         string imageUrl,

@@ -13,4 +13,5 @@ public static class MediaCategories
     public const string Photos = "photos";
     public const string Documents = "documents";
     public const string Share = "share";
+    public const string Video = "video";
 }
