@@ -117,7 +117,8 @@ public sealed class ListingExpiryHostedService : BackgroundService
                     // hearing about the first one.
                     var warned = await WarnExpiringSoonAsync(db, notifications, now, ct);
                     var expired = await ExpireElapsedAsync(db, notifications, publisher, now, ct);
-                    var deleted = await DeleteAfterGraceAsync(db, mediaStorage, scope.ServiceProvider.GetRequiredService<IListingVisitCleanup>(), now, ct);
+                    var videoCleanup = scope.ServiceProvider.GetRequiredService<HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup>();
+                    var deleted = await DeleteAfterGraceAsync(db, mediaStorage, scope.ServiceProvider.GetRequiredService<IListingVisitCleanup>(), videoCleanup, now, ct);
 
                     // Independent of the three phases above and ordered last only because it
                     // is the cheapest: a listing can lose its featured placement while its
@@ -125,10 +126,14 @@ public sealed class ListingExpiryHostedService : BackgroundService
                     // placement is still paid for.
                     var unfeatured = await ClearElapsedFeaturedAsync(db, now, ct);
 
+                    // Video uploads that were authorised but never confirmed (browser closed, upload cancelled): their
+                    // stored files and rows go after a couple of hours so no orphan stays and bills.
+                    var staleVideos = await SweepStaleVideoUploadsAsync(videoCleanup, now, ct);
+
                     // Slowest phase (one provider call per photo), so it runs last and is capped.
                     var compacted = await CompactClosedDealImagesAsync(db, scope.ServiceProvider, now, ct);
 
-                    if (warned + expired + deleted + unfeatured + compacted > 0)
+                    if (warned + expired + deleted + unfeatured + compacted + staleVideos > 0)
                     {
                         _logger.LogInformation(
                             "Listing expiry sweep complete. Warned={Warned}, Expired={Expired}, Deleted={Deleted}, Unfeatured={Unfeatured}, Compacted={Compacted}.",
@@ -282,10 +287,25 @@ public sealed class ListingExpiryHostedService : BackgroundService
     /// the deadline stated. A second message whose only content is "it is now gone" arrives
     /// too late to be acted on.
     /// </remarks>
+    private async Task<int> SweepStaleVideoUploadsAsync(
+        HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup cleanup, DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            return await cleanup.SweepStalePendingAsync(now, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Clean-up of unfinished video uploads failed.");
+            return 0;
+        }
+    }
+
     private async Task<int> DeleteAfterGraceAsync(
         AppDbContext db,
         IMediaStorageService mediaStorage,
         IListingVisitCleanup visitCleanup,
+        HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup videoCleanup,
         DateTime now,
         CancellationToken ct)
     {
@@ -326,6 +346,15 @@ public sealed class ListingExpiryHostedService : BackgroundService
             {
                 _logger.LogError(ex, "Failed to cancel the open visits of the expired-and-deleted listing {PropertyId}.", property.Id);
             }
+        }
+
+        try
+        {
+            await videoCleanup.DeleteForPropertiesAsync(candidates.Select(p => p.Id).ToList(), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to delete the videos of the expired-and-deleted listings.");
         }
 
         foreach (var publicId in imagePublicIds)

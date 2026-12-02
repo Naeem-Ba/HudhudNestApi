@@ -21,6 +21,7 @@ public sealed class DeletePropertyCommandHandler
     private readonly IListingVisitCleanup _visitCleanup;
     private readonly IPublisher _publisher;
     private readonly ILogger<DeletePropertyCommandHandler> _logger;
+    private readonly HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup? _videoCleanup;
 
     public DeletePropertyCommandHandler(
         IPropertyRepository repo,
@@ -31,7 +32,8 @@ public sealed class DeletePropertyCommandHandler
         IAuditLogService auditLogs,
         IListingVisitCleanup visitCleanup,
         IPublisher publisher,
-        ILogger<DeletePropertyCommandHandler> logger)
+        ILogger<DeletePropertyCommandHandler> logger,
+        HudhudNestApi.Application.Listings.Videos.IPropertyVideoCleanup? videoCleanup = null)
     {
         _repo = repo;
         _images = images;
@@ -42,6 +44,7 @@ public sealed class DeletePropertyCommandHandler
         _visitCleanup = visitCleanup;
         _publisher = publisher;
         _logger = logger;
+        _videoCleanup = videoCleanup;
     }
 
     public async Task<bool> Handle(
@@ -129,6 +132,17 @@ public sealed class DeletePropertyCommandHandler
                     publicId,
                     property.Id);
             }
+        }
+
+        // The listing's video file and rows go with it (best effort, like the photos above).
+        try
+        {
+            if (_videoCleanup is not null)
+                await _videoCleanup.DeleteForPropertiesAsync([property.Id], cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to delete the video of the deleted property {PropertyId}.", property.Id);
         }
 
         await _auditLogs.LogAsync(

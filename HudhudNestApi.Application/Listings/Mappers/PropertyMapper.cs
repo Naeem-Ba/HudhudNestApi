@@ -29,9 +29,11 @@ public static class PropertyMapper
     /// tests, and so a whole page of results is mapped against one clock reading.
     /// </summary>
     /// <param name="revealExactLocation">True only for the owner's and admins' management views.</param>
-    public static PropertyDto ToDto(Property p, DateTime? asOfUtc = null, bool revealExactLocation = false)
+    public static PropertyDto ToDto(Property p, DateTime? asOfUtc = null, bool revealExactLocation = false, bool includeVideo = false)
     {
         var dto = Map(p, asOfUtc);
+        if (!includeVideo)
+            dto.Video = null;
         if (revealExactLocation)
         {
             dto.HideExactLocation = p.HideExactLocation;
@@ -46,6 +48,9 @@ public static class PropertyMapper
 
         return dto;
     }
+
+    private static HudhudNestApi.Domain.Listings.Entities.PropertyVideo? ReadyVideo(Property p)
+        => p.Videos.FirstOrDefault(v => v.Status == HudhudNestApi.Domain.Listings.Enums.PropertyVideoStatus.Ready);
 
     private static PropertyDto Map(Property p, DateTime? asOfUtc) => new()
     {
@@ -134,6 +139,12 @@ public static class PropertyMapper
         // Timestamps
         CreatedAt = p.CreatedAt,
         UpdatedAt = p.UpdatedAt,
+
+        // Video: the flag always, the file reference only where the page will play it (never in search lists).
+        HasVideo = ReadyVideo(p) is not null,
+        Video = ReadyVideo(p) is { Url: not null } video
+            ? new HudhudNestApi.Application.Listings.Videos.PropertyVideoDto(video.Url, video.PosterUrl, video.DurationSeconds, video.SizeBytes)
+            : null,
 
         // Images
         MainImageUrl = p.Images.FirstOrDefault(i => i.IsMain)?.Url,

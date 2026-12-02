@@ -73,6 +73,7 @@ public sealed class AppDbContext
     public DbSet<Property> Properties => Set<Property>();
     public DbSet<PropertyPriceHistory> PropertyPriceHistories => Set<PropertyPriceHistory>();
     public DbSet<PropertyImage> PropertyImages => Set<PropertyImage>();
+    public DbSet<PropertyVideo> PropertyVideos => Set<PropertyVideo>();
     public DbSet<Amenity> Amenities => Set<Amenity>();
     public DbSet<PropertyAmenity> PropertyAmenities => Set<PropertyAmenity>();
     public DbSet<ListingTranslation> ListingTranslations => Set<ListingTranslation>();
@@ -458,6 +459,11 @@ public sealed class AppDbContext
             {
                 propertyCacheDirty = true;
             }
+
+            // A listing video appearing, being replaced or removed changes the detail page's video and the
+            // lists' HasVideo flag. PropertyVideo rows are really deleted (no IsDeleted), so any state counts.
+            if (entry.Entity is PropertyVideo && entry.State is not EntityState.Unchanged and not EntityState.Detached)
+                propertyCacheDirty = true;
         }
 
         var result = await base.SaveChangesAsync(cancellationToken);

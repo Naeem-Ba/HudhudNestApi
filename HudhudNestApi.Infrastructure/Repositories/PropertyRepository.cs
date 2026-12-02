@@ -43,6 +43,7 @@ public sealed class PropertyRepository : IPropertyRepository
         return await _db.Properties
             .Include(p => p.Owner)
             .Include(p => p.Images)
+            .Include(p => p.Videos.Where(v => v.Status == PropertyVideoStatus.Ready))
             .Include(p => p.PropertyAmenities)
                 .ThenInclude(pa => pa.Amenity)
             .Include(p => p.PropertyType)
@@ -61,6 +62,7 @@ public sealed class PropertyRepository : IPropertyRepository
             .AsSplitQuery()
             .Include(property => property.Owner)
             .Include(property => property.Images.Where(image => !image.IsDeleted))
+            .Include(property => property.Videos.Where(video => video.Status == PropertyVideoStatus.Ready))
             .Include(property => property.PropertyAmenities)
                 .ThenInclude(propertyAmenity => propertyAmenity.Amenity)
             // Phase 1 audit F-6: SocialDistribution's content generation (BuildFacts /
@@ -163,6 +165,7 @@ public sealed class PropertyRepository : IPropertyRepository
                 .AsNoTracking()
                 .Include(p => p.Owner)
                 .Include(p => p.Images.Where(i => i.IsMain))
+                .Include(p => p.Videos.Where(v => v.Status == PropertyVideoStatus.Ready))
                 .Where(p => pageIds.Contains(p.Id))
                 .ToListAsync(ct);
 
@@ -328,6 +331,7 @@ public sealed class PropertyRepository : IPropertyRepository
             .AsNoTracking()
             .Where(p => p.OwnerId == ownerId)
             .Include(p => p.Images.Where(i => i.IsMain))
+            .Include(p => p.Videos.Where(v => v.Status == PropertyVideoStatus.Ready))
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync(ct);
     }

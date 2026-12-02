@@ -2542,6 +2542,74 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("PropertyShareEvents", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.PropertyVideo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AudioCodec")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<double?>("DurationSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Format")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("PosterUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid>("PropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PublicId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReadyAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("VideoCodec")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_PropertyVideos_Pending_CreatedAt")
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.HasIndex("PropertyId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PropertyVideos_PropertyId")
+                        .HasFilter("\"Status\" = 'Ready'");
+
+                    b.ToTable("PropertyVideos", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Listings.Translations.ListingTranslation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9427,6 +9495,17 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Listings.Entities.PropertyVideo", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", "Property")
+                        .WithMany("Videos")
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Property");
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Listings.Translations.ListingTranslation", b =>
                 {
                     b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", "Property")
@@ -10731,6 +10810,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("Messages");
 
                     b.Navigation("PropertyAmenities");
+
+                    b.Navigation("Videos");
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.District", b =>

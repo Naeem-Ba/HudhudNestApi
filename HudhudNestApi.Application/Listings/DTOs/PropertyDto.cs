@@ -119,6 +119,12 @@ public sealed class PropertyDto
     public string? AgencyBranchName { get; set; }
     public string? AgencyBranchAddress { get; set; }
 
+    /// <summary>True when the listing has a verified video. Search lists carry only this flag, never the video itself.</summary>
+    public bool HasVideo { get; set; }
+
+    /// <summary>The listing's video (detail page, the owner's edit form). Null in search lists.</summary>
+    public HudhudNestApi.Application.Listings.Videos.PropertyVideoDto? Video { get; set; }
+
     // Publishing
     public bool IsPublished { get; set; }
     public DateTime? PublishedAt { get; set; }
