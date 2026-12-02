@@ -25,6 +25,7 @@ public sealed class InvestmentRiskAssessmentRepository : IInvestmentRiskAssessme
          // P10-D11: hidden together with the project once its property is deleted.
          join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
          where risk.InvestmentProjectId == investmentProjectId && project.Status == InvestmentProjectStatus.Published
+         && property.TakenDownAt == null
          select new InvestmentRiskDto(
              risk.InvestmentProjectId,
              risk.RiskLevel,

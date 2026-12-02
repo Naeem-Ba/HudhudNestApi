@@ -1,9 +1,13 @@
+using HudhudNestApi.Application.Agencies.Interfaces;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Investments.Commands.PublishInvestmentProject;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
+using HudhudNestApi.Application.Investments.Services;
+using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
@@ -75,7 +79,9 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
             financialsRepo.Object,
             riskRepo.Object,
             documentsRepo.Object,
-            Mock.Of<IUnitOfWork>());
+            Mock.Of<IAgencyRepository>(),
+            Mock.Of<IUnitOfWork>(),
+            NoOpOfficeNotifier());
     }
 
     [Fact]
@@ -162,10 +168,15 @@ public sealed class PublishInvestmentProjectCommandHandlerTests
             Mock.Of<IInvestmentProjectFinancialsRepository>(),
             Mock.Of<IInvestmentRiskAssessmentRepository>(),
             Mock.Of<IInvestmentDocumentRepository>(),
-            Mock.Of<IUnitOfWork>());
+            Mock.Of<IAgencyRepository>(),
+            Mock.Of<IUnitOfWork>(),
+            NoOpOfficeNotifier());
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(new PublishInvestmentProjectCommand(Guid.NewGuid()), default));
     }
+
+    private static InvestmentOfficeNotifier NoOpOfficeNotifier() => new(
+        Mock.Of<INotificationService>(), Mock.Of<IAgencyRepository>(), NullLogger<InvestmentOfficeNotifier>.Instance);
 
     private static InvestmentProjectFinancials MakeFinancials(Guid projectId) => InvestmentProjectFinancials.Create(projectId);
 

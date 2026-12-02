@@ -432,6 +432,39 @@ public sealed class NotificationService : INotificationService
             investmentProjectId);
     }
 
+    public async Task NotifyInvestmentOfficeAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid investmentProjectId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(investmentProjectId, "Investment project id is required.", nameof(investmentProjectId));
+
+        if (type is not (NotificationType.InvestmentOfficeReturned or NotificationType.InvestmentOfficeApproved
+            or NotificationType.InvestmentOfficePublished))
+        {
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Not an investment office notification type.");
+        }
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, type,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                relatedEntityId: investmentProjectId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Investment office notification created. RecipientId={RecipientId}, Type={Type}, ProjectId={ProjectId}",
+            recipientId,
+            type,
+            investmentProjectId);
+    }
+
     public async Task NotifyBillingAsync(
         Guid recipientId,
         NotificationType type,

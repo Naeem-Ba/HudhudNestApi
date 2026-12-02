@@ -1,7 +1,9 @@
 using MediatR;
+using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Investments.Interfaces;
+using HudhudNestApi.Application.Investments.Services;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Investments.Enums;
 
@@ -26,26 +28,35 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
     private readonly IInvestmentProjectFinancialsRepository _financials;
     private readonly IInvestmentRiskAssessmentRepository _risk;
     private readonly IInvestmentDocumentRepository _documents;
+    private readonly IAgencyRepository _agencies;
     private readonly IUnitOfWork _uow;
+    private readonly InvestmentOfficeNotifier _officeNotifier;
 
     public PublishInvestmentProjectCommandHandler(
         IInvestmentProjectRepository projects,
         IInvestmentProjectFinancialsRepository financials,
         IInvestmentRiskAssessmentRepository risk,
         IInvestmentDocumentRepository documents,
-        IUnitOfWork uow)
+        IAgencyRepository agencies,
+        IUnitOfWork uow,
+        InvestmentOfficeNotifier officeNotifier)
     {
         _projects = projects;
         _financials = financials;
         _risk = risk;
         _documents = documents;
+        _agencies = agencies;
         _uow = uow;
+        _officeNotifier = officeNotifier;
     }
 
     public async Task Handle(PublishInvestmentProjectCommand request, CancellationToken ct)
     {
         var project = await _projects.GetByIdAsync(request.Id, ct)
             ?? throw new NotFoundException($"Investment project {request.Id} was not found.");
+
+        InvestmentOfferingGate.EnsureActorIsNotCreator(project, request.ActorUserId, "نشر");
+        await InvestmentOfferingGate.EnsureOfficeStillVerifiedAsync(project, _agencies, ct);
 
         var missing = new List<string>();
 
@@ -89,5 +100,7 @@ public sealed class PublishInvestmentProjectCommandHandler : IRequestHandler<Pub
 
         project.Publish();
         await _uow.SaveChangesAsync(ct);
+
+        await _officeNotifier.NotifyPublishedAsync(project, ct);
     }
 }

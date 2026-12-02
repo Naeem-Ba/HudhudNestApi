@@ -71,6 +71,11 @@ public static class AuditActions
     public const string OfferUpdatedByAdmin = "OfferUpdatedByAdmin";
     public const string OfferStatusChangedByAdmin = "OfferStatusChangedByAdmin";
 
+    // -- Admin dashboard: investment projects -----------------------------
+    public const string InvestmentOwnershipVerifiedByAdmin = "InvestmentOwnershipVerifiedByAdmin";
+    public const string InvestmentProjectCreatedByOffice = "InvestmentProjectCreatedByOffice";
+    public const string InvestmentSubmittedByOffice = "InvestmentSubmittedByOffice";
+
     // -- Admin dashboard: investment projects (audit INV-06/07) -----------
     public const string InvestmentFinancialsChangedByAdmin = "InvestmentFinancialsChangedByAdmin";
     public const string InvestmentRiskChangedByAdmin = "InvestmentRiskChangedByAdmin";

@@ -13,6 +13,8 @@ using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Models;
+using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
@@ -201,6 +203,49 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
             return property.Id;
         });
 
+    /// <summary>An office (agency) to be the offering party of investment projects (audit D-02). Verified by an
+    /// administrator by default, through the entity's own verification method and history row.</summary>
+    public Task<Guid> SeedOfferingAgencyAsync(Guid ownerUserId, bool verified = true, bool active = true) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var slug = $"office-{Guid.NewGuid():N}"[..20];
+            var agency = Agency.Create($"Test Office {slug}", slug, ownerUserId, "SY", DateTime.UtcNow);
+            if (verified)
+            {
+                db.AgencyVerificationEvents.Add(agency.SetVerification(
+                    AgencyVerificationStatus.Verified, ownerUserId, "integration test", DateTime.UtcNow));
+            }
+            if (!active)
+                agency.Deactivate(DateTime.UtcNow);
+            db.Agencies.Add(agency);
+            await db.SaveChangesAsync(CancellationToken.None);
+            return agency.Id;
+        });
+
+    /// <summary>Makes an existing account a member of an office, the way accepting an invitation does.</summary>
+    public Task JoinAgencyAsync(Guid userId, Guid agencyId) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var user = await db.UserAccounts.SingleAsync(u => u.Id == userId);
+            user.JoinAgency(agencyId, DateTime.UtcNow);
+            await db.SaveChangesAsync(CancellationToken.None);
+        });
+
+    /// <summary>A listing attributed to an office (<c>Property.AgencyId</c>), published by <paramref name="ownerId"/>.</summary>
+    public Task<Guid> SeedAgencyPropertyAsync(Guid ownerId, Guid agencyId) =>
+        InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var property = Property.Create(
+                $"Office Property {Guid.NewGuid():N}", "Integration test property", ownerId, ListingType.ForSale);
+            property.SetAgency(agencyId);
+            db.Properties.Add(property);
+            await db.SaveChangesAsync(CancellationToken.None);
+            return property.Id;
+        });
+
     /// <summary>Seeds an InvestmentProject directly at an arbitrary lifecycle status by driving
     /// its real state-machine methods in sequence (never an arbitrary field assignment) — lets
     /// tests start from Approved/Published/etc. without re-exercising every HTTP workflow step
@@ -210,20 +255,25 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
         Guid ownerUserId,
         InvestmentProjectStatus status = InvestmentProjectStatus.Draft,
         decimal targetAmount = 100_000m,
-        decimal minimumInvestment = 1_000m) =>
+        decimal minimumInvestment = 1_000m,
+        Guid? offeringAgencyId = null,
+        Guid? ownershipVerifiedBy = null) =>
         InScopeAsync(async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();
 
             var project = InvestmentProject.Create(
                 propertyId, ownerUserId, $"Test Project {Guid.NewGuid():N}",
-                "Integration test project description.", InvestmentProjectType.Residential);
+                "Integration test project description.", InvestmentProjectType.Residential,
+                offeringAgencyId: offeringAgencyId);
 
             project.UpdateInvestmentParameters(
                 targetAmount, minimumInvestment, null, "USD", 12, 5m, 10m);
 
             if (status is not InvestmentProjectStatus.Draft)
                 project.SubmitForReview();
+            if (ownershipVerifiedBy is { } verifier && status is not InvestmentProjectStatus.Draft)
+                project.VerifyOwnership(verifier, "integration test");
             if (status is InvestmentProjectStatus.Approved or InvestmentProjectStatus.Scheduled
                 or InvestmentProjectStatus.Published or InvestmentProjectStatus.Suspended or InvestmentProjectStatus.Closed)
                 project.Approve();
@@ -354,9 +404,31 @@ public sealed record SeededUser(Guid Id, string Email, string AccessToken);
 /// persistence; only the actual network call to Cloudinary is faked.</summary>
 public sealed class FakeMediaStorageService : IMediaStorageService
 {
+    /// <summary>Public ids of the files stored through the private path, so a test can prove a deed never went to the
+    /// public store. Signed links are faked as <c>https://fake.local/signed/&lt;publicId&gt;</c>.</summary>
+    public System.Collections.Concurrent.ConcurrentBag<string> PrivateUploads { get; } = new();
+    public System.Collections.Concurrent.ConcurrentBag<string> PublicUploads { get; } = new();
+
     public Task<MediaUploadResult> UploadImageAsync(
-        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default) =>
-        Task.FromResult(MediaUploadResult.Success($"https://fake.local/{folder}/{Guid.NewGuid():N}-{fileName}", $"fake-{Guid.NewGuid():N}"));
+        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default)
+    {
+        var publicId = $"fake-{Guid.NewGuid():N}";
+        PublicUploads.Add(publicId);
+        return Task.FromResult(MediaUploadResult.Success($"https://fake.local/{folder}/{Guid.NewGuid():N}-{fileName}", publicId));
+    }
+
+    public Task<MediaUploadResult> UploadPrivateImageAsync(
+        Stream content, string fileName, string contentType, string folder, CancellationToken cancellationToken = default)
+    {
+        var publicId = $"fake-private-{Guid.NewGuid():N}";
+        PrivateUploads.Add(publicId);
+        return Task.FromResult(MediaUploadResult.Success($"https://fake.local/private/{folder}/{Guid.NewGuid():N}-{fileName}", publicId));
+    }
+
+    public string? CreatePrivateDownloadUrl(string storedUrl, string? publicId, TimeSpan lifetime) =>
+        publicId is not null && publicId.StartsWith("fake-private-", StringComparison.Ordinal)
+            ? $"https://fake.local/signed/{publicId}"
+            : null;
 
     public Task DeleteImageAsync(string publicId, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;

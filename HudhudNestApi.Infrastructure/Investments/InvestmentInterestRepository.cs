@@ -20,7 +20,8 @@ public sealed class InvestmentInterestRepository : IInvestmentInterestRepository
     /// <summary>A user may only express interest in a project that actually exists AND is
     /// currently Published — never in a Draft/UnderReview/Closed one (Phase 1 spec §30).</summary>
     public Task<bool> ProjectExistsAndPublishedAsync(Guid investmentProjectId, CancellationToken ct = default) =>
-        _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published, ct);
+        _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published
+            && _db.Properties.Any(pr => pr.Id == p.PropertyId && pr.TakenDownAt == null), ct);
 
     public void Add(InvestmentInterest interest) => _db.InvestmentInterests.Add(interest);
 
@@ -31,7 +32,7 @@ public sealed class InvestmentInterestRepository : IInvestmentInterestRepository
             join project in _db.InvestmentProjects.AsNoTracking() on interest.InvestmentProjectId equals project.Id
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
             // P10-D05: same rule as the watchlist — only publicly visible projects are listed.
-            where interest.UserId == userId && project.Status == InvestmentProjectStatus.Published
+            where interest.UserId == userId && project.Status == InvestmentProjectStatus.Published && property.TakenDownAt == null
             orderby interest.CreatedAt descending
             select new InvestmentInterestDto(interest.Id, interest.InvestmentProjectId, project.Title, interest.Status, interest.CreatedAt);
 
