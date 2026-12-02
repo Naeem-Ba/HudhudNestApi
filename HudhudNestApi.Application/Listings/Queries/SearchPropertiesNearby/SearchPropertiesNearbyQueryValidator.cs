@@ -116,6 +116,11 @@ public sealed class SearchPropertiesNearbyQueryValidator
             RuleFor(x => x.Filter.AmenityIds)
                 .Must(ids => ids is null || ids.Count <= 40)
                 .WithMessage("AmenityIds can hold at most 40 values.");
+
+            RuleFor(x => x.Filter)
+                .Must(filter => HudhudNestApi.Application.Properties.ListingDateWindow.Validate(filter) is null)
+                .OverridePropertyName("DatePreset")
+                .WithMessage(x => HudhudNestApi.Application.Properties.ListingDateWindow.Validate(x.Filter) ?? "Invalid date filter.");
         });
     }
 }

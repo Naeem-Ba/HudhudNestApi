@@ -9,6 +9,7 @@ using NpgsqlTypes;
 using HudhudNestApi.Application.Listings.Currencies;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
+using HudhudNestApi.Application.Properties;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings;
@@ -72,6 +73,11 @@ CASE
 END
 """;
 
+        // The same two keys as ListingDateWindow (the EF list search), written in SQL. Fixed strings, never user text.
+        var dateKey = ListingDateWindow.NormalizeBasis(filter.DateBasis) == ListingDateWindow.Published
+            ? "COALESCE(p.\"PublishedAt\", p.\"CreatedAt\")"
+            : "COALESCE(p.\"RenewedAt\", p.\"PublishedAt\", p.\"CreatedAt\")";
+
         var filters = $"""
       p."IsDeleted" = FALSE
       AND p."IsPublished" = TRUE
@@ -97,6 +103,8 @@ END
       AND (@hasBalcony IS NULL OR p."HasBalcony" = @hasBalcony)
       AND (@hasElevator IS NULL OR p."HasElevator" = @hasElevator)
       AND (@hasParkingSpace IS NULL OR p."HasParkingSpace" = @hasParkingSpace)
+      AND (@dateFrom IS NULL OR {dateKey} >= @dateFrom)
+      AND (@dateTo IS NULL OR {dateKey} < @dateTo)
       AND (@propertyTypeId IS NULL OR p."PropertyTypeId" = @propertyTypeId)
       AND (@governorateId IS NULL OR p."GovernorateId" = @governorateId)
       AND (@districtId IS NULL OR p."DistrictId" = @districtId)
@@ -385,6 +393,10 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         AddParameter(command, "minPrice", filter.MinPrice, DbType.Decimal);
         AddParameter(command, "maxPrice", filter.MaxPrice, DbType.Decimal);
 
+        // timestamp without time zone columns: pass the UTC instant as an Unspecified-kind timestamp.
+        var window = ListingDateWindow.Resolve(filter, DateTime.UtcNow);
+        AddTimestamp(command, "dateFrom", window?.From);
+        AddTimestamp(command, "dateTo", window?.ToExclusive);
         AddParameter(command, "propertyTypeId", filter.PropertyTypeId, DbType.Int32);
         AddParameter(command, "governorateId", filter.GovernorateId, DbType.Int32);
         AddParameter(command, "districtId", filter.DistrictId, DbType.Int32);
@@ -481,6 +493,12 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
             ? null
             : value.Trim();
     }
+
+    private static void AddTimestamp(IDbCommand command, string name, DateTime? utc)
+        => command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Timestamp)
+        {
+            Value = utc is { } value ? DateTime.SpecifyKind(value, DateTimeKind.Unspecified) : DBNull.Value
+        });
 
     private static void AddParameter(
         IDbCommand command,

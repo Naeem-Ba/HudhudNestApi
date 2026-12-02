@@ -6,7 +6,7 @@ namespace HudhudNestApi.Application.Properties.DTOs;
 /// Filter/search parameters for property listings.
 /// Supports global multi-country search from day 1.
 /// </summary>
-public sealed class PropertyFilterDto
+public sealed class PropertyFilterDto : IListingDateFilter
 {
     // Pagination
     public int Page { get; set; } = 1;
@@ -133,7 +133,14 @@ public sealed class PropertyFilterDto
         return true;
     }
 
-    // Sort
+    // Listing date filter (2026-12-02). All optional; absent = no date filter. See ListingDateWindow.
+    public string? DatePreset { get; set; }
+    public DateTime? DateFrom { get; set; }
+    public DateTime? DateTo { get; set; }
+    public string? DateBasis { get; set; }
+
+    // Sort. CreatedAt (default) keeps the featured-first list, now ordered by the listing's date (see DateBasis);
+    // Date is a flat order by that date (SortDescending=false: oldest first); Price/Area/... as before.
     public string SortBy { get; set; } = "CreatedAt";
     public bool SortDescending { get; set; } = true;
 }

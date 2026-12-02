@@ -74,6 +74,10 @@ public static class OutputCacheRegistration
         "ownerId",
         "agencyId",
         "interestGovernorateIds",
+        "datePreset",
+        "dateFrom",
+        "dateTo",
+        "dateBasis",
         "sortBy",
         "sortDescending"
     ];
@@ -119,7 +123,11 @@ public static class OutputCacheRegistration
         "districtId",
         "neighborhoodId",
         "locationId",
-        "amenityIds"
+        "amenityIds",
+        "datePreset",
+        "dateFrom",
+        "dateTo",
+        "dateBasis"
     ];
 
     /// <summary>
