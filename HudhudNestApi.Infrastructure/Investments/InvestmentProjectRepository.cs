@@ -2,8 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
 using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Investments.Enums;
+using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Application.Common.Paging;
@@ -21,11 +24,19 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
 
     public void Add(InvestmentProject project) => _db.InvestmentProjects.Add(project);
 
+    public Task<bool> HasOtherOpenProjectForPropertyAsync(Guid propertyId, Guid? exceptProjectId, CancellationToken ct = default) =>
+        _db.InvestmentProjects.AnyAsync(
+            p => p.PropertyId == propertyId
+                 && p.Id != exceptProjectId
+                 && p.Status != InvestmentProjectStatus.Closed
+                 && p.Status != InvestmentProjectStatus.Rejected,
+            ct);
+
     public async Task<PagedResult<InvestmentProjectListDto>> GetPublishedListAsync(
         InvestmentProjectFilterDto filter,
         CancellationToken ct = default)
     {
-        var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published);
+        var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null);
         query = ApplyPublicFilters(query, filter);
 
         var totalCount = await query.CountAsync(ct);
@@ -46,11 +57,31 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         };
     }
 
-    public Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default) =>
-        Joined()
-            .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published)
+    public async Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default)
+    {
+        var details = await Joined()
+            .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null)
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
+
+        if (details is null || details.PropertyLatitude is null && details.PropertyLongitude is null)
+            return details;
+
+        // Investment audit 2026-12-01 (INV-01): an owner who hid the exact spot of the property gets the same
+        // protection here as on every other public output (the exact pin stays on the admin view).
+        var hideExactLocation = await _db.Properties.AsNoTracking()
+            .Where(p => p.Id == details.PropertyId)
+            .Select(p => p.HideExactLocation)
+            .FirstOrDefaultAsync(ct);
+
+        return hideExactLocation
+            ? details with
+            {
+                PropertyLatitude = LocationPrivacy.Approximate(details.PropertyLatitude),
+                PropertyLongitude = LocationPrivacy.Approximate(details.PropertyLongitude),
+            }
+            : details;
+    }
 
     public Task<InvestmentProjectListDto?> GetListItemAsync(Guid id, CancellationToken ct = default) =>
         Joined()
@@ -82,7 +113,10 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             .Select(p => new AdminInvestmentProjectListDto(
                 p.Id, p.Title, p.Status, p.ProjectType, p.OwnerUserId,
                 p.TargetAmount, p.RaisedAmount, p.CreatedAt, p.PublishedAt,
-                _db.InvestmentInterests.Count(i => i.InvestmentProjectId == p.Id && i.Status == InvestmentInterestStatus.Active)))
+                _db.InvestmentInterests.Count(i => i.InvestmentProjectId == p.Id && i.Status == InvestmentInterestStatus.Active),
+                p.OfferingAgencyId,
+                _db.Agencies.Where(a => a.Id == p.OfferingAgencyId).Select(a => a.Name).FirstOrDefault(),
+                p.OwnershipVerifiedAt != null))
             .ToListAsync(ct);
 
         return new PagedResult<AdminInvestmentProjectListDto>
@@ -100,6 +134,28 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
 
+    public async Task<IReadOnlyList<AgencyInvestmentListDto>> GetAgencyListAsync(Guid agencyId, CancellationToken ct = default) =>
+        await (
+            from project in _db.InvestmentProjects.AsNoTracking()
+            join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
+            where project.OfferingAgencyId == agencyId
+            orderby project.CreatedAt descending
+            select new AgencyInvestmentListDto(
+                project.Id,
+                project.PropertyId,
+                property.Title,
+                project.Title,
+                project.Status,
+                project.ProjectType,
+                project.TargetAmount,
+                project.Currency,
+                project.CreatedAt,
+                project.PublishedAt,
+                project.RejectionReason,
+                project.OwnershipVerifiedAt != null,
+                project.Status == InvestmentProjectStatus.Draft || project.Status == InvestmentProjectStatus.Rejected))
+        .ToListAsync(ct);
+
     /// <summary>
     /// Deliberately a POCO, not a <c>ValueTuple</c>/anonymous-tuple projection: composing further
     /// <c>.Where()</c> calls on a queryable already projected to a <c>(T1, T2)</c> tuple made EF
@@ -112,12 +168,15 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
     {
         public required InvestmentProject Project { get; init; }
         public required Property Property { get; init; }
+        public Agency? Agency { get; init; }
     }
 
     private IQueryable<ProjectWithProperty> Joined() =>
         from project in _db.InvestmentProjects.AsNoTracking()
         join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
-        select new ProjectWithProperty { Project = project, Property = property };
+        join agency in _db.Agencies.AsNoTracking() on project.OfferingAgencyId equals (Guid?)agency.Id into agencies
+        from agency in agencies.DefaultIfEmpty()
+        select new ProjectWithProperty { Project = project, Property = property, Agency = agency };
 
     private const string LikeEscape = "\\";
 
@@ -210,5 +269,10 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
             x.Project.RiskLevel,
             x.Project.StartDate,
             x.Project.EndDate,
-            x.Project.PublishedAt);
+            x.Project.PublishedAt,
+            x.Agency == null
+                ? null
+                : new InvestmentOfferingPartyDto(
+                    x.Agency.Id, x.Agency.Name, x.Agency.Slug,
+                    x.Agency.VerificationStatus == AgencyVerificationStatus.Verified));
 }

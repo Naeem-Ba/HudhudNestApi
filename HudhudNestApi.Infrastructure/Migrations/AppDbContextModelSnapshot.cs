@@ -1329,7 +1329,20 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<decimal>("MinimumInvestment")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<Guid?>("OfferingAgencyId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnershipVerificationNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("OwnershipVerifiedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("OwnershipVerifiedByUserId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("ProjectType")
@@ -1392,6 +1405,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EndDate");
+
+                    b.HasIndex("OfferingAgencyId");
 
                     b.HasIndex("OwnerUserId");
 
@@ -9183,6 +9198,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
             modelBuilder.Entity("HudhudNestApi.Domain.Investments.Entities.InvestmentProject", b =>
                 {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("OfferingAgencyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("OwnerUserId")

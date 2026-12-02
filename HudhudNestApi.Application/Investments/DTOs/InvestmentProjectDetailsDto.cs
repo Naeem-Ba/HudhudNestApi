@@ -31,10 +31,15 @@ public sealed record InvestmentProjectDetailsDto(
     InvestmentRiskLevel? RiskLevel,
     DateOnly? StartDate,
     DateOnly? EndDate,
-    DateTime? PublishedAt)
+    DateTime? PublishedAt,
+    InvestmentOfferingPartyDto? OfferingParty = null)
 {
     public decimal RemainingAmount => Math.Max(0, TargetAmount - RaisedAmount);
 
     public decimal FundingProgressPercent =>
         TargetAmount <= 0 ? 0 : Math.Min(100, Math.Round(RaisedAmount / TargetAmount * 100, 2));
 }
+
+/// <summary>The office offering a project, as the public may see it: its name, its public page and whether an
+/// administrator has verified it right now (not when the project was approved). Nothing else about the office.</summary>
+public sealed record InvestmentOfferingPartyDto(Guid AgencyId, string Name, string Slug, bool IsVerified);

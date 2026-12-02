@@ -235,6 +235,19 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Audit D-02: tells an office member what the administrator decided about one of its investment projects.
+    /// <paramref name="type"/> must be one of the three InvestmentOffice types; <paramref name="dedupeKey"/> makes a
+    /// retry of the same decision a no-op.
+    /// </summary>
+    Task NotifyInvestmentOfficeAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid investmentProjectId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// QA Phase 13 (P13-D03): tells a user what became of a plan request or listing fee they paid for by hand, or that
     /// their plan is about to end or has ended. <paramref name="type"/> must be one of the plan/fee types;
     /// <paramref name="relatedEntityId"/> is the plan request id or the fee Transaction id.

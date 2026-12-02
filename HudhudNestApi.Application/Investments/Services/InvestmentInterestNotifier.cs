@@ -41,8 +41,10 @@ public sealed class InvestmentInterestNotifier
                 ("title", NotificationText.FromLiteral(projectTitle)),
                 ("count", count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
-            // A retry of the same expression is a no-op; a fresh one after a withdrawal (new UpdatedAt) is new.
-            var dedupeKey = $"iin:{interest.Id:N}:{interest.UpdatedAt.Ticks}";
+            // One notice per interest per UTC day (INV-05): a retry is a no-op, and so is a user who withdraws and
+            // expresses interest again in a loop, which used to send every admin a new notice on each round.
+            // A return on another day, after a withdrawal, is a new notice.
+            var dedupeKey = $"iin:{interest.Id:N}:{interest.UpdatedAt.ToUniversalTime():yyyyMMdd}";
 
             foreach (var adminId in adminIds.Where(id => id != interest.UserId))
             {

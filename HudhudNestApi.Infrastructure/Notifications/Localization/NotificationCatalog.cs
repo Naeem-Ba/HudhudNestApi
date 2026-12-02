@@ -324,6 +324,21 @@ public static partial class NotificationCatalog
             "New update on the investment project '{title}': {update}",
             "Neues Update zum Investitionsprojekt '{title}': {update}"),
 
+        // Audit D-02: what the administrator decided about an office's project. The reason is the administrator's own
+        // words and travels as a literal.
+        ["msg.investment_office_returned"] = new(
+            "أُعيد مشروعكم الاستثماري '{title}' إلى المكتب للتعديل. السبب: {reason}",
+            "Your investment project '{title}' was returned to your office for changes. Reason: {reason}",
+            "Ihr Investitionsprojekt '{title}' wurde zur Überarbeitung an Ihr Büro zurückgegeben. Grund: {reason}"),
+        ["msg.investment_office_approved"] = new(
+            "اعتُمد مشروعكم الاستثماري '{title}' من الإدارة.",
+            "Your investment project '{title}' was approved by the administrators.",
+            "Ihr Investitionsprojekt '{title}' wurde von der Verwaltung freigegeben."),
+        ["msg.investment_office_published"] = new(
+            "نُشر مشروعكم الاستثماري '{title}' وأصبح ظاهرًا في صفحات الاستثمار.",
+            "Your investment project '{title}' is now live on the investment pages.",
+            "Ihr Investitionsprojekt '{title}' ist jetzt auf den Investitionsseiten sichtbar."),
+
         // ---- contact form ----
         // Tells the admins a message arrived; the message itself is in the admin contact list.
         ["msg.contact_message_received"] = new(

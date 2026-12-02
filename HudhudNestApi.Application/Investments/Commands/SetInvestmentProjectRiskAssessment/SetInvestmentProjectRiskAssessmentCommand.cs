@@ -13,4 +13,6 @@ public sealed record SetInvestmentProjectRiskAssessmentCommand(
     InvestmentRiskLevel FinancingRisk,
     InvestmentRiskLevel DeveloperRisk,
     int RiskScore,
-    string RiskSummary) : IRequest;
+    string RiskSummary,
+    Guid? PerformedByUserId = null,
+    string? IpAddress = null) : IRequest;

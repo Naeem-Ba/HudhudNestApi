@@ -48,7 +48,10 @@ public sealed class RemoveInvestmentDocumentCommandHandler : IRequestHandler<Rem
         // removal (same non-blocking pattern as notification sends elsewhere in this codebase).
         try
         {
-            await _storage.DeleteImageAsync(document.StorageKey, ct);
+            if (document.DocumentType == Domain.Investments.Enums.InvestmentDocumentType.OwnershipDocument)
+                await _storage.DeletePrivateImageAsync(document.StorageKey, ct);
+            else
+                await _storage.DeleteImageAsync(document.StorageKey, ct);
         }
         catch (Exception ex)
         {

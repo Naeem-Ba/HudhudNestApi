@@ -29,11 +29,13 @@ public sealed class InvestmentSmokeTests : IClassFixture<InvestmentApiTestFactor
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
         var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var offeringAgencyId = await _factory.SeedOfferingAgencyAsync(admin.Id);
         var client = _factory.AuthedClient(admin.AccessToken);
 
         var response = await client.PostAsJsonAsync("/api/admin/investments/projects", new
         {
             propertyId,
+            offeringAgencyId,
             title = "Smoke Test Project",
             description = "Smoke test description.",
             projectType = "Residential",
