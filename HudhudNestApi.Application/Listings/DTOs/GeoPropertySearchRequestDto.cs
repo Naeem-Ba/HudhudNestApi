@@ -8,7 +8,7 @@ namespace HudhudNestApi.Application.Listings.DTOs;
 /// Price filtering matches any populated price field for MinPrice and requires all populated
 /// price fields to be below MaxPrice, preserving the existing rental/purchase mixed-listing behavior.
 /// </summary>
-public sealed class GeoPropertySearchRequestDto
+public sealed class GeoPropertySearchRequestDto : HudhudNestApi.Application.Properties.IListingDateFilter
 {
     /// <summary>
     /// Required (validated). Nullable only so that a request without coordinates can be told
@@ -72,5 +72,11 @@ public sealed class GeoPropertySearchRequestDto
 
     /// <summary>Every amenity listed must be present on the listing.</summary>
     public List<Guid>? AmenityIds { get; set; }
+
+    // Listing date filter (2026-12-02), same meaning as on the list search. Results stay nearest-first.
+    public string? DatePreset { get; set; }
+    public DateTime? DateFrom { get; set; }
+    public DateTime? DateTo { get; set; }
+    public string? DateBasis { get; set; }
 }
 

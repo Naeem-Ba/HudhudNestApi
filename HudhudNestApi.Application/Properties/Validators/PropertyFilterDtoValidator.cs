@@ -1,5 +1,6 @@
 using FluentValidation;
 using HudhudNestApi.Application.Listings.Currencies;
+using HudhudNestApi.Application.Properties;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Enums;
 
@@ -11,6 +12,8 @@ public sealed class PropertyFilterDtoValidator
     private static readonly string[] AllowedSortColumns =
     [
         "CreatedAt",
+        // Flat order by the listing date chosen with DateBasis (SortDescending=false: oldest first).
+        "Date",
         "PurchasePrice",
         "ColdRent",
         "Area",
@@ -158,6 +161,11 @@ public sealed class PropertyFilterDtoValidator
             .OverridePropertyName("SortBy")
             .WithMessage("SortBy=Price requires ListingType ForSale or ForRent.")
             .When(filter => string.Equals(filter.SortBy, "Price", StringComparison.OrdinalIgnoreCase));
+
+        RuleFor(filter => filter)
+            .Must(filter => ListingDateWindow.Validate(filter) is null)
+            .OverridePropertyName("DatePreset")
+            .WithMessage(filter => ListingDateWindow.Validate(filter) ?? "Invalid date filter.");
 
         RuleFor(filter => filter.SortBy)
             .Must(sortBy => AllowedSortColumns.Contains(

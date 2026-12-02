@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Infrastructure.Persistence;
+using HudhudNestApi.Application.Properties;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -196,7 +197,7 @@ public sealed class PropertyRepository : IPropertyRepository
 
         return filter.SortBy?.ToLowerInvariant() switch
         {
-            "purchaseprice" or "coldrent" or "area" => false,
+            "purchaseprice" or "coldrent" or "area" or "date" => false,
             "createdat" => filter.SortDescending,
             _ => true
         };
@@ -208,12 +209,14 @@ public sealed class PropertyRepository : IPropertyRepository
         public int Rank { get; set; }
         /// <summary>How many typed keywords the listing satisfies (0 when there is nothing to rank by).</summary>
         public int Relevance { get; set; }
-        public DateTime CreatedAt { get; set; }
+        /// <summary>The listing date the order uses (see ListingDateWindow): last renewal, else publication.</summary>
+        public DateTime SortDate { get; set; }
     }
 
     /// <summary>The projection of one leg of the tiered page, with the keyword relevance written into the same statement.</summary>
     private static Expression<Func<Property, RankedRow>> RankedProjection(
-        Expression<Func<Property, int>> rank, Expression<Func<Property, int>>? relevance)
+        Expression<Func<Property, int>> rank, Expression<Func<Property, int>>? relevance,
+        Expression<Func<Property, DateTime>> dateKey)
     {
         var p = Expression.Parameter(typeof(Property), "p");
         return Expression.Lambda<Func<Property, RankedRow>>(
@@ -223,7 +226,7 @@ public sealed class PropertyRepository : IPropertyRepository
                 Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.Rank))!, PropertyKeywordSearch.Inline(rank, p)),
                 Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.Relevance))!,
                     relevance is null ? Expression.Constant(0) : PropertyKeywordSearch.Inline(relevance, p)),
-                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.CreatedAt))!, Expression.Property(p, nameof(Property.CreatedAt)))),
+                Expression.Bind(typeof(RankedRow).GetProperty(nameof(RankedRow.SortDate))!, PropertyKeywordSearch.Inline(dateKey, p))),
             p);
     }
 
@@ -259,6 +262,10 @@ public sealed class PropertyRepository : IPropertyRepository
         if (total == 0)
             return (0, []);
 
+        // Inside a tier: the date the user's DateBasis names (default: last renewal, else publication), so a renewed
+        // listing rises and the date a card shows is the date the order follows.
+        var dateKey = ListingDateWindow.KeyFor(filter.DateBasis);
+
         var slice = FeaturedPageLayout.Plan(page, pageSize, featuredCount, total - featuredCount, _maxFeaturedPerPage);
         var interest = filter.ParseInterestGovernorateIds().ToArray();
 
@@ -273,20 +280,20 @@ public sealed class PropertyRepository : IPropertyRepository
         // relevance order only exists for a keyword search of two or more words; otherwise the order is the old one.
         var featuredOrdered = query.Where(currentlyFeatured).OrderBy(featuredRank);
         var featuredLeg = (relevance is null ? featuredOrdered : featuredOrdered.ThenByDescending(relevance))
-            .ThenByDescending(p => p.CreatedAt)
+            .ThenByDescending(dateKey)
             .ThenBy(p => p.Id)
             .Skip(slice.FeaturedSkip)
             .Take(slice.FeaturedTake)
-            .Select(RankedProjection(featuredRank, relevance));
+            .Select(RankedProjection(featuredRank, relevance, dateKey));
 
         var ordinaryQuery = query.Where(p => !(p.IsFeatured && p.FeaturedUntil != null && p.FeaturedUntil > now));
         var ordinaryLeg = (relevance is null
-                ? ordinaryQuery.OrderByDescending(p => p.CreatedAt)
-                : ordinaryQuery.OrderByDescending(relevance).ThenByDescending(p => p.CreatedAt))
+                ? ordinaryQuery.OrderByDescending(dateKey)
+                : ordinaryQuery.OrderByDescending(relevance).ThenByDescending(dateKey))
             .ThenBy(p => p.Id)
             .Skip(slice.OrdinarySkip)
             .Take(slice.OrdinaryTake)
-            .Select(RankedProjection(p => 2, relevance));
+            .Select(RankedProjection(p => 2, relevance, dateKey));
 
         var legs = featuredLeg.Concat(ordinaryLeg);
 
@@ -296,7 +303,7 @@ public sealed class PropertyRepository : IPropertyRepository
                 r.Id,
                 r.Rank,
                 r.Relevance,
-                r.CreatedAt,
+                r.SortDate,
                 Views = _db.ListingViewCounters
                     .Where(c => c.Kind == ListingKind.Property && c.ListingId == r.Id)
                     .Select(c => (long?)c.ViewCount)
@@ -307,7 +314,7 @@ public sealed class PropertyRepository : IPropertyRepository
         return (total, rows
             .OrderBy(r => r.Rank)
             .ThenByDescending(r => r.Relevance)
-            .ThenByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.SortDate)
             .ThenBy(r => r.Id)
             .Select(r => (r.Id, r.Views ?? 0L))
             .ToList());
@@ -552,6 +559,8 @@ public sealed class PropertyRepository : IPropertyRepository
         // A place typed as text is a filter: all of its words must be found.
         query = PropertyKeywordSearch.WhereAllWordsContained(query, SearchTextNormalizer.QueryWords(filter.PlaceText));
 
+        query = ApplyDateWindow(query, filter);
+
         if (!string.IsNullOrWhiteSpace(filter.CountryCode))
             query = query.Where(p => p.CountryCode == filter.CountryCode.ToUpperInvariant());
 
@@ -745,6 +754,10 @@ public sealed class PropertyRepository : IPropertyRepository
         OwnerId = f.OwnerId,
         AgencyId = f.AgencyId,
         InterestGovernorateIds = f.InterestGovernorateIds,
+        DatePreset = f.DatePreset,
+        DateFrom = f.DateFrom,
+        DateTo = f.DateTo,
+        DateBasis = f.DateBasis,
         SortBy = f.SortBy,
         SortDescending = f.SortDescending
     };
@@ -857,6 +870,36 @@ public sealed class PropertyRepository : IPropertyRepository
         return query;
     }
 
+    /// <summary>
+    /// The date filter (24h/7d/30d/90d/custom) on the date the user chose: the original publication or the last
+    /// activity (renewal, else publication). Part of the one statement, so it composes with every other filter.
+    /// </summary>
+    internal static IQueryable<Property> ApplyDateWindow(IQueryable<Property> query, PropertyFilterDto filter)
+    {
+        if (ListingDateWindow.Resolve(filter, DateTime.UtcNow) is not { } window)
+            return query;
+
+        var key = ListingDateWindow.KeyFor(filter.DateBasis);
+        if (window.From is { } from)
+            query = query.Where(WithKey(key, from, greaterOrEqual: true));
+        if (window.ToExclusive is { } to)
+            query = query.Where(WithKey(key, to, greaterOrEqual: false));
+        return query;
+    }
+
+    // key >= value / key < value, with the value as a captured constant so EF sends it as a parameter.
+    private static Expression<Func<Property, bool>> WithKey(
+        Expression<Func<Property, DateTime>> key, DateTime value, bool greaterOrEqual)
+    {
+        var constant = Expression.Property(Expression.Constant(new DateBox(value)), nameof(DateBox.Value));
+        Expression body = greaterOrEqual
+            ? Expression.GreaterThanOrEqual(key.Body, constant)
+            : Expression.LessThan(key.Body, constant);
+        return Expression.Lambda<Func<Property, bool>>(body, key.Parameters);
+    }
+
+    private sealed record DateBox(DateTime Value);
+
     /// <summary>SortBy value that orders by the listing's price across currencies.</summary>
     public const string PriceSortKey = "Price";
 
@@ -902,6 +945,14 @@ public sealed class PropertyRepository : IPropertyRepository
 
             var byMissing = query.OrderBy(missing);
             return filter.SortDescending ? byMissing.ThenByDescending(priceInUsd) : byMissing.ThenBy(priceInUsd);
+        }
+
+        // An explicit date order (newest / oldest first) is flat, like price: a paid placement must not make
+        // "oldest first" untrue. The key is the date the user chose (DateBasis), id last for stable pages.
+        if (string.Equals(filter.SortBy, "Date", StringComparison.OrdinalIgnoreCase))
+        {
+            var dateKey = ListingDateWindow.KeyFor(filter.DateBasis);
+            return filter.SortDescending ? query.OrderByDescending(dateKey) : query.OrderBy(dateKey);
         }
 
         return (filter.SortBy?.ToLowerInvariant(), filter.SortDescending) switch

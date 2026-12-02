@@ -74,7 +74,7 @@ public sealed class FeaturedRankingPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         var createdAt = Base.AddMinutes(-age);
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Properties\" SET \"CreatedAt\" = {createdAt} WHERE \"Id\" = {property.Id}");
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"Properties\" SET \"CreatedAt\" = {createdAt}, \"PublishedAt\" = {createdAt} WHERE \"Id\" = {property.Id}");
         return property.Id;
     }
 
