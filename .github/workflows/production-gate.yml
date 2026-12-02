@@ -39,7 +39,10 @@ jobs:
   build-test-container:
     name: Build, Test and Container Gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Measured 2026-12-01: this job normally takes 30-39 min; the integration
+    # test step alone swings 15-33 min between runners, so 40 min cancelled
+    # green runs. 60 min keeps a margin; a real hang still stops at 60.
+    timeout-minutes: 60
 
     services:
       postgres_test:
