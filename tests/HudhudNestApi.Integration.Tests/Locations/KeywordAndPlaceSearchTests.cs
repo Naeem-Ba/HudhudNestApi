@@ -66,7 +66,11 @@ public sealed class KeywordAndPlaceSearchTests : LocationTestBase
                 db.Set<PropertyAmenity>().Add(new PropertyAmenity { PropertyId = p.Id, AmenityId = a });
             await db.SaveChangesAsync();
             if (createdAt is { } at)
-                await db.Properties.Where(x => x.Id == p.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedAt, at));
+                // The list orders by the listing's date (last renewal, else publication, else creation), so the
+                // publication date moves with the creation date the way it does for a real listing.
+                await db.Properties.Where(x => x.Id == p.Id).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.CreatedAt, at)
+                    .SetProperty(x => x.PublishedAt, (DateTime?)at));
             return p.Id;
         });
         _ids[key] = id;
