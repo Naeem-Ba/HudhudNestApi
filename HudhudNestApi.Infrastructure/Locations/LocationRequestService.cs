@@ -85,8 +85,10 @@ public sealed class LocationRequestService : ILocationRequestService
             ParentLocationId = parent?.Id ?? dto.ParentLocationId,
             ProposedName = name.Length > 200 ? name[..200] : name,
             ProposedNameAr = Clip(dto.NameAr),
-            ProposedNameEn = Clip(dto.NameEn),
-            ProposedNameDe = Clip(dto.NameDe),
+            // An English or German "name" typed in Arabic letters is not a translation; dropping it here keeps the
+            // proposal approvable instead of blocking the admin on a field the user filled by mistake.
+            ProposedNameEn = LocationTextNormalizer.HasArabicLetters(dto.NameEn) ? null : Clip(dto.NameEn),
+            ProposedNameDe = LocationTextNormalizer.HasArabicLetters(dto.NameDe) ? null : Clip(dto.NameDe),
             Latitude = latitude,
             Longitude = longitude,
             Source = evidence is null ? LocationSource.User : LocationSource.Provider,
@@ -191,7 +193,7 @@ public sealed class LocationRequestService : ILocationRequestService
         }
 
         return candidates.DistinctBy(l => l.Id).Where(l =>
-            new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }.Concat(l.Aliases.Select(a => a.Name))
+            new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }.Concat(l.Aliases.Select(a => a.Name))
                 .Select(LocationTextNormalizer.Normalize).Any(keys.Contains)).ToList();
     }
 
@@ -211,7 +213,7 @@ public sealed class LocationRequestService : ILocationRequestService
             .Take(300).ToListAsync(ct);
 
         return candidates.Where(l => !exclude.Contains(l.Id))
-            .Select(l => (l, new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe }.Max(n => LocationTextNormalizer.Similarity(name, n))))
+            .Select(l => (l, new[] { l.OfficialName, l.NameAr, l.NameEn, l.NameDe, l.NameTr }.Max(n => LocationTextNormalizer.Similarity(name, n))))
             .Where(x => x.Item2 >= 0.6)
             .ToList();
     }

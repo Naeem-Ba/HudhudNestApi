@@ -19,13 +19,13 @@ internal static class LocationMapping
 
         var rows = await db.Locations.AsNoTracking()
             .Where(l => ids.Contains(l.Id))
-            .Select(l => new { l.Id, l.Type, l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId })
+            .Select(l => new { l.Id, l.Type, l.NameAr, l.NameEn, l.NameDe, l.NameTr, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId })
             .ToListAsync(ct);
 
         return rows.ToDictionary(
             r => r.Id,
             r => new LocationNodeDto(r.Id, r.Type.ToString(), r.NameAr, r.NameEn, r.NameDe,
-                r.LegacyGovernorateId, r.LegacyDistrictId, r.LegacyNeighborhoodId));
+                r.LegacyGovernorateId, r.LegacyDistrictId, r.LegacyNeighborhoodId, r.NameTr));
     }
 
     public static IReadOnlyList<LocationNodeDto> BuildPath(Location location, IReadOnlyDictionary<int, LocationNodeDto> nodes) =>
@@ -54,7 +54,7 @@ internal static class LocationMapping
             matchedAliases?.TryGetValue(l.Id, out alias);
             return new LocationDto(
                 l.Id, l.Type.ToString(), l.ParentLocationId, l.CountryCode, l.OfficialName,
-                l.NameAr, l.NameEn, l.NameDe, l.Latitude, l.Longitude, path, LegacyOf(path), alias);
+                l.NameAr, l.NameEn, l.NameDe, l.Latitude, l.Longitude, path, LegacyOf(path), alias, l.NameTr);
         }).ToList();
     }
 

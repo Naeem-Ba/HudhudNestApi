@@ -25,6 +25,7 @@ public sealed class LocationConfiguration : IEntityTypeConfiguration<Location>
         builder.Property(l => l.NameAr).IsRequired().HasMaxLength(200);
         builder.Property(l => l.NameEn).IsRequired().HasMaxLength(200);
         builder.Property(l => l.NameDe).HasMaxLength(200);
+        builder.Property(l => l.NameTr).HasMaxLength(200);
         builder.Property(l => l.NormalizedKey).IsRequired().HasMaxLength(250);
         builder.Property(l => l.SearchText).IsRequired().HasMaxLength(1000);
         builder.Property(l => l.Latitude).HasPrecision(9, 6);

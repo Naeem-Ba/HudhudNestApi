@@ -201,7 +201,7 @@ public static class LocationApprovalPolicy
     {
         var target = LocationTextNormalizer.NormalizeCore(providerName);
         if (target.Length == 0) return false;
-        return new[] { level.OfficialName, level.NameAr, level.NameEn, level.NameDe }
+        return new[] { level.OfficialName, level.NameAr, level.NameEn, level.NameDe, level.NameTr }
             .Any(n => LocationTextNormalizer.NormalizeCore(n) == target);
     }
 

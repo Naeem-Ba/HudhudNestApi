@@ -265,7 +265,7 @@ public sealed class AiSearchPlanner
     }
 
     private static IEnumerable<string> NamesOf(LocationDto location) =>
-        new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe }
+        new[] { location.OfficialName, location.NameAr, location.NameEn, location.NameDe, location.NameTr }
             .Select(LocationTextNormalizer.NormalizeCore)
             .Where(n => n.Length > 0);
 
@@ -275,7 +275,8 @@ public sealed class AiSearchPlanner
         {
             "ar" => location.NameAr,
             "de" => location.NameDe ?? location.NameEn,
-            _ => location.NameEn       // Turkish place names do not exist in the catalog yet: English is the fallback
+            "tr" => location.NameTr ?? location.NameEn,
+            _ => location.NameEn
         };
         if (string.IsNullOrWhiteSpace(name)) name = location.OfficialName;
 
@@ -286,6 +287,7 @@ public sealed class AiSearchPlanner
         {
             "ar" => parent.NameAr,
             "de" => parent.NameDe ?? parent.NameEn,
+            "tr" => parent.NameTr ?? parent.NameEn,
             _ => parent.NameEn
         };
         if (string.IsNullOrWhiteSpace(parentName) || string.Equals(parent.Type, "Country", StringComparison.OrdinalIgnoreCase))

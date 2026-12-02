@@ -18,6 +18,7 @@ public sealed class GovernorateConfiguration : IEntityTypeConfiguration<Governor
 
         builder.Property(g => g.NameAr).IsRequired().HasMaxLength(200);
         builder.Property(g => g.NameDe).HasMaxLength(200);
+        builder.Property(g => g.NameTr).HasMaxLength(200);
         builder.Property(g => g.NameEn).IsRequired().HasMaxLength(200);
         builder.Property(g => g.CountryCode).IsRequired().HasMaxLength(5);
 
