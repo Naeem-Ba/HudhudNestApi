@@ -92,6 +92,24 @@ public sealed class AiSearchPlannerTests
         return new AiSearchPlanner(catalog.Object, lookups.Object);
     }
 
+    [Theory(DisplayName = "Place labels follow the interface language; Turkish and German fall back to English")]
+    [InlineData("tr", "Mezze, Şam")]
+    [InlineData("de", "Mezzeh, Damaskus")]
+    [InlineData("en", "Mezzeh, Damascus")]
+    [InlineData("ar", "المزة، دمشق")]
+    public void LabelOf_follows_the_language(string language, string expected)
+    {
+        var place = new LocationDto(42, "District", 1, "SY", "المزة", "المزة", "Mezzeh", null, null, null,
+            [new LocationNodeDto(1, "Governorate", "دمشق", "Damascus", "Damaskus", NameTr: "Şam"), new LocationNodeDto(42, "District", "المزة", "Mezzeh", null, NameTr: language == "tr" ? "Mezze" : null)],
+            new LegacyLocationIds(null, null, null), NameTr: "Mezze");
+        if (language == "de") Assert.Equal(expected, AiSearchPlanner.LabelOf(place with { NameTr = null }, language));
+        else Assert.Equal(expected, AiSearchPlanner.LabelOf(place, language));
+    }
+
+    [Fact(DisplayName = "A Turkish label without Turkish names uses English")]
+    public void LabelOf_turkish_falls_back_to_english() =>
+        Assert.Equal("Mezzeh, Damascus", AiSearchPlanner.LabelOf(Place(42, "المزة", "Mezzeh"), "tr"));
+
     [Fact]
     public async Task Resolves_place_and_type_from_the_catalogs()
     {

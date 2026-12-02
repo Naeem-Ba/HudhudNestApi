@@ -86,4 +86,54 @@ public sealed class LocationTranslationTests : LocationTestBase
         await Post(AdminClient, $"/api/admin/locations/requests/{request.GetProperty("id").GetGuid()}/approve",
             new { notes = "ok", nameEn = "حي التجربة" }, HttpStatusCode.BadRequest);
     }
+
+    [Fact(DisplayName = "Map search in Turkish names each place by its Turkish name, then English, then Arabic")]
+    public async Task MapSearchUsesTurkishNames()
+    {
+        await Json(await AdminClient.PutAsJsonAsync($"/api/admin/locations/{W.DamascusGov}", new { nameTr = "Şam", reason = "tr" }), HttpStatusCode.OK);
+        var arabicOnly = await SubmitAsync(MemberClient, "District", W.DoumaCity, "جديدة عرطوز");
+        await Post(AdminClient, $"/api/admin/locations/requests/{arabicOnly.GetProperty("id").GetGuid()}/approve", new { notes = "ok" });
+        Provider.IsEnabled = false;
+
+        var mazzeh = await Post(MemberClient, "/api/locations/map/search", new { query = "Mazzeh", countryCode = "SY", language = "tr" });
+        var hit = mazzeh.GetProperty("suggestions").EnumerateArray().First(s => s.GetProperty("source").GetString() == "local");
+        Assert.Equal("Mazzeh", hit.GetProperty("name").GetString());          // no Turkish name: English
+        Assert.Contains("Şam", hit.GetProperty("displayName").GetString());    // the governorate has one
+
+        var artouz = await Post(MemberClient, "/api/locations/map/search", new { query = "جديدة عرطوز", countryCode = "SY", language = "tr" });
+        var local = artouz.GetProperty("suggestions").EnumerateArray().First(s => s.GetProperty("source").GetString() == "local");
+        Assert.Equal("جديدة عرطوز", local.GetProperty("name").GetString()); // no Latin name at all: Arabic, never empty
+    }
+
+    [Fact(DisplayName = "A user proposal keeps its Arabic name but drops an English or German name written in Arabic letters")]
+    public async Task ProposalDropsArabicLatinNames()
+    {
+        var request = await Post(MemberClient, "/api/locations/requests",
+            new { type = "District", parentLocationId = W.DoumaCity, name = "حي الورود", nameEn = "حي الورود", nameDe = "حي الورود" });
+        var queue = await Get(AdminClient, "/api/admin/locations/requests?status=Pending");
+        var row = queue.GetProperty("items").EnumerateArray().First(r => r.GetProperty("id").GetGuid() == request.GetProperty("id").GetGuid());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, row.GetProperty("proposedNameEn").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, row.GetProperty("proposedNameDe").ValueKind);
+    }
+
+    [Fact(DisplayName = "Import reports a row whose Latin name is written in Arabic letters and stages the rest")]
+    public async Task ImportFlagsArabicLatinNames()
+    {
+        var result = await Post(AdminClient, "/api/admin/locations/import", new
+        {
+            name = "tr-check",
+            source = "unit-test",
+            license = "CC0-1.0",
+            dryRun = true,
+            rows = new object[]
+            {
+                new { key = "ok", type = "District", parentLocationId = W.DoumaCity, nameAr = "حي السلام", nameEn = "Salam", nameTr = "Selam" },
+                new { key = "bad", type = "District", parentLocationId = W.DoumaCity, nameAr = "حي النور", nameEn = "Nour", nameTr = "حي النور" }
+            }
+        });
+        Assert.Equal(1, result.GetProperty("rowsStaged").GetInt32());
+        var issue = Assert.Single(result.GetProperty("issues").EnumerateArray());
+        Assert.Equal("bad", issue.GetProperty("key").GetString());
+        Assert.Equal("NAME_SCRIPT_INVALID", issue.GetProperty("code").GetString());
+    }
 }
