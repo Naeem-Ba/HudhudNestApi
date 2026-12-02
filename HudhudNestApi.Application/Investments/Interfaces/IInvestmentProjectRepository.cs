@@ -11,6 +11,10 @@ public interface IInvestmentProjectRepository
 
     void Add(InvestmentProject project);
 
+    /// <summary>True when another project on the same property is still in play (any status except Closed and
+    /// Rejected). Two live offers on one asset would contradict each other (investment audit INV-04).</summary>
+    Task<bool> HasOtherOpenProjectForPropertyAsync(Guid propertyId, Guid? exceptProjectId, CancellationToken ct = default);
+
     /// <summary>Public list — Published projects only, server-side filtered/paged/projected.</summary>
     Task<PagedResult<InvestmentProjectListDto>> GetPublishedListAsync(
         InvestmentProjectFilterDto filter,
@@ -30,4 +34,7 @@ public interface IInvestmentProjectRepository
 
     /// <summary>Full detail projection regardless of status — for the admin review screen.</summary>
     Task<InvestmentProjectDetailsDto?> GetDetailsForAdminAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>The projects an office offers, newest first (audit D-02): its own workbench list.</summary>
+    Task<IReadOnlyList<AgencyInvestmentListDto>> GetAgencyListAsync(Guid agencyId, CancellationToken ct = default);
 }

@@ -296,4 +296,15 @@ public enum NotificationType
 
     /// <summary>A guest or host wrote about a short-stay booking; RelatedEntityId is the booking id.</summary>
     ShortStayBookingMessage = 81,
+
+    // ── Investment offering (audit D-02). Sent to the offering office. RelatedEntityId is the InvestmentProject id.
+
+    /// <summary>The administrator returned the office's project with a reason; it can be edited and sent again.</summary>
+    InvestmentOfficeReturned = 82,
+
+    /// <summary>The administrator approved the office's project.</summary>
+    InvestmentOfficeApproved = 83,
+
+    /// <summary>The office's project went live on the public investment pages.</summary>
+    InvestmentOfficePublished = 84,
 }

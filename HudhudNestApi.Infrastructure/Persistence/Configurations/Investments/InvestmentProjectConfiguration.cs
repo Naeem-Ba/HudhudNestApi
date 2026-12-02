@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Investments.Entities;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Users.Entities;
@@ -51,6 +52,14 @@ public sealed class InvestmentProjectConfiguration : IEntityTypeConfiguration<In
             .HasForeignKey(p => p.OwnerUserId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.Property(p => p.OwnershipVerificationNote).HasMaxLength(1000);
+
+        builder.HasOne<Agency>()
+            .WithMany()
+            .HasForeignKey(p => p.OfferingAgencyId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(p => p.OfferingAgencyId);
         builder.HasIndex(p => p.Status);
         builder.HasIndex(p => p.PropertyId);
         builder.HasIndex(p => p.StartDate);

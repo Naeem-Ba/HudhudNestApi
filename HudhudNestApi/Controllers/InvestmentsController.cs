@@ -128,6 +128,7 @@ public sealed class InvestmentsController : ControllerBase
 
     [HttpPost("projects/{id:guid}/watchlist")]
     [Authorize]
+    [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -145,6 +146,7 @@ public sealed class InvestmentsController : ControllerBase
 
     [HttpDelete("projects/{id:guid}/watchlist")]
     [Authorize]
+    [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveFromWatchlist(Guid id, CancellationToken ct)
@@ -182,6 +184,7 @@ public sealed class InvestmentsController : ControllerBase
     /// creates a payment, commitment, or investment (Phase 1 spec §30).</summary>
     [HttpPost("projects/{id:guid}/interest")]
     [Authorize]
+    [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -199,6 +202,7 @@ public sealed class InvestmentsController : ControllerBase
 
     [HttpDelete("projects/{id:guid}/interest")]
     [Authorize]
+    [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> WithdrawInterest(Guid id, CancellationToken ct)

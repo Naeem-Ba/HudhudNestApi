@@ -55,6 +55,8 @@ public static class DependencyInjection
         // Listing reports (moderation): the notifier and the admin detail view are shared by several handlers.
         services.AddScoped<Moderation.ListingReportNotifier>();
         services.AddScoped<Investments.Services.InvestmentInterestNotifier>();
+        services.AddScoped<Investments.Services.AgencyInvestmentAccess>();
+        services.AddScoped<Investments.Services.InvestmentOfficeNotifier>();
         services.AddScoped<Investments.Services.InvestmentWatcherNotifier>();
         services.AddScoped<Contact.Services.ContactMessageNotifier>();
         services.AddScoped<Plans.Services.BillingNotifier>();

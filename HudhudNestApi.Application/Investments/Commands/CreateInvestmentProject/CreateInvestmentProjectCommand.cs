@@ -9,4 +9,5 @@ public sealed record CreateInvestmentProjectCommand(
     string Title,
     string Description,
     InvestmentProjectType ProjectType,
-    string Currency) : IRequest<Guid>;
+    string Currency,
+    Guid? OfferingAgencyId = null) : IRequest<Guid>;

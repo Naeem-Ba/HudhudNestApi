@@ -29,7 +29,8 @@ public sealed class InvestmentDocumentRepository : IInvestmentDocumentRepository
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
             where document.InvestmentProjectId == investmentProjectId &&
                   document.IsPublic &&
-                  project.Status == InvestmentProjectStatus.Published
+                  project.Status == InvestmentProjectStatus.Published &&
+                  property.TakenDownAt == null
             orderby document.CreatedAt descending
             select new InvestmentDocumentDto(document.Id, document.DocumentType, document.FileName, document.Version, document.PublishedAt, document.Url, document.IsPublic);
 
@@ -45,6 +46,15 @@ public sealed class InvestmentDocumentRepository : IInvestmentDocumentRepository
             .Select(d => new InvestmentDocumentDto(d.Id, d.DocumentType, d.FileName, d.Version, d.PublishedAt, d.Url, d.IsPublic))
             .ToListAsync(ct);
     }
+
+    public Task<bool> HasOwnershipDocumentAsync(Guid investmentProjectId, CancellationToken ct = default) =>
+        _db.InvestmentDocuments.AnyAsync(
+            d => d.InvestmentProjectId == investmentProjectId && d.DocumentType == InvestmentDocumentType.OwnershipDocument, ct);
+
+    public async Task<IReadOnlyDictionary<Guid, string>> GetOwnershipStorageKeysAsync(Guid investmentProjectId, CancellationToken ct = default) =>
+        await _db.InvestmentDocuments.AsNoTracking()
+            .Where(d => d.InvestmentProjectId == investmentProjectId && d.DocumentType == InvestmentDocumentType.OwnershipDocument)
+            .ToDictionaryAsync(d => d.Id, d => d.StorageKey, ct);
 
     public Task<int> CountPublicAsync(Guid investmentProjectId, CancellationToken ct = default) =>
         _db.InvestmentDocuments.CountAsync(d => d.InvestmentProjectId == investmentProjectId && d.IsPublic, ct);

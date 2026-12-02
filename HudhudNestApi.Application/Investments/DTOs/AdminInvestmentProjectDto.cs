@@ -14,7 +14,10 @@ public sealed record AdminInvestmentProjectListDto(
     decimal RaisedAmount,
     DateTime CreatedAt,
     DateTime? PublishedAt,
-    int ActiveInterestCount);
+    int ActiveInterestCount,
+    Guid? OfferingAgencyId = null,
+    string? OfferingAgencyName = null,
+    bool IsOwnershipVerified = false);
 
 /// <summary>One person who expressed interest in a project (staff view, P10-D01). An expression of interest is not
 /// an investment: it carries no amount and no commitment.</summary>
@@ -36,7 +39,27 @@ public sealed record InvestmentProjectReviewDto(
     InvestmentFinancialSummaryDto? Financials,
     InvestmentRiskDto? Risk,
     int PublicDocumentCount,
-    InvestmentProjectPublishReadinessDto Readiness);
+    InvestmentProjectPublishReadinessDto Readiness,
+    InvestmentOfferingReviewDto? Offering = null);
+
+/// <summary>What the administrator needs to check an offering: the office (with its administrative verification
+/// state, as already recorded by the offices directory), the ownership verification of this project, and who
+/// created it (the separation-of-duties rule keeps the creator from approving or publishing it).</summary>
+public sealed record InvestmentOfferingReviewDto(
+    Guid AgencyId,
+    string Name,
+    string Slug,
+    string VerificationStatus,
+    string? LicenseNumber,
+    string? ContactEmail,
+    string? ContactPhone,
+    string? City,
+    bool OfficeIsActive,
+    bool OwnershipVerified,
+    DateTime? OwnershipVerifiedAt,
+    Guid? OwnershipVerifiedByUserId,
+    string? OwnershipVerificationNote,
+    Guid CreatorUserId);
 
 /// <summary>Explicit checklist mirroring the Publish-readiness rules in Phase 1 spec §17 — lets
 /// the admin UI show exactly what is missing before a project can be published.</summary>
