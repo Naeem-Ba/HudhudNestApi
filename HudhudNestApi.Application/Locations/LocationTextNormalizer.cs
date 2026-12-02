@@ -100,6 +100,10 @@ public static class LocationTextNormalizer
     }
 
     /// <summary>"ar", "en", "de", "tr" or null from the script of the text (mixed or undecidable text gives null).</summary>
+    /// <summary>True when the text contains any Arabic letter: such a text cannot be an English, German or Turkish name.</summary>
+    public static bool HasArabicLetters(string? value) =>
+        !string.IsNullOrEmpty(value) && value.Any(c => c is >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F');
+
     public static string? GuessLanguage(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;

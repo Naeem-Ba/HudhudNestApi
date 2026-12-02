@@ -69,6 +69,9 @@ public class Location
     public string NameEn { get; set; } = string.Empty;
     public string? NameDe { get; set; }
 
+    /// <summary>Turkish name; null falls back to <see cref="NameEn"/>.</summary>
+    public string? NameTr { get; set; }
+
     /// <summary>Normalized official name; with the parent and type it forbids duplicates.</summary>
     public string NormalizedKey { get; set; } = string.Empty;
 

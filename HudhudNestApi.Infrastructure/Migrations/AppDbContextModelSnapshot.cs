@@ -2720,6 +2720,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("NameTr")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
@@ -2759,6 +2763,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<string>("NameEn")
                         .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameTr")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
@@ -2867,6 +2875,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<string>("NameEn")
                         .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameTr")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
@@ -3382,6 +3394,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<string>("NameEn")
                         .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameTr")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 

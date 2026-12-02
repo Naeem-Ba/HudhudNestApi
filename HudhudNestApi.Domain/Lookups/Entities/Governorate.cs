@@ -23,6 +23,9 @@ public class Governorate
     /// <summary>German name; null where none was entered, in which case clients show <see cref="NameEn"/>.</summary>
     public string? NameDe { get; private set; }
 
+    /// <summary>Turkish name (e.g. "Şam" for Damascus); null where none was entered, in which case clients show <see cref="NameEn"/>.</summary>
+    public string? NameTr { get; private set; }
+
     /// <summary>ISO 3166-1 alpha-2 (سوريا = SY)</summary>
     public string CountryCode { get; private set; } = "SY";
 
@@ -34,6 +37,13 @@ public class Governorate
     public ICollection<Property> Properties { get; private set; } = new List<Property>();
 
     private Governorate() { }
+
+    /// <summary>Copies the catalog's German and Turkish names (the Locations table is the source of truth).</summary>
+    public void SetTranslations(string? nameDe, string? nameTr)
+    {
+        NameDe = string.IsNullOrWhiteSpace(nameDe) ? null : nameDe.Trim();
+        NameTr = string.IsNullOrWhiteSpace(nameTr) ? null : nameTr.Trim();
+    }
 
     public static Governorate Create(string nameAr, string nameEn,
         string countryCode = "SY", int sortOrder = 0, string? nameDe = null)

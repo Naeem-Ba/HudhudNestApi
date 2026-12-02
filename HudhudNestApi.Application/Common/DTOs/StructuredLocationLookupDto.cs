@@ -11,4 +11,5 @@ public sealed record StructuredLocationLookupDto(
     string NameAr,
     string NameEn,
     int? ParentId = null,
-    string? NameDe = null);
+    string? NameDe = null,
+    string? NameTr = null);
