@@ -1,0 +1,62 @@
+# Infrastructure alerts for the single VPS (2026-12-03). Metric names as produced by the otel-collector
+# hostmetrics/docker_stats receivers and Caddy's metrics endpoint, scraped through the collector.
+# "API is down from the outside" is NOT here on purpose: cron-job.org checks /health/ready every 10 minutes
+# from outside the server and keeps working when this whole stack is down.
+groups:
+  - name: hudhudnest-infrastructure
+    rules:
+      - alert: HudhudNestHostDiskFilling
+        expr: |
+          sum(system_filesystem_usage_bytes{mountpoint="/",state="used"})
+            / sum(system_filesystem_usage_bytes{mountpoint="/"}) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+          owner: operations
+        annotations:
+          summary: "The VPS root disk is over 85% full"
+          runbook: "deploy/RUNBOOK.md section 9 (disk full): df -h /; docker system df; docker image prune -a"
+
+      - alert: HudhudNestHostMemoryHigh
+        expr: |
+          sum(system_memory_usage_bytes{state="used"}) / sum(system_memory_usage_bytes) > 0.90
+        for: 10m
+        labels:
+          severity: warning
+          owner: operations
+        annotations:
+          summary: "The VPS has used over 90% of its memory for 10 minutes"
+          runbook: "docker stats --no-stream; check the API container (limit 1.5 GB) and the observability stack"
+
+      - alert: HudhudNestContainerRestarted
+        expr: increase(container_restarts_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: operations
+        annotations:
+          summary: "Container {{ $labels.container_name }} restarted"
+          runbook: "docker compose logs --tail 200 <service> in /opt/hudhudnest or /opt/hudhudnest/observability"
+
+      - alert: HudhudNestCaddyUpstreamUnhealthy
+        expr: min(caddy_reverse_proxy_upstreams_healthy{upstream="api:8080"}) < 1
+        for: 2m
+        labels:
+          severity: critical
+          owner: operations
+        annotations:
+          summary: "Caddy marks the API upstream (api:8080) unhealthy"
+          runbook: "cd /opt/hudhudnest; docker compose ps; docker compose logs --tail 120 api"
+
+      - alert: HudhudNestCaddy5xxRate
+        expr: |
+          sum(rate(caddy_http_request_duration_seconds_count{server="srv0",code=~"5.."}[5m]))
+            / clamp_min(sum(rate(caddy_http_request_duration_seconds_count{server="srv0"}[5m])), 0.001) > 0.05
+          and sum(rate(caddy_http_request_duration_seconds_count{server="srv0"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          owner: operations
+        annotations:
+          summary: "Over 5% of public requests through Caddy answer 5xx"
+          runbook: "docker compose logs --tail 200 api; Grafana dashboard HudhudNest Infrastructure"
