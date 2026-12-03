@@ -16,7 +16,9 @@ public sealed class ProductionConfigurationTests
 
     [Theory]
     [InlineData("not-a-uri", false)]
-    [InlineData("http://collector:4317", false)]
+    [InlineData("http://collector.example.com:4317", false)]
+    [InlineData("http://203.0.113.10:4317", false)]
+    [InlineData("ftp://collector:4317", false)]
     [InlineData("https://collector:4317", true)]
     public void Invalid_production_otlp_configuration_is_rejected(
         string endpoint,
@@ -28,6 +30,21 @@ public sealed class ProductionConfigurationTests
         options.Otlp.Headers = requireMissingAuthentication ? null : "authorization=test";
 
         Assert.False(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
+    }
+
+    [Theory]
+    [InlineData("http://otel-collector:4317")]
+    [InlineData("http://collector:4317")]
+    [InlineData("http://127.0.0.1:4317")]
+    [InlineData("http://localhost:4317")]
+    public void Internal_http_collector_is_valid_without_auth(string endpoint)
+    {
+        var options = ValidOptions();
+        options.Otlp.Endpoint = endpoint;
+        options.Otlp.RequireAuthentication = true;
+        options.Otlp.Headers = null;
+
+        Assert.True(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
     }
 
     [Fact]

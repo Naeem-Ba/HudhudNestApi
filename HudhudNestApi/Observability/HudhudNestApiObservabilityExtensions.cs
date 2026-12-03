@@ -41,8 +41,8 @@ public static class HudhudNestApiObservabilityExtensions
             .Validate(options => !builder.Environment.IsProduction() ||
                 HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options),
                 "Production observability requires Enabled=true with tracing and metrics enabled. " +
-                "When OTLP is configured, its endpoint must use HTTPS and authentication headers are " +
-                "required when RequireAuthentication=true.")
+                "When OTLP is configured, its endpoint must use HTTPS (plain HTTP only for a loopback or single-label internal host) " +
+                "and authentication headers are required when RequireAuthentication=true.")
             .ValidateOnStart();
 
         ConfigureLogging(builder);

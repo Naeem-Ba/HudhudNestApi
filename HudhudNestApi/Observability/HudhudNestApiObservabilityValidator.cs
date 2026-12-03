@@ -29,14 +29,35 @@ public static class HudhudNestApiObservabilityValidator
         return true;
     }
 
+    /// <summary>
+    /// Plain HTTP is accepted only for a collector on the same host or compose network: a loopback address or a
+    /// single-label name (for example <c>otel-collector</c>) that cannot be resolved outside that network. Such
+    /// traffic never leaves the machine, so TLS and an auth header add nothing. Any dotted public name, or any
+    /// other scheme, still needs HTTPS.
+    /// </summary>
+    public static bool IsInternalCollector(Uri endpoint)
+    {
+        if (!endpoint.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (endpoint.IsLoopback)
+            return true;
+
+        var host = endpoint.IdnHost;
+        return host.Length > 0 &&
+               !host.Contains('.') &&
+               !host.Contains(':');
+    }
+
     public static bool IsValidProductionConfiguration(HudhudNestApiObservabilityOptions options)
     {
         var hasOtlpEndpoint = !string.IsNullOrWhiteSpace(options.Otlp.Endpoint);
         var hasValidOtlpConfiguration = !hasOtlpEndpoint ||
             (Uri.TryCreate(options.Otlp.Endpoint, UriKind.Absolute, out var endpoint) &&
-             endpoint.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-             (!options.Otlp.RequireAuthentication ||
-              !string.IsNullOrWhiteSpace(options.Otlp.Headers)));
+             (IsInternalCollector(endpoint) ||
+              (endpoint.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+               (!options.Otlp.RequireAuthentication ||
+                !string.IsNullOrWhiteSpace(options.Otlp.Headers)))));
 
         return options.Enabled &&
                !string.IsNullOrWhiteSpace(options.ServiceName) &&
