@@ -10,6 +10,15 @@
 # `email {$ACME_EMAIL}` line breaks the config. Caddy renews on its own.
 {
 	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	# Prometheus metrics for the HTTP server and reverse proxy (requests, status, latency, upstream health).
+	metrics
+}
+
+# Internal metrics endpoint, scraped by the otel-collector over the hudhudnest_edge network.
+# Port 9180 is NOT published in docker-compose.yml, so it is unreachable from the internet.
+# (The admin API on 2019 stays bound to localhost inside the container.)
+:9180 {
+	metrics /metrics
 }
 
 {$API_DOMAINS} {

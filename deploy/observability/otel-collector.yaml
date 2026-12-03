@@ -1,0 +1,112 @@
+# OpenTelemetry Collector for the VPS. Based on observability/otel-collector/config.yaml (the configuration the
+# CI observability validation runs), plus host, container and Caddy metrics.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  hostmetrics:
+    root_path: /hostfs
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      load: {}
+      memory: {}
+      paging: {}
+      disk: {}
+      network: {}
+      filesystem:
+        exclude_fs_types:
+          fs_types: [tmpfs, devtmpfs, overlay, squashfs, proc, sysfs, nsfs, cgroup2, autofs, mqueue, tracefs, debugfs, securityfs, pstore, bpf, fusectl, configfs, binfmt_misc, ramfs, hugetlbfs, efivarfs]
+          match_type: strict
+  docker_stats:
+    endpoint: tcp://docker-socket-proxy:2375
+    api_version: "1.44"   # Docker 29 refuses the receiver default (1.25); minimum is 1.40
+    collection_interval: 30s
+    metrics:
+      container.restarts:
+        enabled: true
+      container.uptime:
+        enabled: true
+  prometheus/caddy:
+    config:
+      scrape_configs:
+        - job_name: caddy
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["caddy:9180"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 240
+    spike_limit_mib: 60
+  transform/redaction:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - delete_key(span.attributes, "http.request.header.authorization")
+          - delete_key(span.attributes, "http.request.header.cookie")
+          - delete_key(span.attributes, "http.response.header.set-cookie")
+          - delete_key(span.attributes, "db.connection_string")
+          - delete_key(span.attributes, "db.statement")
+          - delete_key(span.attributes, "db.query.text")
+          - delete_key(span.attributes, "url.query")
+          - delete_key(span.attributes, "url.full")
+          - delete_key(span.attributes, "user.email")
+          - delete_key(span.attributes, "user.phone")
+          - delete_key(span.attributes, "auth.token")
+          - delete_key(span.attributes, "auth.otp")
+          - delete_key(span.attributes, "redis.key")
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+connectors:
+  spanmetrics:
+    histogram:
+      explicit:
+        buckets: [100ms, 250ms, 500ms, 1s, 2s, 5s]
+    dimensions:
+      - name: db.system.name
+      - name: http.request.method
+      - name: http.response.status_code
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      enabled: true
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+                without_type_suffix: true
+                without_units: true
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/redaction, batch]
+      exporters: [otlp/tempo, spanmetrics]
+    metrics:
+      receivers: [otlp, spanmetrics, hostmetrics, docker_stats, prometheus/caddy]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]

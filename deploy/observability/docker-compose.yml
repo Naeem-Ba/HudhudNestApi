@@ -1,0 +1,105 @@
+# HudhudNest internal observability on the VPS (2026-12-03). Lives at /opt/hudhudnest/observability/.
+# A SEPARATE Compose project from the production stack: `docker compose up` in /opt/hudhudnest never touches
+# these containers, and stopping all of them never touches the API (the SDK drops telemetry it cannot send).
+#
+# No port is published to the internet. Grafana binds to 127.0.0.1 only; open it from your PC with
+#   ssh -L 3000:127.0.0.1:3000 deploy@179.198.203.81   then http://localhost:3000
+# The API reaches the collector as http://otel-collector:4317 on the shared hudhudnest_edge network.
+# See docs/infrastructure/completion-audit/03-observability-architecture.md.
+name: hudhudnest-observability
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.142.0   # 0.132 hard-codes Docker API 1.25 for container listing; Docker 29 needs >= 1.40
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /:/hostfs:ro            # hostmetrics reads /proc, /sys and filesystems through root_path: /hostfs
+    expose: ["4317", "4318", "8889"]
+    networks: [obs, edge]
+    depends_on: [tempo, docker-socket-proxy]
+    mem_limit: 320m
+
+  # The collector never gets the Docker socket itself (the full socket is root on the host). This proxy
+  # answers only read-only GETs on /containers (plus /_ping and /version for API negotiation).
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [obs]
+    mem_limit: 48m
+
+  tempo:
+    image: grafana/tempo:2.8.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    restart: unless-stopped
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    networks: [obs]
+    mem_limit: 512m
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=3GB
+    restart: unless-stopped
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    networks: [obs]
+    depends_on: [otel-collector]
+    mem_limit: 768m
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    restart: unless-stopped
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro   # generated on the server, holds the SMTP secret
+      - alertmanager-data:/alertmanager
+    networks: [obs]
+    mem_limit: 64m
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana-admin-password:/run/secrets/grafana-admin-password:ro   # generated on the server
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [obs, ui]
+    depends_on: [prometheus, tempo]
+    mem_limit: 256m
+
+networks:
+  obs:
+    internal: true          # no route to the internet, nothing published
+  ui:                       # only so Grafana can publish on 127.0.0.1 (internal networks cannot publish)
+  edge:
+    external: true
+    name: hudhudnest_edge
+
+volumes:
+  tempo-data:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

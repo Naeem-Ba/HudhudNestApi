@@ -34,7 +34,8 @@ public static class HudhudNestApiObservabilityValidator
         var hasOtlpEndpoint = !string.IsNullOrWhiteSpace(options.Otlp.Endpoint);
         var hasValidOtlpConfiguration = !hasOtlpEndpoint ||
             (Uri.TryCreate(options.Otlp.Endpoint, UriKind.Absolute, out var endpoint) &&
-             endpoint.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+             (endpoint.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+              IsPrivateNetworkHttpEndpoint(endpoint)) &&
              (!options.Otlp.RequireAuthentication ||
               !string.IsNullOrWhiteSpace(options.Otlp.Headers)));
 
@@ -46,5 +47,45 @@ public static class HudhudNestApiObservabilityValidator
                options.Tracing.SamplingRatio is > 0 and <= 1 &&
                options.Otlp.ExportTimeoutMilliseconds is >= 1_000 and <= 60_000 &&
                hasValidOtlpConfiguration;
+    }
+
+    /// <summary>
+    /// Plain HTTP is accepted only for a collector that cannot be on the public internet: a single-label host
+    /// (a Docker/Compose service name such as "otel-collector"), loopback, or an RFC 1918 / unique-local address.
+    /// On the VPS the collector runs on the same host's private Docker network, so the traffic never leaves the
+    /// machine; every other host still requires HTTPS (the rule this check was written for on Render).
+    /// </summary>
+    internal static bool IsPrivateNetworkHttpEndpoint(Uri endpoint)
+    {
+        if (!endpoint.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (endpoint.IsLoopback)
+        {
+            return true;
+        }
+
+        if (System.Net.IPAddress.TryParse(endpoint.IdnHost, out var address))
+        {
+            if (address.IsIPv4MappedToIPv6)
+            {
+                address = address.MapToIPv4();
+            }
+
+            if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                var b = address.GetAddressBytes();
+                return b[0] == 10 ||
+                       (b[0] == 172 && b[1] is >= 16 and <= 31) ||
+                       (b[0] == 192 && b[1] == 168);
+            }
+
+            return address.IsIPv6UniqueLocal;
+        }
+
+        return endpoint.HostNameType == UriHostNameType.Dns &&
+               !endpoint.Host.Contains('.', StringComparison.Ordinal);
     }
 }

@@ -16,8 +16,12 @@ public sealed class ProductionConfigurationTests
 
     [Theory]
     [InlineData("not-a-uri", false)]
-    [InlineData("http://collector:4317", false)]
+    [InlineData("http://collector.example.com:4317", false)]
+    [InlineData("http://203.0.113.10:4317", false)]
+    [InlineData("http://172.32.0.5:4317", false)]
+    [InlineData("ftp://otel-collector:4317", false)]
     [InlineData("https://collector:4317", true)]
+    [InlineData("http://otel-collector:4317", true)]
     public void Invalid_production_otlp_configuration_is_rejected(
         string endpoint,
         bool requireMissingAuthentication)
@@ -26,6 +30,49 @@ public sealed class ProductionConfigurationTests
         options.Otlp.Endpoint = endpoint;
         options.Otlp.RequireAuthentication = requireMissingAuthentication;
         options.Otlp.Headers = requireMissingAuthentication ? null : "authorization=test";
+
+        Assert.False(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
+    }
+
+    [Theory]
+    [InlineData("http://otel-collector:4317")]
+    [InlineData("http://otel-collector:4318")]
+    [InlineData("http://localhost:4317")]
+    [InlineData("http://127.0.0.1:4317")]
+    [InlineData("http://[::1]:4317")]
+    [InlineData("http://10.1.2.3:4317")]
+    [InlineData("http://172.30.10.4:4317")]
+    [InlineData("http://192.168.1.5:4317")]
+    [InlineData("http://[fd00::5]:4317")]
+    public void Plain_http_to_a_private_network_collector_is_valid(string endpoint)
+    {
+        var options = ValidOptions();
+        options.Otlp.Endpoint = endpoint;
+
+        Assert.True(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
+    }
+
+    [Theory]
+    [InlineData("http://collector.example.com:4317")]
+    [InlineData("http://otel.hudhudnest.com:4317")]
+    [InlineData("http://203.0.113.10:4317")]
+    [InlineData("http://172.15.0.1:4317")]
+    [InlineData("http://[2001:db8::1]:4317")]
+    public void Plain_http_to_a_public_collector_is_rejected(string endpoint)
+    {
+        var options = ValidOptions();
+        options.Otlp.Endpoint = endpoint;
+
+        Assert.False(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
+    }
+
+    [Fact]
+    public void Private_http_collector_still_needs_headers_when_authentication_is_required()
+    {
+        var options = ValidOptions();
+        options.Otlp.Endpoint = "http://otel-collector:4317";
+        options.Otlp.RequireAuthentication = true;
+        options.Otlp.Headers = null;
 
         Assert.False(HudhudNestApiObservabilityValidator.IsValidProductionConfiguration(options));
     }
