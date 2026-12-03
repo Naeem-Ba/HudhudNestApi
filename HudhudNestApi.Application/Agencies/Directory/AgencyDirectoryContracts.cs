@@ -53,6 +53,24 @@ public sealed record AgencyDirectoryFilter(
     public bool IsNearby => Latitude.HasValue && Longitude.HasValue;
 }
 
+/// <summary>
+/// An office's live listings split by kind. "Live" has ONE definition, written once in
+/// <c>OfficeListingRules</c> (Infrastructure): on-market properties, published short stays and published
+/// investment projects the office offers. Every listing is counted once, in exactly one bucket, so
+/// <see cref="Total"/> is the sum of the buckets; a property listed for both sale and rent is
+/// <see cref="SaleAndRent"/>, not counted twice. Clients show "for sale" as <c>Sale + SaleAndRent</c> and
+/// "for rent" as <c>Rent + SaleAndRent</c>.
+/// </summary>
+public sealed record OfficeListingCountsDto(
+    int Sale,
+    int Rent,
+    int SaleAndRent,
+    int ShortStay,
+    int Investment)
+{
+    public int Total => Sale + Rent + SaleAndRent + ShortStay + Investment;
+}
+
 /// <summary>One office card in the public directory. Only data the public office page already shows.</summary>
 public sealed record AgencyDirectoryItemDto(
     Guid Id,
@@ -74,7 +92,10 @@ public sealed record AgencyDirectoryItemDto(
 
     /// <summary>Near me only: distance in metres to the office's nearest branch, and that branch's name.</summary>
     double? DistanceMeters = null,
-    string? NearestBranchName = null);
+    string? NearestBranchName = null,
+
+    /// <summary>The same live listings as <see cref="ActiveListingCount"/>, split by kind.</summary>
+    OfficeListingCountsDto? ListingCounts = null);
 
 /// <summary>A branch as shown on the office page and in the owner's branch list.</summary>
 public sealed record AgencyBranchDto(
@@ -184,8 +205,9 @@ public interface IAgencyDirectoryReader
     Task<AgencyMapResultDto> GetMapMarkersAsync(
         double minLat, double minLng, double maxLat, double maxLng, bool verifiedOnly, int limit, CancellationToken ct = default);
 
-    /// <summary>Live listings attributed to one office: on-market properties plus published short stays.</summary>
-    Task<int> CountActiveListingsAsync(Guid agencyId, CancellationToken ct = default);
+    /// <summary>Live listings attributed to one office, split by kind (sale, rent, short stay, investment).
+    /// The same rule and the same numbers as the directory card and the admin list.</summary>
+    Task<OfficeListingCountsDto> GetListingCountsAsync(Guid agencyId, CancellationToken ct = default);
 
     Task<PagedResult<AdminAgencySummaryDto>> SearchForAdminAsync(AdminAgencyFilter filter, CancellationToken ct = default);
 

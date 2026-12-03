@@ -52,8 +52,8 @@ public sealed record AgencyDto(
     Domain.Agencies.Enums.AgencyVerificationStatus VerificationStatus = Domain.Agencies.Enums.AgencyVerificationStatus.Unverified,
     DateTime? VerifiedAt = null,
 
-    /// <summary>Live listings attributed to the office (on-market properties plus published short stays).
-    /// Filled on the public page; null where it was not computed.</summary>
+    /// <summary>Live listings attributed to the office: on-market properties, published short stays and
+    /// published investment projects it offers. Filled on the public page; null where it was not computed.</summary>
     int? ActiveListingCount = null,
 
     /// <summary>The office's branches, main first. Filled on the public page and for the owner's own office.</summary>
@@ -64,7 +64,10 @@ public sealed record AgencyDto(
     string? CoverImageUrl = null,
     string? Website = null,
     IReadOnlyList<AgencySocialLinkDto>? SocialLinks = null,
-    IReadOnlyList<Domain.Agencies.Profile.AgencyWorkingDay>? WorkingHours = null);
+    IReadOnlyList<Domain.Agencies.Profile.AgencyWorkingDay>? WorkingHours = null,
+
+    /// <summary>The live listings behind <see cref="ActiveListingCount"/>, split by kind. Same source, same total.</summary>
+    HudhudNestApi.Application.Agencies.Directory.OfficeListingCountsDto? ListingCounts = null);
 
 /// <summary>
 /// One social link. <c>Value</c> is an https URL on that network, except for WhatsApp, where it is a phone
