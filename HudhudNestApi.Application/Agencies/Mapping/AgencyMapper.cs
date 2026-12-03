@@ -14,7 +14,7 @@ public static class AgencyMapper
         Agency agency,
         IReadOnlyList<UserAccount> members,
         int memberCount,
-        int? activeListingCount = null)
+        Directory.OfficeListingCountsDto? listingCounts = null)
         => new(
             Id: agency.Id,
             Name: agency.Name,
@@ -38,14 +38,15 @@ public static class AgencyMapper
             NeighborhoodId: agency.NeighborhoodId,
             VerificationStatus: agency.VerificationStatus,
             VerifiedAt: agency.VerifiedAt,
-            ActiveListingCount: activeListingCount,
+            ActiveListingCount: listingCounts?.Total,
             CoverImageUrl: agency.CoverImageUrl,
             Website: agency.Website,
             SocialLinks: agency.GetSocialLinks()
                 .OrderBy(link => link.Key)
                 .Select(link => new AgencySocialLinkDto(link.Key, link.Value))
                 .ToList(),
-            WorkingHours: agency.GetWorkingHours());
+            WorkingHours: agency.GetWorkingHours(),
+            ListingCounts: listingCounts);
 
     public static AgencyMemberDto ToMemberDto(UserAccount member, Guid ownerUserId)
         => new(

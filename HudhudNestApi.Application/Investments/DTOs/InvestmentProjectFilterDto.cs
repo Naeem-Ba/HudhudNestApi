@@ -14,6 +14,11 @@ public sealed record InvestmentProjectFilterDto
     public decimal? MaxTargetAmount { get; init; }
     public decimal? MinExpectedReturn { get; init; }
     public string? City { get; init; }
+
+    /// <summary>Only the projects this office OFFERS (an office page's investment list). The same attribution
+    /// the office's listing count uses, so the list and the number always agree.</summary>
+    public Guid? AgencyId { get; init; }
+
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 20;
 }

@@ -36,6 +36,8 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         InvestmentProjectFilterDto filter,
         CancellationToken ct = default)
     {
+        // "Live" here is the same rule as OfficeListingRules.LiveInvestments (an office's investment count); a test
+        // pins that an office's count equals this list's total for that office.
         var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null);
         query = ApplyPublicFilters(query, filter);
 
@@ -194,6 +196,9 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
                 EF.Functions.ILike(x.Project.Title, $"%{EscapeLike(filter.Search.Trim())}%", LikeEscape) ||
                 (x.Project.ShortDescription != null && EF.Functions.ILike(x.Project.ShortDescription, $"%{EscapeLike(filter.Search.Trim())}%", LikeEscape)));
         }
+
+        if (filter.AgencyId.HasValue)
+            query = query.Where(x => x.Project.OfferingAgencyId == filter.AgencyId.Value);
 
         if (filter.ProjectType.HasValue)
             query = query.Where(x => x.Project.ProjectType == filter.ProjectType.Value);

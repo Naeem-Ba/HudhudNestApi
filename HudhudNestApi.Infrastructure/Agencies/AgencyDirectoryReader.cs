@@ -5,7 +5,6 @@ using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
-using HudhudNestApi.Domain.Investments.Enums;
 using HudhudNestApi.Domain.Users.Enums;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Infrastructure.Plans;
@@ -20,8 +19,8 @@ namespace HudhudNestApi.Infrastructure.Agencies;
 /// listings, so the directory stops listing the office too. The office page itself stays reachable by
 /// its link (printed QR codes must not break); only the directory follows this rule.
 ///
-/// "Active listings" means on-market properties (<c>Property.OnMarket</c>, written out here because it has
-/// to sit inside a correlated subquery) plus published short stays attributed to the office.
+/// "Active listings" are defined once, in <see cref="OfficeListingRules"/>: on-market properties, published short
+/// stays and published investment projects the office offers.
 /// </summary>
 public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
 {
@@ -34,7 +33,13 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
     private sealed class Row
     {
         public Agency Agency { get; init; } = null!;
-        public int ActiveCount { get; init; }
+
+        /// <summary>One bucket per kind of live listing; every listing is in exactly one (see OfficeListingCountsDto).</summary>
+        public int SaleCount { get; init; }
+        public int RentCount { get; init; }
+        public int SaleAndRentCount { get; init; }
+        public int ShortStayCount { get; init; }
+        public int InvestmentCount { get; init; }
         public int RatingCount { get; init; }
 
         /// <summary>Mean of the four criteria over all ratings; null when the office has none. Computed with
@@ -59,12 +64,14 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
         => agencies.Select(a => new Row
         {
             Agency = a,
-            ActiveCount =
-                _db.Properties.Count(p => p.AgencyId == a.Id
-                                          && p.IsPublished
-                                          && (p.Status == PropertyStatus.Available || p.Status == PropertyStatus.Reserved)
-                                          && (p.ExpiresAt == null || p.ExpiresAt > nowUtc))
-                + _db.ShortStayListings.Count(l => l.AgencyId == a.Id && l.IsPublished),
+            SaleCount = OfficeListingRules.LiveProperties(_db, nowUtc)
+                .Count(p => p.AgencyId == a.Id && p.ListingType == ListingType.ForSale),
+            RentCount = OfficeListingRules.LiveProperties(_db, nowUtc)
+                .Count(p => p.AgencyId == a.Id && p.ListingType == ListingType.ForRent),
+            SaleAndRentCount = OfficeListingRules.LiveProperties(_db, nowUtc)
+                .Count(p => p.AgencyId == a.Id && p.ListingType == ListingType.ForRentAndSale),
+            ShortStayCount = OfficeListingRules.LiveShortStays(_db).Count(l => l.AgencyId == a.Id),
+            InvestmentCount = OfficeListingRules.LiveInvestments(_db).Count(i => i.OfferingAgencyId == a.Id),
             RatingCount = _db.AgencyRatings.Count(r => r.AgencyId == a.Id),
             RatingAverage = _db.AgencyRatings
                 .Where(r => r.AgencyId == a.Id)
@@ -128,7 +135,7 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 .OrderByDescending(r => r.Agency.CreatedAt)
                 .ThenBy(r => r.Agency.Id),
             _ => rows
-                .OrderByDescending(r => r.ActiveCount)
+                .OrderByDescending(r => r.SaleCount + r.RentCount + r.SaleAndRentCount + r.ShortStayCount + r.InvestmentCount)
                 .ThenByDescending(r => r.Agency.CreatedAt)
                 .ThenBy(r => r.Agency.Id),
         };
@@ -158,12 +165,13 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 r.Agency.DistrictId,
                 r.Agency.NeighborhoodId,
                 r.Agency.VerificationStatus,
-                r.ActiveCount,
+                r.SaleCount + r.RentCount + r.SaleAndRentCount + r.ShortStayCount + r.InvestmentCount,
                 Math.Round(r.RatingAverage ?? 0, 1),
                 r.RatingCount,
                 r.Agency.CreatedAt,
                 null,
-                null));
+                null,
+                new OfficeListingCountsDto(r.SaleCount, r.RentCount, r.SaleAndRentCount, r.ShortStayCount, r.InvestmentCount)));
 
     private sealed class NearestBranchRow
     {
@@ -251,14 +259,14 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
         switch (deal)
         {
             case AgencyDirectoryDeal.ShortStay:
-                return agencies.Where(a => _db.ShortStayListings.Any(l => l.AgencyId == a.Id && l.IsPublished));
+                return agencies.Where(a => OfficeListingRules.LiveShortStays(_db).Any(l => l.AgencyId == a.Id));
 
             case AgencyDirectoryDeal.Investment:
-                return agencies.Where(a => _db.InvestmentProjects.Any(i =>
-                    i.Status == InvestmentProjectStatus.Published
-                    && _db.Properties.Any(p => p.Id == i.PropertyId
-                                               && p.AgencyId == a.Id
-                                               && (propertyTypeId == null || p.PropertyTypeId == propertyTypeId))));
+                // The office that OFFERS the project (the same attribution as the count), whoever owns the property.
+                return agencies.Where(a => OfficeListingRules.LiveInvestments(_db).Any(i =>
+                    i.OfferingAgencyId == a.Id
+                    && (propertyTypeId == null
+                        || _db.Properties.Any(p => p.Id == i.PropertyId && p.PropertyTypeId == propertyTypeId))));
 
             case null when propertyTypeId is null:
                 return agencies;
@@ -271,11 +279,8 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
             _ => null,
         };
 
-        return agencies.Where(a => _db.Properties.Any(p =>
+        return agencies.Where(a => OfficeListingRules.LiveProperties(_db, nowUtc).Any(p =>
             p.AgencyId == a.Id
-            && p.IsPublished
-            && (p.Status == PropertyStatus.Available || p.Status == PropertyStatus.Reserved)
-            && (p.ExpiresAt == null || p.ExpiresAt > nowUtc)
             && (listingTypes == null || listingTypes.Contains(p.ListingType))
             && (propertyTypeId == null || p.PropertyTypeId == propertyTypeId)));
     }
@@ -395,12 +400,13 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
         return new AgencyMapResultDto(truncated ? markers.Take(limit).ToList() : markers, truncated);
     }
 
-    public Task<int> CountActiveListingsAsync(Guid agencyId, CancellationToken ct = default)
+    public async Task<OfficeListingCountsDto> GetListingCountsAsync(Guid agencyId, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
-        return WithStats(_db.Agencies.AsNoTracking().Where(a => a.Id == agencyId), now)
-            .Select(r => r.ActiveCount)
+        var counts = await WithStats(_db.Agencies.AsNoTracking().Where(a => a.Id == agencyId), now)
+            .Select(r => new OfficeListingCountsDto(r.SaleCount, r.RentCount, r.SaleAndRentCount, r.ShortStayCount, r.InvestmentCount))
             .FirstOrDefaultAsync(ct);
+        return counts ?? new OfficeListingCountsDto(0, 0, 0, 0, 0);
     }
 
     private IQueryable<AdminAgencySummaryDto> AdminProjection(IQueryable<Agency> agencies, DateTime nowUtc)
@@ -420,7 +426,7 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                owner.Id,
                owner.DisplayName ?? (owner.FirstName + " " + owner.LastName),
                _db.UserAccounts.Count(u => u.AgencyId == row.Agency.Id && !u.IsDeleted),
-               row.ActiveCount,
+               row.SaleCount + row.RentCount + row.SaleAndRentCount + row.ShortStayCount + row.InvestmentCount,
                row.Agency.CreatedAt);
 
     public async Task<PagedResult<AdminAgencySummaryDto>> SearchForAdminAsync(
