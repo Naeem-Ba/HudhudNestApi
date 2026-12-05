@@ -87,6 +87,20 @@ public sealed class PostgresConnectionStringResolverTests
         Assert.Equal(6543, new NpgsqlConnectionStringBuilder(resolved).Port);
     }
 
+    [Theory(DisplayName = "B-05: Production keeps VerifyFull when asked and raises weaker modes to Require")]
+    [InlineData("VerifyFull", SslMode.VerifyFull)]
+    [InlineData("Require", SslMode.Require)]
+    [InlineData("Prefer", SslMode.Require)]
+    [InlineData("Disable", SslMode.Require)]
+    public void Production_SslMode_IsAFloor_NotACeiling(string requested, SslMode expected)
+    {
+        var raw = $"Host=aws-0-eu-central-1.pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.abcdefghijklmnopqrst;Password=p;SSL Mode={requested}";
+
+        var resolved = PostgresConnectionStringResolver.ResolveFromRaw(raw, new Env("Production"));
+
+        Assert.Equal(expected, new NpgsqlConnectionStringBuilder(resolved).SslMode);
+    }
+
     private sealed class Env(string name) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = name;
