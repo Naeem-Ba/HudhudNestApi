@@ -38,15 +38,6 @@ public sealed class StagingSmokeMediaStorageService : IMediaStorageService
         return Task.CompletedTask;
     }
 
-    public Task<MediaFileResult?> GetImageAsync(
-        string imageUrl,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var publicId = Uri.UnescapeDataString(imageUrl[(imageUrl.LastIndexOf('/') + 1)..]);
-        return Task.FromResult(_files.GetValueOrDefault(publicId));
-    }
-
     public MediaFileResult? GetByPublicId(string publicId) =>
         _files.GetValueOrDefault(publicId);
 }

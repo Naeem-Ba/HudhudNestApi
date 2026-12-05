@@ -37,7 +37,15 @@
 
 	log {
 		output stdout
-		format json
+		# Security audit 2026-12-05, B-04: SignalR sends the access token as ?access_token=. Keep it out of the logs.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace access_token REDACTED
+				}
+			}
+		}
 	}
 }
 

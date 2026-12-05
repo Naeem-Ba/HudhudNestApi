@@ -23,6 +23,12 @@ public sealed class TokenService : ITokenService
     public string GenerateAccessToken(
         AccessTokenSubject subject,
         IReadOnlyCollection<string> roles)
+        => GenerateAccessToken(subject, roles, mfaVerified: false);
+
+    public string GenerateAccessToken(
+        AccessTokenSubject subject,
+        IReadOnlyCollection<string> roles,
+        bool mfaVerified)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(roles);
@@ -52,6 +58,9 @@ public sealed class TokenService : ITokenService
                 subject.SecurityStamp
                 ?? string.Empty)
         };
+
+        if (mfaVerified)
+            claims.Add(new Claim(CustomClaimTypes.MfaVerified, "1"));
 
         foreach (var role in roles)
         {

@@ -31,7 +31,6 @@ public sealed class VideoStore : IMediaStorageService
     public Task<MediaUploadResult> UploadImageAsync(Stream content, string fileName, string contentType, string folder, CancellationToken ct = default)
         => Task.FromResult(MediaUploadResult.Success($"https://fake/{fileName}", $"img-{Guid.NewGuid():N}"));
     public Task DeleteImageAsync(string publicId, CancellationToken ct = default) => Task.CompletedTask;
-    public Task<MediaFileResult?> GetImageAsync(string imageUrl, CancellationToken ct = default) => Task.FromResult<MediaFileResult?>(null);
 }
 
 

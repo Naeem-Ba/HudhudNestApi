@@ -235,8 +235,6 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
             Deleted.Add(publicId);
             return Task.CompletedTask;
         }
-
-        public Task<MediaFileResult?> GetImageAsync(string imageUrl, CancellationToken ct = default) => Task.FromResult<MediaFileResult?>(null);
     }
 
     private sealed class NonSeekableStream(byte[] bytes) : MemoryStream(bytes)
@@ -249,7 +247,6 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
         public Task<MediaUploadResult> UploadImageAsync(Stream content, string fileName, string contentType, string folder, CancellationToken ct = default)
             => Task.FromResult(MediaUploadResult.Success($"https://cdn.test/{fileName}", Guid.NewGuid().ToString()));
         public Task DeleteImageAsync(string publicId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<MediaFileResult?> GetImageAsync(string imageUrl, CancellationToken ct = default) => Task.FromResult<MediaFileResult?>(null);
     }
 
     private sealed class StubRepository : IShortStayListingRepository

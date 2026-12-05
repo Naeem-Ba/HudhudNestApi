@@ -149,7 +149,12 @@ internal static class PostgresConnectionStringResolver
 
         if (environment.IsProduction())
         {
-            builder.SslMode = SslMode.Require;
+            // Security audit 2026-12-05, B-05: Require is the floor, not the ceiling. An operator who asks for
+            // VerifyFull (with Root Certificate=...) gets exactly that instead of being silently downgraded.
+            if (builder.SslMode != SslMode.VerifyFull)
+            {
+                builder.SslMode = SslMode.Require;
+            }
         }
     }
 

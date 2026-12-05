@@ -93,6 +93,7 @@ internal static class AuthInfrastructureRegistration
         IConfiguration configuration)
     {
         services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<IAdminMfaService, HudhudNestApi.Infrastructure.Identity.Services.AdminMfaService>();
 
         services.AddSingleton<
             IPhoneNumberLookupHasher,
