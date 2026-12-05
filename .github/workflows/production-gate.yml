@@ -1451,7 +1451,14 @@ jobs:
     # firing straight off a merge -- see docs/testing/staging-production-gate-checklist.md.
     # (Re-checked 2026-10-03: the repository is now public, where required reviewers and branch
     # protection are available on every plan -- see docs/operations/environments-and-release-flow.md §7.)
+    # Production moved from Render to the Hostinger VPS on 2026-11-24 (api.hudhudnest.com), and the
+    # Render production service is deliberately suspended. Its deploy hook answers 409 while the
+    # service is suspended (run 47518589013, 2026-12-05), and a working hook would start a second
+    # production instance against the same database. So this job is skipped unless the repository
+    # variable PRODUCTION_DEPLOY_TARGET is exactly 'render'. Deploy production with the
+    # "VPS Release" workflow (deploy=true) -- see deploy/RUNBOOK.md.
     if: >-
+      vars.PRODUCTION_DEPLOY_TARGET == 'render' &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/master' &&
       needs.build-test-container.result == 'success' &&
