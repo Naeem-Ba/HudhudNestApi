@@ -52,6 +52,7 @@ public sealed class GetPropertyByIdQueryHandler
             dto.AgencySlug = office.Slug;
             dto.AgencyLogoUrl = office.LogoUrl;
             dto.AgencyIsVerified = office.IsVerified;
+            dto.AgencyIsFoundingOffice = office.IsFoundingOffice;
             dto.AgencyRatingAverage = office.RatingAverage;
             dto.AgencyRatingCount = office.RatingCount;
 

@@ -436,6 +436,33 @@ public sealed class FoundingOfficeApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListingPage_CarriesTheFlagOfItsOffice()
+    {
+        // Two listings, because the public detail response is cached per listing.
+        Guid founding = Guid.Empty, ordinary = Guid.Empty;
+        await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            HudhudNestApi.Domain.Listings.Entities.Property Listing(string key)
+            {
+                var p = HudhudNestApi.Domain.Listings.Entities.Property.Create("flat", "d", _owners[key].Id, HudhudNestApi.Domain.Enums.ListingType.ForSale);
+                p.SetAgency(_offices[key]);
+                db.Properties.Add(p);
+                return p;
+            }
+            founding = Listing("a1").Id;
+            ordinary = Listing("a2").Id;
+            await db.SaveChangesAsync();
+        });
+        await Grant("a1");
+
+        var yes = await Json(await Anonymous.GetAsync($"/api/properties/{founding}"));
+        Assert.True(yes.GetProperty("agencyIsFoundingOffice").GetBoolean());
+        var no = await Json(await Anonymous.GetAsync($"/api/properties/{ordinary}"));
+        Assert.False(no.GetProperty("agencyIsFoundingOffice").GetBoolean());
+    }
+
+    [Fact]
     public async Task EditingTheOfficeOrItsLanguage_NeverGrantsOrWithdrawsTheBadge()
     {
         await Grant("a1");
