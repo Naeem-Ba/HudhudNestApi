@@ -221,7 +221,10 @@ public sealed class FoundingOfficeReader : IFoundingOfficeReader
 
         return new PagedResult<FoundingOfficeListItemDto>
         {
-            Items = items, TotalCount = total, Page = filter.Page, PageSize = filter.PageSize,
+            Items = items,
+            TotalCount = total,
+            Page = filter.Page,
+            PageSize = filter.PageSize,
         };
     }
 
@@ -247,7 +250,10 @@ public sealed class FoundingOfficeReader : IFoundingOfficeReader
 
         return new PagedResult<FoundingOfficeHistoryItemDto>
         {
-            Items = items, TotalCount = total, Page = filter.Page, PageSize = filter.PageSize,
+            Items = items,
+            TotalCount = total,
+            Page = filter.Page,
+            PageSize = filter.PageSize,
         };
     }
 
