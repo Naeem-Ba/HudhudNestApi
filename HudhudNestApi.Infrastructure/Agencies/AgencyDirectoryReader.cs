@@ -48,18 +48,7 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
         public double? RatingAverage { get; init; }
     }
 
-    private IQueryable<Agency> Listed(DateTime nowUtc)
-    {
-        var cutoff = nowUtc - AgencyPlanSuspensionHostedService.GracePeriod;
-        return from agency in _db.Agencies.AsNoTracking()
-               join owner in _db.UserAccounts.AsNoTracking() on agency.OwnerUserId equals owner.Id
-               where agency.IsActive
-                     && !owner.IsDeleted
-                     && owner.PlanId != null
-                     && owner.PlanStatus == PlanStatus.Active
-                     && (owner.PlanExpiresAt == null || owner.PlanExpiresAt > cutoff)
-               select agency;
-    }
+    private IQueryable<Agency> Listed(DateTime nowUtc) => ListedOffices.Query(_db, nowUtc);
 
     private IQueryable<Row> WithStats(IQueryable<Agency> agencies, DateTime nowUtc)
         => agencies.Select(a => new Row

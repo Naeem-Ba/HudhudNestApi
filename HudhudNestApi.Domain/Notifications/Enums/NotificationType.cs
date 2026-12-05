@@ -315,4 +315,10 @@ public enum NotificationType
 
     /// <summary>An administrator withdrew the badge. The notice never carries the internal reason.</summary>
     FoundingOfficeRevoked = 86,
+
+    // ── Public leads (buy/rent requests without an account). Sent to the office owner. RelatedEntityId is the
+    // LeadAssignment id of that office; the text never carries the visitor's name or phone.
+
+    /// <summary>A new buy or rent request was assigned to the office.</summary>
+    LeadReceived = 87,
 }

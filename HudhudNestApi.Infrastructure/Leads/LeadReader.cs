@@ -1,0 +1,276 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using HudhudNestApi.Application.Leads;
+using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Domain.Leads;
+using HudhudNestApi.Infrastructure.Persistence;
+
+namespace HudhudNestApi.Infrastructure.Leads;
+
+/// <summary>
+/// Untracked projections for the office inbox and the administrator pages. Every office query is filtered by the agency
+/// id the server resolved, so an assignment of another office is simply not found.
+/// </summary>
+public sealed class LeadReader : ILeadReader
+{
+    private const string LikeEscape = "\\";
+
+    private readonly AppDbContext _db;
+    private readonly IOptions<LeadOptions> _options;
+
+    public LeadReader(AppDbContext db, IOptions<LeadOptions> options)
+    {
+        _db = db;
+        _options = options;
+    }
+
+    // ── Office ───────────────────────────────────────────────────────────
+
+    public async Task<PagedResult<OfficeLeadListItemDto>> ListForOfficeAsync(Guid agencyId, OfficeLeadFilter f, CancellationToken ct = default)
+    {
+        var q = from a in _db.LeadAssignments.AsNoTracking()
+                join l in _db.PublicLeads.AsNoTracking() on a.LeadId equals l.Id
+                where a.AgencyId == agencyId
+                select new { a, l };
+
+        if (f.Status is { } status) q = q.Where(x => x.a.Status == status);
+        if (f.Kind is { } kind) q = q.Where(x => x.l.Kind == kind);
+        if (f.GovernorateId is { } g) q = q.Where(x => x.l.GovernorateId == g);
+        if (f.DistrictId is { } d) q = q.Where(x => x.l.DistrictId == d);
+        if (f.NeighborhoodId is { } n) q = q.Where(x => x.l.NeighborhoodId == n);
+        if (f.FromUtc is { } from) q = q.Where(x => x.a.CreatedAt >= from);
+        if (f.ToUtc is { } to) q = q.Where(x => x.a.CreatedAt < to);
+        if (f.Search is { } search)
+        {
+            var like = $"%{EscapeLike(search)}%";
+            q = q.Where(x => EF.Functions.ILike(x.l.ReferenceCode, like, LikeEscape)
+                             || EF.Functions.ILike(x.l.FullName, like, LikeEscape)
+                             || EF.Functions.ILike(x.l.PhoneE164, like, LikeEscape));
+        }
+
+        var total = await q.CountAsync(ct);
+        var items = await q.OrderByDescending(x => x.a.CreatedAt).ThenBy(x => x.a.Id)
+            .Skip((f.Page - 1) * f.PageSize).Take(f.PageSize)
+            .Select(x => new OfficeLeadListItemDto(
+                x.a.Id, x.l.ReferenceCode, x.l.Kind, x.l.FullName, x.l.PreferredContact,
+                x.l.GovernorateId, x.l.DistrictId, x.l.NeighborhoodId, x.l.BudgetMin, x.l.BudgetMax, x.l.CurrencyCode,
+                x.a.Status, x.a.CreatedAt, x.l.PropertyId))
+            .ToListAsync(ct);
+
+        return new PagedResult<OfficeLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
+    }
+
+    /// <summary>
+    /// Counters. New/InProgress/Completed/ClosedNoResult are the current status. "Viewed" and "Contacted" are cumulative:
+    /// every lead the office ever opened / reached out on, whatever its status is now.
+    /// </summary>
+    public async Task<OfficeLeadStatsDto> OfficeStatsAsync(Guid agencyId, CancellationToken ct = default)
+    {
+        var rows = await _db.LeadAssignments.AsNoTracking().Where(a => a.AgencyId == agencyId)
+            .GroupBy(a => 1)
+            .Select(g => new
+            {
+                Total = g.Count(),
+                New = g.Count(a => a.Status == LeadAssignmentStatus.New),
+                Viewed = g.Count(a => a.ViewedAt != null),
+                Contacted = g.Count(a => a.FirstContactedAt != null),
+                InProgress = g.Count(a => a.Status == LeadAssignmentStatus.InProgress),
+                Completed = g.Count(a => a.Status == LeadAssignmentStatus.Completed),
+                Closed = g.Count(a => a.Status == LeadAssignmentStatus.ClosedNoResult),
+            })
+            .FirstOrDefaultAsync(ct);
+        return rows is null
+            ? new OfficeLeadStatsDto(0, 0, 0, 0, 0, 0, 0)
+            : new OfficeLeadStatsDto(rows.Total, rows.New, rows.Viewed, rows.Contacted, rows.InProgress, rows.Completed, rows.Closed);
+    }
+
+    public async Task<OfficeLeadDetailDto?> OfficeDetailAsync(Guid agencyId, Guid assignmentId, CancellationToken ct = default)
+    {
+        var row = await (from a in _db.LeadAssignments.AsNoTracking()
+                         join l in _db.PublicLeads.AsNoTracking() on a.LeadId equals l.Id
+                         where a.Id == assignmentId && a.AgencyId == agencyId
+                         select new { a, l }).FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+
+        var others = await _db.LeadAssignments.AsNoTracking().CountAsync(x => x.LeadId == row.l.Id && x.AgencyId != agencyId, ct);
+
+        LeadPropertyRefDto? property = null;
+        if (row.l.PropertyId is { } pid)
+        {
+            property = await _db.Properties.AsNoTracking().Where(p => p.Id == pid)
+                .Select(p => new LeadPropertyRefDto(p.Id, p.Title)).FirstOrDefaultAsync(ct);
+        }
+
+        // Notes of this assignment only: the assignment id is already proven to belong to this office.
+        var notes = await _db.LeadAssignmentNotes.AsNoTracking().Where(n => n.AssignmentId == assignmentId)
+            .OrderByDescending(n => n.CreatedAt).ToListAsync(ct);
+        var history = await _db.LeadStatusEvents.AsNoTracking().Where(e => e.AssignmentId == assignmentId)
+            .OrderBy(e => e.CreatedAt).ToListAsync(ct);
+
+        var l2 = row.l;
+        var a2 = row.a;
+        return new OfficeLeadDetailDto(
+            a2.Id, l2.ReferenceCode, l2.Kind, l2.FullName, l2.PhoneE164, l2.PreferredContact, l2.Email, l2.ContactTime,
+            l2.GovernorateId, l2.DistrictId, l2.NeighborhoodId, l2.PropertyTypeId, l2.BudgetMin, l2.BudgetMax, l2.CurrencyCode,
+            l2.Details, l2.PersonsCount, l2.RentMonths, a2.Status, a2.LastOutcome, a2.CreatedAt, a2.ViewedAt, a2.FirstContactedAt,
+            property, others, l2.UserId != null,
+            notes.Select(n => new OfficeLeadNoteDto(n.Id, n.Text, n.Outcome, n.CreatedAt, true)).ToList(),
+            history.Select(e => new OfficeLeadHistoryDto(e.FromStatus, e.ToStatus, e.Outcome, e.CreatedAt)).ToList());
+    }
+
+    // ── Admin ────────────────────────────────────────────────────────────
+
+    public async Task<PagedResult<AdminLeadListItemDto>> ListForAdminAsync(AdminLeadFilter f, DateTime nowUtc, CancellationToken ct = default)
+    {
+        var q = _db.PublicLeads.AsNoTracking().AsQueryable();
+        if (f.Reference is { } reference)
+        {
+            var like = $"%{EscapeLike(reference)}%";
+            q = q.Where(l => EF.Functions.ILike(l.ReferenceCode, like, LikeEscape));
+        }
+        if (f.Kind is { } kind) q = q.Where(l => l.Kind == kind);
+        if (f.Status is { } status) q = q.Where(l => l.Status == status);
+        if (f.GovernorateId is { } g) q = q.Where(l => l.GovernorateId == g);
+        if (f.DistrictId is { } d) q = q.Where(l => l.DistrictId == d);
+        if (f.NeighborhoodId is { } n) q = q.Where(l => l.NeighborhoodId == n);
+        if (f.AccountOnly is { } accountOnly) q = q.Where(l => (l.UserId != null) == accountOnly);
+        if (f.FromUtc is { } from) q = q.Where(l => l.CreatedAt >= from);
+        if (f.ToUtc is { } to) q = q.Where(l => l.CreatedAt < to);
+
+        var cutoff = nowUtc.AddHours(-_options.Value.UnhandledAfterHours);
+        if (f.Unhandled)
+            q = q.Where(l => l.CreatedAt < cutoff && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null));
+
+        var total = await q.CountAsync(ct);
+        var items = await q.OrderByDescending(l => l.CreatedAt).ThenBy(l => l.Id)
+            .Skip((f.Page - 1) * f.PageSize).Take(f.PageSize)
+            .Select(l => new AdminLeadListItemDto(
+                l.Id, l.ReferenceCode, l.Kind, l.FullName, l.PhoneE164, l.GovernorateId, l.DistrictId, l.NeighborhoodId,
+                l.Status, l.UserId != null, l.CreatedAt,
+                _db.LeadAssignments.Count(a => a.LeadId == l.Id),
+                _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.ViewedAt != null),
+                _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.FirstContactedAt != null),
+                l.DistributionRounds,
+                l.CreatedAt < cutoff && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null)))
+            .ToListAsync(ct);
+
+        return new PagedResult<AdminLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
+    }
+
+    /// <summary>The administrator sees who received the lead and how each office handled it, never the offices' private notes.</summary>
+    public async Task<AdminLeadDetailDto?> AdminDetailAsync(Guid leadId, CancellationToken ct = default)
+    {
+        var l = await _db.PublicLeads.AsNoTracking().FirstOrDefaultAsync(x => x.Id == leadId, ct);
+        if (l is null) return null;
+
+        var offices = await (from a in _db.LeadAssignments.AsNoTracking()
+                             join g in _db.Agencies.AsNoTracking() on a.AgencyId equals g.Id
+                             where a.LeadId == leadId
+                             orderby a.Round, a.Rank
+                             select new AdminLeadOfficeDto(
+                                 a.Id, g.Id, g.Name, a.Status, a.MatchLevel, a.Rank, a.Round, a.CreatedAt, a.ViewedAt,
+                                 a.FirstContactedAt, a.NotifiedAt, a.NotifyAttempts, a.NotifyLastError))
+            .ToListAsync(ct);
+
+        LeadPropertyRefDto? property = null;
+        if (l.PropertyId is { } pid)
+        {
+            property = await _db.Properties.AsNoTracking().Where(p => p.Id == pid)
+                .Select(p => new LeadPropertyRefDto(p.Id, p.Title)).FirstOrDefaultAsync(ct);
+        }
+
+        return new AdminLeadDetailDto(
+            l.Id, l.ReferenceCode, l.Kind, l.FullName, l.PhoneE164, l.PreferredContact, l.Email, l.ContactTime,
+            l.GovernorateId, l.DistrictId, l.NeighborhoodId, l.PropertyTypeId, l.BudgetMin, l.BudgetMax, l.CurrencyCode,
+            l.Details, l.PersonsCount, l.RentMonths, l.Status, l.UserId != null, l.MarketingConsent, l.CreatedAt,
+            l.DistributedAt, l.DistributionRounds, property, offices);
+    }
+
+    public async Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default)
+    {
+        var since = nowUtc.AddDays(-days);
+        var cutoff = nowUtc.AddHours(-_options.Value.UnhandledAfterHours);
+
+        var leads = _db.PublicLeads.AsNoTracking().Where(l => l.CreatedAt >= since);
+        var lead = await leads.GroupBy(l => 1).Select(g => new
+        {
+            Total = g.Count(),
+            Buy = g.Count(l => l.Kind == LeadKind.Buy),
+            Rent = g.Count(l => l.Kind == LeadKind.Rent),
+            Account = g.Count(l => l.UserId != null),
+            NoOffice = g.Count(l => l.Status == LeadStatus.NoEligibleOffice),
+        }).FirstOrDefaultAsync(ct);
+
+        var unhandled = await leads.CountAsync(l => l.CreatedAt < cutoff
+            && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null), ct);
+
+        var assignments = _db.LeadAssignments.AsNoTracking().Where(a => a.CreatedAt >= since);
+        var asg = await assignments.GroupBy(a => 1).Select(g => new
+        {
+            Total = g.Count(),
+            Viewed = g.Count(a => a.ViewedAt != null),
+            Contacted = g.Count(a => a.FirstContactedAt != null),
+            Completed = g.Count(a => a.Status == LeadAssignmentStatus.Completed),
+        }).FirstOrDefaultAsync(ct);
+
+        var avgMinutes = await assignments.Where(a => a.FirstContactedAt != null)
+            .Select(a => (double?)(a.FirstContactedAt!.Value - a.CreatedAt).TotalMinutes).AverageAsync(ct);
+
+        var byGovRows = await leads.GroupBy(l => l.GovernorateId)
+            .Select(g => new { Gov = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count).Take(20).ToListAsync(ct);
+        var byGov = byGovRows.Select(x => new AdminLeadCountByPlaceDto(x.Gov, x.Count)).ToList();
+
+        var total = asg?.Total ?? 0;
+        return new AdminLeadStatsDto(
+            days, lead?.Total ?? 0, lead?.Buy ?? 0, lead?.Rent ?? 0, lead?.Account ?? 0, (lead?.Total ?? 0) - (lead?.Account ?? 0),
+            lead?.NoOffice ?? 0, unhandled, total, asg?.Viewed ?? 0, asg?.Contacted ?? 0, asg?.Completed ?? 0,
+            total == 0 ? 0 : Math.Round((double)(asg!.Viewed) / total, 4),
+            total == 0 ? 0 : Math.Round((double)(asg!.Contacted) / total, 4),
+            avgMinutes is null ? null : Math.Round(avgMinutes.Value, 1), byGov);
+    }
+
+    public async Task<PagedResult<AdminOfficeLeadPerformanceDto>> AdminOfficesAsync(
+        string? search, bool blockedOnly, int page, int pageSize, CancellationToken ct = default)
+    {
+        var q = _db.Agencies.AsNoTracking().Where(a => a.IsActive || a.LeadsBlockedAt != null);
+        if (blockedOnly) q = q.Where(a => a.LeadsBlockedAt != null);
+        if (search is not null)
+        {
+            var like = $"%{EscapeLike(search)}%";
+            q = q.Where(a => EF.Functions.ILike(a.Name, like, LikeEscape));
+        }
+
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(a => _db.LeadAssignments.Count(x => x.AgencyId == a.Id)).ThenBy(a => a.Name)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(a => new
+            {
+                a.Id,
+                a.Name,
+                a.GovernorateId,
+                a.LeadsBlockedAt,
+                a.LeadsBlockedReason,
+                a.AcceptsBuyLeads,
+                a.AcceptsRentLeads,
+                Assigned = _db.LeadAssignments.Count(x => x.AgencyId == a.Id),
+                Viewed = _db.LeadAssignments.Count(x => x.AgencyId == a.Id && x.ViewedAt != null),
+                Contacted = _db.LeadAssignments.Count(x => x.AgencyId == a.Id && x.FirstContactedAt != null),
+                Completed = _db.LeadAssignments.Count(x => x.AgencyId == a.Id && x.Status == LeadAssignmentStatus.Completed),
+                Avg = _db.LeadAssignments.Where(x => x.AgencyId == a.Id && x.FirstContactedAt != null)
+                    .Average(x => (double?)(x.FirstContactedAt!.Value - x.CreatedAt).TotalMinutes),
+            })
+            .ToListAsync(ct);
+
+        var items = rows.Select(r => new AdminOfficeLeadPerformanceDto(
+            r.Id, r.Name, r.GovernorateId, r.Assigned, r.Viewed, r.Contacted, r.Completed,
+            r.Assigned == 0 ? 0 : Math.Round((double)r.Contacted / r.Assigned, 4),
+            r.Avg is null ? null : Math.Round(r.Avg.Value, 1),
+            r.LeadsBlockedAt != null, r.LeadsBlockedReason, r.LeadsBlockedAt, r.AcceptsBuyLeads, r.AcceptsRentLeads)).ToList();
+
+        return new PagedResult<AdminOfficeLeadPerformanceDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+    }
+
+    private static string EscapeLike(string value)
+        => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+}

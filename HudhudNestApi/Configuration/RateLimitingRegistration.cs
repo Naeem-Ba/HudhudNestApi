@@ -92,6 +92,18 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Buy/rent request without an account: an honest visitor sends one or two; ten an hour per address is generous.
+            options.AddPolicy("public-lead-submit", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromHours(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             // Newsletter double opt-in request, confirmation and unsubscribe (public, token-bound). Generous enough
             // for a person clicking a link twice, tight enough that the form cannot be used to mail-bomb an address.
             options.AddPolicy("newsletter-public", httpContext =>

@@ -15,6 +15,9 @@ internal static class RedisRateLimitingDefaults
             ["contact"] = Policy(5, TimeSpan.FromHours(1)),
             // Landing-page waitlist / lead capture — same cadence as "contact".
             ["leads-submit"] = Policy(5, TimeSpan.FromHours(1)),
+            // Buy/rent request from a visitor without an account (POST /api/public-leads). The handler adds per-client and
+            // per-phone caps and a human check on repeats; this is the outer per-address bound.
+            ["public-lead-submit"] = Policy(10, TimeSpan.FromHours(1)),
             // Newsletter double opt-in, confirmation and unsubscribe.
             ["newsletter-public"] = Policy(10, TimeSpan.FromHours(1)),
             // Landing-page willingness-to-pay survey — same cadence as "leads-submit".

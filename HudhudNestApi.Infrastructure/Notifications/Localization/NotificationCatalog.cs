@@ -347,6 +347,15 @@ public static partial class NotificationCatalog
             "The Founding Office badge was withdrawn from your office \"{office}\". Your office, listings and ratings are unchanged. Contact the team with any questions.",
             "Das Abzeichen „Gründungsbüro“ wurde Ihrem Büro „{office}“ entzogen. Ihr Büro, Ihre Anzeigen und Bewertungen bleiben unverändert. Bei Fragen wenden Sie sich an das Team."),
 
+        // A new buy/rent request for the office. No personal data of the visitor and no place name (place names have no
+        // per-language form here): only the kind and the reference, which the office dashboard resolves.
+        ["msg.lead_received"] = new(
+            "وصل مكتبكم «{office}» طلب جديد ({kind}). الرقم المرجعي: {ref}. افتحوا الطلب من لوحة المكتب للتواصل مع صاحبه.",
+            "Your office \"{office}\" received a new request ({kind}). Reference: {ref}. Open it in the office dashboard to contact the requester.",
+            "Ihr Büro „{office}“ hat eine neue Anfrage ({kind}) erhalten. Referenz: {ref}. Öffnen Sie sie im Büro-Dashboard, um den Anfragenden zu kontaktieren."),
+        ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
+        ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
+
         // ---- contact form ----
         // Tells the admins a message arrived; the message itself is in the admin contact list.
         ["msg.contact_message_received"] = new(

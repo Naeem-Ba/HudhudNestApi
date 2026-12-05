@@ -66,4 +66,6 @@ public static class BackgroundJobLockKeys
     public const long ComplianceRetention = 20261113_1022;
 
     public const long AiRetention = 20261117_1023;
+
+    public const long LeadNotificationSweep = 20261205_1024;
 }

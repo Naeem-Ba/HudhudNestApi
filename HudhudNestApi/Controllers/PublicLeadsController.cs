@@ -1,0 +1,43 @@
+using System.Security.Claims;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using HudhudNestApi.Application.Leads;
+
+namespace HudhudNestApi.Controllers;
+
+/// <summary>
+/// A buy or rent request from a visitor who is not signed in (a signed-in visitor's request is simply linked to the
+/// account). It is the only anonymous write of the leads system, so it is limited three ways: this endpoint's rate limit,
+/// per-client and per-phone caps inside the handler, and a human check that is demanded only on repeated use.
+/// The answer carries the reference number and nothing else: no data of the request, of the offices or of other visitors.
+/// </summary>
+[ApiController]
+[Route("api/public-leads")]
+public sealed class PublicLeadsController : ControllerBase
+{
+    private readonly ISender _sender;
+
+    public PublicLeadsController(ISender sender) => _sender = sender;
+
+    [HttpPost]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-lead-submit")]
+    [ProducesResponseType(typeof(PublicLeadResultDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(PublicLeadResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status428PreconditionRequired)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Submit([FromBody] SubmitPublicLeadRequest request, CancellationToken ct)
+    {
+        if (request is null) return BadRequest(new { message = "Request body is required." });
+
+        Guid? userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        var result = await _sender.Send(
+            new SubmitPublicLeadCommand(request, userId, HttpContext.Connection.RemoteIpAddress?.ToString()), ct);
+
+        // 200 for a repeat of an earlier submit (same form retried), 201 for a new request.
+        return result.Duplicate ? Ok(result) : StatusCode(StatusCodes.Status201Created, result);
+    }
+}

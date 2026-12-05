@@ -1,0 +1,194 @@
+using System.Text.Json;
+using FluentValidation;
+using MediatR;
+using HudhudNestApi.Application.Agencies.Interfaces;
+using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Domain.Audit.Constants;
+using HudhudNestApi.Domain.Leads;
+
+namespace HudhudNestApi.Application.Leads;
+
+// Every admin lead request is authorised on the controller class (Role Admin); the acting admin comes from the token.
+
+public sealed record GetAdminLeadsQuery(AdminLeadFilter Filter) : IRequest<PagedResult<AdminLeadListItemDto>>;
+
+public sealed class GetAdminLeadsQueryHandler : IRequestHandler<GetAdminLeadsQuery, PagedResult<AdminLeadListItemDto>>
+{
+    private readonly ILeadReader _reader;
+    public GetAdminLeadsQueryHandler(ILeadReader reader) => _reader = reader;
+
+    public Task<PagedResult<AdminLeadListItemDto>> Handle(GetAdminLeadsQuery request, CancellationToken ct)
+    {
+        var f = request.Filter;
+        return _reader.ListForAdminAsync(f with
+        {
+            Page = Math.Max(1, f.Page),
+            PageSize = Math.Clamp(f.PageSize, 1, 100),
+            Reference = string.IsNullOrWhiteSpace(f.Reference) ? null : f.Reference.Trim().ToUpperInvariant()
+        }, DateTime.UtcNow, ct);
+    }
+}
+
+public sealed record GetAdminLeadQuery(Guid LeadId) : IRequest<AdminLeadDetailDto>;
+
+public sealed class GetAdminLeadQueryHandler : IRequestHandler<GetAdminLeadQuery, AdminLeadDetailDto>
+{
+    private readonly ILeadReader _reader;
+    public GetAdminLeadQueryHandler(ILeadReader reader) => _reader = reader;
+
+    public async Task<AdminLeadDetailDto> Handle(GetAdminLeadQuery request, CancellationToken ct)
+        => await _reader.AdminDetailAsync(request.LeadId, ct) ?? throw new NotFoundException("الطلب غير موجود.");
+}
+
+public sealed record GetAdminLeadStatsQuery(int Days) : IRequest<AdminLeadStatsDto>;
+
+public sealed class GetAdminLeadStatsQueryHandler : IRequestHandler<GetAdminLeadStatsQuery, AdminLeadStatsDto>
+{
+    private readonly ILeadReader _reader;
+    public GetAdminLeadStatsQueryHandler(ILeadReader reader) => _reader = reader;
+
+    public Task<AdminLeadStatsDto> Handle(GetAdminLeadStatsQuery request, CancellationToken ct)
+        => _reader.AdminStatsAsync(Math.Clamp(request.Days, 1, 365), DateTime.UtcNow, ct);
+}
+
+public sealed record GetAdminLeadOfficesQuery(string? Search, bool BlockedOnly, int Page, int PageSize) : IRequest<PagedResult<AdminOfficeLeadPerformanceDto>>;
+
+public sealed class GetAdminLeadOfficesQueryHandler : IRequestHandler<GetAdminLeadOfficesQuery, PagedResult<AdminOfficeLeadPerformanceDto>>
+{
+    private readonly ILeadReader _reader;
+    public GetAdminLeadOfficesQueryHandler(ILeadReader reader) => _reader = reader;
+
+    public Task<PagedResult<AdminOfficeLeadPerformanceDto>> Handle(GetAdminLeadOfficesQuery request, CancellationToken ct)
+        => _reader.AdminOfficesAsync(
+            string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim(), request.BlockedOnly,
+            Math.Max(1, request.Page), Math.Clamp(request.PageSize, 1, 100), ct);
+}
+
+/// <summary>
+/// Sends an existing lead to more offices. With explicit offices they are added as Manual; otherwise the normal rule picks
+/// the next best offices, never one that already has the lead. The lead stays one record; only assignments are added.
+/// </summary>
+public sealed record RedistributeLeadCommand(Guid LeadId, IReadOnlyList<Guid>? AgencyIds, int? ExtraCount, Guid AdminUserId, string? IpAddress)
+    : IRequest<RedistributeLeadResultDto>;
+
+public sealed class RedistributeLeadCommandHandler : IRequestHandler<RedistributeLeadCommand, RedistributeLeadResultDto>
+{
+    private readonly ILeadRepository _leads;
+    private readonly IAgencyRepository _agencies;
+    private readonly ILeadOfficeMatcher _matcher;
+    private readonly LeadDistributionService _distribution;
+    private readonly LeadNotificationDispatcher _notifier;
+    private readonly IUnitOfWork _uow;
+    private readonly IAuditLogService _audit;
+
+    public RedistributeLeadCommandHandler(
+        ILeadRepository leads, IAgencyRepository agencies, ILeadOfficeMatcher matcher, LeadDistributionService distribution,
+        LeadNotificationDispatcher notifier, IUnitOfWork uow, IAuditLogService audit)
+    {
+        _leads = leads; _agencies = agencies; _matcher = matcher; _distribution = distribution; _notifier = notifier; _uow = uow; _audit = audit;
+    }
+
+    public async Task<RedistributeLeadResultDto> Handle(RedistributeLeadCommand request, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        PublicLead lead;
+        int added;
+
+        await _uow.BeginTransactionAsync(ct);
+        try
+        {
+            lead = await _leads.GetLeadForUpdateAsync(request.LeadId, ct) ?? throw new NotFoundException("الطلب غير موجود.");
+            // One redistribution per lead at a time, so two admins cannot add the same office twice.
+            await _uow.AcquireAdvisoryLockAsync(BitConverter.ToInt64(lead.Id.ToByteArray(), 0) ^ 0x4C45_4144, ct);
+
+            var assigned = (await _leads.GetAssignedAgencyIdsAsync(lead.Id, ct)).ToHashSet();
+
+            if (request.AgencyIds is { Count: > 0 })
+            {
+                added = 0;
+                var rank = assigned.Count + 1;
+                var round = lead.DistributionRounds + 1;
+                foreach (var agencyId in request.AgencyIds.Distinct())
+                {
+                    if (assigned.Contains(agencyId)) continue;
+                    var agency = await _agencies.GetByIdAsync(agencyId, ct) ?? throw new NotFoundException("مكتب غير موجود.");
+                    if (!agency.IsActive || agency.LeadsBlocked)
+                        throw new ConflictException("لا يمكن إرسال الطلب إلى مكتب غير نشط أو موقوف الاستقبال.", "OFFICE_NOT_ELIGIBLE");
+                    await _leads.AddAssignmentAsync(LeadAssignment.Create(lead.Id, agencyId, LeadMatchLevel.Manual, rank++, round, request.AdminUserId, now), ct);
+                    added++;
+                }
+                lead.MarkDistributed(added, now);
+            }
+            else
+            {
+                added = await _distribution.DistributeAsync(lead, assigned, Math.Clamp(request.ExtraCount ?? 3, 1, 20), request.AdminUserId, now, ct);
+            }
+
+            await _uow.SaveChangesAsync(ct);
+            await _uow.CommitTransactionAsync(ct);
+        }
+        catch
+        {
+            await _uow.RollbackTransactionAsync(ct);
+            throw;
+        }
+
+        await _audit.LogAsync(request.AdminUserId, AuditActions.LeadRedistributedByAdmin, request.IpAddress, null,
+            JsonSerializer.Serialize(new { leadId = lead.Id, added, manual = request.AgencyIds is { Count: > 0 } }), ct);
+        await _notifier.DispatchForLeadAsync(lead.Id, ct);
+        return new RedistributeLeadResultDto(lead.Id, added, lead.Status);
+    }
+}
+
+public sealed record BlockOfficeLeadsCommand(Guid AgencyId, string? Reason, Guid AdminUserId, string? IpAddress) : IRequest;
+
+public sealed class BlockOfficeLeadsCommandValidator : AbstractValidator<BlockOfficeLeadsCommand>
+{
+    public BlockOfficeLeadsCommandValidator()
+    {
+        RuleFor(x => x.Reason).Must(r => !string.IsNullOrWhiteSpace(r)).WithMessage("سبب إيقاف الاستقبال مطلوب.").WithErrorCode("REASON_REQUIRED")
+            .Must(r => r is null || r.Trim().Length <= 500).WithMessage("السبب طويل جدًا.").WithErrorCode("REASON_TOO_LONG");
+    }
+}
+
+public sealed class BlockOfficeLeadsCommandHandler : IRequestHandler<BlockOfficeLeadsCommand>
+{
+    private readonly IAgencyRepository _agencies;
+    private readonly IUnitOfWork _uow;
+    private readonly IAuditLogService _audit;
+
+    public BlockOfficeLeadsCommandHandler(IAgencyRepository agencies, IUnitOfWork uow, IAuditLogService audit)
+    { _agencies = agencies; _uow = uow; _audit = audit; }
+
+    public async Task Handle(BlockOfficeLeadsCommand request, CancellationToken ct)
+    {
+        var agency = await _agencies.GetByIdAsync(request.AgencyId, ct) ?? throw new NotFoundException("المكتب غير موجود.");
+        agency.BlockLeads(request.Reason!, request.AdminUserId, DateTime.UtcNow);
+        await _uow.SaveChangesAsync(ct);
+        await _audit.LogAsync(request.AdminUserId, AuditActions.LeadOfficeBlockedByAdmin, request.IpAddress, null,
+            JsonSerializer.Serialize(new { agencyId = agency.Id }), ct);
+    }
+}
+
+public sealed record UnblockOfficeLeadsCommand(Guid AgencyId, Guid AdminUserId, string? IpAddress) : IRequest;
+
+public sealed class UnblockOfficeLeadsCommandHandler : IRequestHandler<UnblockOfficeLeadsCommand>
+{
+    private readonly IAgencyRepository _agencies;
+    private readonly IUnitOfWork _uow;
+    private readonly IAuditLogService _audit;
+
+    public UnblockOfficeLeadsCommandHandler(IAgencyRepository agencies, IUnitOfWork uow, IAuditLogService audit)
+    { _agencies = agencies; _uow = uow; _audit = audit; }
+
+    public async Task Handle(UnblockOfficeLeadsCommand request, CancellationToken ct)
+    {
+        var agency = await _agencies.GetByIdAsync(request.AgencyId, ct) ?? throw new NotFoundException("المكتب غير موجود.");
+        agency.UnblockLeads(DateTime.UtcNow);
+        await _uow.SaveChangesAsync(ct);
+        await _audit.LogAsync(request.AdminUserId, AuditActions.LeadOfficeUnblockedByAdmin, request.IpAddress, null,
+            JsonSerializer.Serialize(new { agencyId = agency.Id }), ct);
+    }
+}

@@ -247,6 +247,18 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// A new public lead (buy/rent request) reached the office: tells the office owner. <paramref name="assignmentId"/> is
+    /// the office's own assignment (the notification opens that page); <paramref name="dedupeKey"/> makes a retry of the
+    /// same assignment a no-op. The text must not contain personal data of the visitor.
+    /// </summary>
+    Task NotifyLeadReceivedAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid assignmentId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Audit D-02: tells an office member what the administrator decided about one of its investment projects.
     /// <paramref name="type"/> must be one of the three InvestmentOffice types; <paramref name="dedupeKey"/> makes a
     /// retry of the same decision a no-op.
