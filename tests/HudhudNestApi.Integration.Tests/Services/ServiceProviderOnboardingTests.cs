@@ -498,6 +498,7 @@ public sealed class ServiceProviderOnboardingTests : IAsyncLifetime
 
         public Task NotifyNewMessageAsync(Guid recipientId, Guid senderId, string senderName, Guid messageId, Guid propertyId, CancellationToken ct = default) => Boom();
         public Task NotifyListingReportAsync(Guid recipientId, NotificationType type, NotificationText message, Guid reportId, Guid? propertyId, string dedupeKey, CancellationToken ct = default) => Boom();
+        public Task NotifyFoundingOfficeAsync(Guid recipientId, NotificationType type, NotificationText message, Guid agencyId, string dedupeKey, CancellationToken ct = default) => Boom();
         public Task NotifyInvestmentOfficeAsync(Guid recipientId, NotificationType type, NotificationText message, Guid investmentProjectId, string dedupeKey, CancellationToken ct = default) => Boom();
         public Task NotifyInvestmentInterestAsync(Guid recipientId, NotificationText message, Guid investmentProjectId, string dedupeKey, CancellationToken ct = default) => Boom();
         public Task NotifyContactMessageAsync(Guid recipientId, NotificationText message, Guid contactMessageId, string dedupeKey, CancellationToken ct = default) => Boom();

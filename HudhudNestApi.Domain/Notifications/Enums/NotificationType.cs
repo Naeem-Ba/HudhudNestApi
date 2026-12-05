@@ -307,4 +307,12 @@ public enum NotificationType
 
     /// <summary>The office's project went live on the public investment pages.</summary>
     InvestmentOfficePublished = 84,
+
+    // ── Founding Office badge. Sent to the office owner. RelatedEntityId is the Agency id.
+
+    /// <summary>An administrator granted the office the Founding Office badge.</summary>
+    FoundingOfficeGranted = 85,
+
+    /// <summary>An administrator withdrew the badge. The notice never carries the internal reason.</summary>
+    FoundingOfficeRevoked = 86,
 }

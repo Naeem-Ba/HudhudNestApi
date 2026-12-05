@@ -338,6 +338,14 @@ public static partial class NotificationCatalog
             "نُشر مشروعكم الاستثماري '{title}' وأصبح ظاهرًا في صفحات الاستثمار.",
             "Your investment project '{title}' is now live on the investment pages.",
             "Ihr Investitionsprojekt '{title}' ist jetzt auf den Investitionsseiten sichtbar."),
+        ["msg.founding_office_granted"] = new(
+            "منحت الإدارة مكتبكم «{office}» شارة «مكتب مؤسس». تظهر الآن بجانب اسم المكتب.",
+            "The administrators granted your office \"{office}\" the Founding Office badge. It now appears next to your office name.",
+            "Die Verwaltung hat Ihrem Büro „{office}“ das Abzeichen „Gründungsbüro“ verliehen. Es erscheint jetzt neben dem Namen Ihres Büros."),
+        ["msg.founding_office_revoked"] = new(
+            "سُحبت شارة «مكتب مؤسس» من مكتبكم «{office}». مكتبكم وإعلاناتكم وتقييماتكم كما هي. للاستفسار تواصلوا مع الإدارة.",
+            "The Founding Office badge was withdrawn from your office \"{office}\". Your office, listings and ratings are unchanged. Contact the team with any questions.",
+            "Das Abzeichen „Gründungsbüro“ wurde Ihrem Büro „{office}“ entzogen. Ihr Büro, Ihre Anzeigen und Bewertungen bleiben unverändert. Bei Fragen wenden Sie sich an das Team."),
 
         // ---- contact form ----
         // Tells the admins a message arrived; the message itself is in the admin contact list.

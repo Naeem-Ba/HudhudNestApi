@@ -67,7 +67,10 @@ public sealed record AgencyDto(
     IReadOnlyList<Domain.Agencies.Profile.AgencyWorkingDay>? WorkingHours = null,
 
     /// <summary>The live listings behind <see cref="ActiveListingCount"/>, split by kind. Same source, same total.</summary>
-    HudhudNestApi.Application.Agencies.Directory.OfficeListingCountsDto? ListingCounts = null);
+    HudhudNestApi.Application.Agencies.Directory.OfficeListingCountsDto? ListingCounts = null,
+
+    /// <summary>The office holds the Founding Office badge (a plain flag; the grant details are administrator-only).</summary>
+    bool IsFoundingOffice = false);
 
 /// <summary>
 /// One social link. <c>Value</c> is an https URL on that network, except for WhatsApp, where it is a phone

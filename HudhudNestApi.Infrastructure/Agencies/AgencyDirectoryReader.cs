@@ -41,6 +41,7 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
         public int ShortStayCount { get; init; }
         public int InvestmentCount { get; init; }
         public int RatingCount { get; init; }
+        public bool IsFoundingOffice { get; init; }
 
         /// <summary>Mean of the four criteria over all ratings; null when the office has none. Computed with
         /// AVG rather than sum/count so no expression can ever divide by zero.</summary>
@@ -72,6 +73,7 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 .Count(p => p.AgencyId == a.Id && p.ListingType == ListingType.ForRentAndSale),
             ShortStayCount = OfficeListingRules.LiveShortStays(_db).Count(l => l.AgencyId == a.Id),
             InvestmentCount = OfficeListingRules.LiveInvestments(_db).Count(i => i.OfferingAgencyId == a.Id),
+            IsFoundingOffice = _db.FoundingOfficeBadges.Any(b => b.AgencyId == a.Id && b.Status == FoundingOfficeBadgeStatus.Active),
             RatingCount = _db.AgencyRatings.Count(r => r.AgencyId == a.Id),
             RatingAverage = _db.AgencyRatings
                 .Where(r => r.AgencyId == a.Id)
@@ -171,7 +173,8 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 r.Agency.CreatedAt,
                 null,
                 null,
-                new OfficeListingCountsDto(r.SaleCount, r.RentCount, r.SaleAndRentCount, r.ShortStayCount, r.InvestmentCount)));
+                new OfficeListingCountsDto(r.SaleCount, r.RentCount, r.SaleAndRentCount, r.ShortStayCount, r.InvestmentCount),
+                r.IsFoundingOffice));
 
     private sealed class NearestBranchRow
     {
@@ -359,8 +362,13 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                 r.Agency.LogoUrl,
                 r.Agency.VerificationStatus == AgencyVerificationStatus.Verified,
                 Math.Round(r.RatingAverage ?? 0, 1),
-                r.RatingCount))
+                r.RatingCount,
+                r.IsFoundingOffice))
             .FirstOrDefaultAsync(ct);
+
+    public Task<bool> IsFoundingOfficeAsync(Guid agencyId, CancellationToken ct = default)
+        => _db.FoundingOfficeBadges.AsNoTracking()
+            .AnyAsync(b => b.AgencyId == agencyId && b.Status == FoundingOfficeBadgeStatus.Active, ct);
 
     public async Task<IReadOnlyList<AgencyBranchDto>> GetBranchesAsync(Guid agencyId, CancellationToken ct = default)
         => await _db.AgencyBranches.AsNoTracking()
@@ -427,7 +435,9 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
                owner.DisplayName ?? (owner.FirstName + " " + owner.LastName),
                _db.UserAccounts.Count(u => u.AgencyId == row.Agency.Id && !u.IsDeleted),
                row.SaleCount + row.RentCount + row.SaleAndRentCount + row.ShortStayCount + row.InvestmentCount,
-               row.Agency.CreatedAt);
+               row.Agency.CreatedAt,
+               _db.FoundingOfficeBadges.Where(b => b.AgencyId == row.Agency.Id)
+                   .Select(b => (FoundingOfficeBadgeStatus?)b.Status).FirstOrDefault());
 
     public async Task<PagedResult<AdminAgencySummaryDto>> SearchForAdminAsync(
         AdminAgencyFilter filter, CancellationToken ct = default)

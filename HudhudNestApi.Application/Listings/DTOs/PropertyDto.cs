@@ -110,6 +110,7 @@ public sealed class PropertyDto
     public string? AgencySlug { get; set; }
     public string? AgencyLogoUrl { get; set; }
     public bool? AgencyIsVerified { get; set; }
+    public bool? AgencyIsFoundingOffice { get; set; }
     public double? AgencyRatingAverage { get; set; }
     public int? AgencyRatingCount { get; set; }
 

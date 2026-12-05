@@ -41,7 +41,8 @@ public sealed class GetMyAgencyQueryHandler
 
         var dto = AgencyMapper.ToDto(agency, members, members.Count) with
         {
-            Branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken)
+            Branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken),
+            IsFoundingOffice = await _directory.IsFoundingOfficeAsync(agency.Id, cancellationToken),
         };
 
         // The owner is a member of the agency; fall back to a lookup only if the list lacks them.
