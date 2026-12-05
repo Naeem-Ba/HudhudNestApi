@@ -73,9 +73,5 @@ public interface IMediaStorageService
 
     /// <summary>A still-frame image URL for the video (its thumbnail), or null when the store cannot make one.</summary>
     string? BuildVideoPosterUrl(string publicId) => null;
-
-    Task<MediaFileResult?> GetImageAsync(
-        string imageUrl,
-        CancellationToken cancellationToken = default);
 }
 

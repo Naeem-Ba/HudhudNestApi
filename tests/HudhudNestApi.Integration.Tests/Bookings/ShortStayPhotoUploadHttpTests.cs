@@ -256,7 +256,5 @@ public sealed class ShortStayPhotoUploadHttpTests : IClassFixture<MessagingApiTe
             lock (Deleted) Deleted.Add(publicId);
             return Task.CompletedTask;
         }
-
-        public Task<MediaFileResult?> GetImageAsync(string imageUrl, CancellationToken ct = default) => Task.FromResult<MediaFileResult?>(null);
     }
 }

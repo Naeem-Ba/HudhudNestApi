@@ -311,9 +311,6 @@ public sealed class RecordingMediaStorage : IMediaStorageService
     }
 
     public Task DeleteImageAsync(string publicId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-    public Task<MediaFileResult?> GetImageAsync(string imageUrl, CancellationToken cancellationToken = default) =>
-        Task.FromResult<MediaFileResult?>(null);
 }
 
 /// <summary>
