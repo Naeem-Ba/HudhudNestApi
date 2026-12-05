@@ -173,6 +173,20 @@ public sealed class ExceptionHandlingMiddleware
                 code = "CSRF_VALIDATION_FAILED"
             });
         }
+        catch (ChallengeRequiredException ex)
+        {
+            // 428 - the request must carry a human-check token (see SubmitPublicLeadCommandHandler). No personal data here.
+            _logger.LogInformation("Verification step required: {Code}", ex.Code);
+
+            await WriteJson(context, StatusCodes.Status428PreconditionRequired, new
+            {
+                title = "Verification Required",
+                status = StatusCodes.Status428PreconditionRequired,
+                message = ex.Message,
+                code = ex.Code,
+                siteKey = ex.SiteKey
+            });
+        }
         catch (TooManyRequestsException ex)
         {
             // 429 - a data-dependent limit (e.g. messages already sent about one listing), as opposed to the

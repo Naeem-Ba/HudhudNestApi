@@ -96,6 +96,13 @@ public static class AuditActions
     public const string ServiceProviderVerificationChangedByAdmin = "ServiceProviderVerificationChangedByAdmin";
     public const string AgencyVerificationChangedByAdmin = "AgencyVerificationChangedByAdmin";
     public const string FoundingOfficeGrantedByAdmin = "FoundingOfficeGrantedByAdmin";
+
+    // -- Public leads (buy/rent requests without an account) --------------
+    public const string LeadSubmitted = "LeadSubmitted";
+    public const string LeadRedistributedByAdmin = "LeadRedistributedByAdmin";
+    public const string LeadOfficeBlockedByAdmin = "LeadOfficeBlockedByAdmin";
+    public const string LeadOfficeUnblockedByAdmin = "LeadOfficeUnblockedByAdmin";
+    public const string SocialLinkChangedByAdmin = "SocialLinkChangedByAdmin";
     public const string FoundingOfficeRevokedByAdmin = "FoundingOfficeRevokedByAdmin";
     public const string FoundingOfficeTargetChangedByAdmin = "FoundingOfficeTargetChangedByAdmin";
 

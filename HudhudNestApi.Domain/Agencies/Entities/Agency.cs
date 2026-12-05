@@ -126,6 +126,47 @@ public sealed class Agency : AuditableEntity
 
     public DateTime? ManualReviewFlaggedAt { get; private set; }
 
+    // ── Public leads (buy/rent requests without an account, 2026-12-05) ──
+    //
+    // Which kinds of request the office wants, and an administrator's stop switch. Blocking only stops NEW leads: leads
+    // already assigned stay visible to the office. Same plain flag + timestamp style as IsActive above.
+    public bool AcceptsBuyLeads { get; private set; } = true;
+
+    public bool AcceptsRentLeads { get; private set; } = true;
+
+    public DateTime? LeadsBlockedAt { get; private set; }
+
+    public string? LeadsBlockedReason { get; private set; }
+
+    public Guid? LeadsBlockedByUserId { get; private set; }
+
+    public bool LeadsBlocked => LeadsBlockedAt is not null;
+
+    public void SetLeadPreferences(bool acceptsBuy, bool acceptsRent, DateTime utcNow)
+    {
+        AcceptsBuyLeads = acceptsBuy;
+        AcceptsRentLeads = acceptsRent;
+        UpdatedAt = utcNow;
+    }
+
+    public void BlockLeads(string reason, Guid adminUserId, DateTime utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainException("سبب إيقاف استقبال الطلبات مطلوب.");
+        LeadsBlockedAt = utcNow;
+        LeadsBlockedReason = reason.Trim();
+        LeadsBlockedByUserId = adminUserId;
+        UpdatedAt = utcNow;
+    }
+
+    public void UnblockLeads(DateTime utcNow)
+    {
+        LeadsBlockedAt = null;
+        LeadsBlockedReason = null;
+        LeadsBlockedByUserId = null;
+        UpdatedAt = utcNow;
+    }
+
     // ── Administrative verification (offices directory, 2026-11-16) ──
     //
     // Only an administrator changes these, through SetVerification, which also returns the history row

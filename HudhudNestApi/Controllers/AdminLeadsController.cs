@@ -1,0 +1,86 @@
+using System.Security.Claims;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using HudhudNestApi.Application.Leads;
+using HudhudNestApi.Application.Properties.DTOs;
+using HudhudNestApi.Domain.Leads;
+using HudhudNestApi.Domain.Users.Constants;
+
+namespace HudhudNestApi.Controllers;
+
+/// <summary>
+/// Administration of public leads: the full list, one lead with the offices that got it and how each handled it, statistics,
+/// redistribution, and the per-office stop switch. Admin-only on the class; the acting admin always comes from the token.
+/// Offices' private notes are not part of any response here.
+/// </summary>
+[ApiController]
+[Route("api/admin/leads")]
+[Authorize(Roles = RoleNames.Admin)]
+public sealed class AdminLeadsController : ControllerBase
+{
+    private readonly ISender _sender;
+
+    public AdminLeadsController(ISender sender) => _sender = sender;
+
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<AdminLeadListItemDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> List(
+        [FromQuery] string? reference, [FromQuery] LeadKind? kind, [FromQuery] LeadStatus? status, [FromQuery] int? governorateId,
+        [FromQuery] int? districtId, [FromQuery] int? neighborhoodId, [FromQuery] bool? accountOnly, [FromQuery] bool unhandled = false,
+        [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
+        => Ok(await _sender.Send(new GetAdminLeadsQuery(new AdminLeadFilter(
+            reference, kind, status, governorateId, districtId, neighborhoodId, accountOnly, unhandled, Utc(from), Utc(to), page, pageSize)), ct));
+
+    [HttpGet("stats")]
+    [ProducesResponseType(typeof(AdminLeadStatsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Stats([FromQuery] int days = 30, CancellationToken ct = default)
+        => Ok(await _sender.Send(new GetAdminLeadStatsQuery(days), ct));
+
+    [HttpGet("offices")]
+    [ProducesResponseType(typeof(PagedResult<AdminOfficeLeadPerformanceDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Offices(
+        [FromQuery] string? search, [FromQuery] bool blockedOnly = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+        => Ok(await _sender.Send(new GetAdminLeadOfficesQuery(search, blockedOnly, page, pageSize), ct));
+
+    [HttpGet("{leadId:guid}")]
+    [ProducesResponseType(typeof(AdminLeadDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Detail(Guid leadId, CancellationToken ct)
+        => Ok(await _sender.Send(new GetAdminLeadQuery(leadId), ct));
+
+    [HttpPost("{leadId:guid}/redistribute")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(RedistributeLeadResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Redistribute(Guid leadId, [FromBody] RedistributeLeadRequest? body, CancellationToken ct)
+        => Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
+
+    public sealed record BlockBody(string? Reason);
+
+    [HttpPost("offices/{agencyId:guid}/block")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Block(Guid agencyId, [FromBody] BlockBody body, CancellationToken ct)
+    {
+        await _sender.Send(new BlockOfficeLeadsCommand(agencyId, body?.Reason, AdminId(), Ip()), ct);
+        return NoContent();
+    }
+
+    [HttpPost("offices/{agencyId:guid}/unblock")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Unblock(Guid agencyId, CancellationToken ct)
+    {
+        await _sender.Send(new UnblockOfficeLeadsCommand(agencyId, AdminId(), Ip()), ct);
+        return NoContent();
+    }
+
+    private static DateTime? Utc(DateTime? value) => value is null ? null : DateTime.SpecifyKind(value.Value.ToUniversalTime(), DateTimeKind.Utc);
+
+    private string? Ip() => HttpContext.Connection.RemoteIpAddress?.ToString();
+
+    private Guid AdminId()
+        => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : throw new UnauthorizedAccessException();
+}

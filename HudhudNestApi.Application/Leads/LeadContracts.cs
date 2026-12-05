@@ -1,0 +1,119 @@
+using HudhudNestApi.Domain.Leads;
+
+namespace HudhudNestApi.Application.Leads;
+
+/// <summary>Body of POST /api/public-leads. Everything is validated again on the server.</summary>
+public sealed class SubmitPublicLeadRequest
+{
+    /// <summary>Generated once per form (a GUID or similar, 16-64 chars) and reused by retries.</summary>
+    public string? IdempotencyKey { get; set; }
+    public LeadKind Kind { get; set; }
+    public string? FullName { get; set; }
+
+    /// <summary>Country dial code such as "+963" or "963".</summary>
+    public string? PhoneCountryCode { get; set; }
+
+    /// <summary>The national number, with or without spaces and a leading zero.</summary>
+    public string? Phone { get; set; }
+    public LeadPreferredContact PreferredContact { get; set; } = LeadPreferredContact.Phone;
+    public string? Email { get; set; }
+    public LeadContactTime ContactTime { get; set; }
+    public int? GovernorateId { get; set; }
+    public int? DistrictId { get; set; }
+    public int? NeighborhoodId { get; set; }
+    public Guid? PropertyId { get; set; }
+    public int? PropertyTypeId { get; set; }
+    public decimal? BudgetMin { get; set; }
+    public decimal? BudgetMax { get; set; }
+    public string? CurrencyCode { get; set; }
+    public string? Details { get; set; }
+    public int? PersonsCount { get; set; }
+    public int? RentMonths { get; set; }
+    public string? Language { get; set; }
+
+    /// <summary>Must be true: consent to use the contact data to process and follow up the request.</summary>
+    public bool PrivacyConsent { get; set; }
+
+    /// <summary>Optional; never required.</summary>
+    public bool MarketingConsent { get; set; }
+
+    /// <summary>Hidden trap field: a real person never fills it.</summary>
+    public string? Website { get; set; }
+
+    /// <summary>Milliseconds between showing the form and sending it.</summary>
+    public int? FillMilliseconds { get; set; }
+
+    /// <summary>Challenge token (Cloudflare Turnstile), only needed after a 428 response.</summary>
+    public string? ChallengeToken { get; set; }
+}
+
+public sealed record PublicLeadResultDto(string ReferenceCode, bool Duplicate);
+
+public sealed record OfficeLeadFilter(
+    LeadAssignmentStatus? Status, LeadKind? Kind, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
+    DateTime? FromUtc, DateTime? ToUtc, string? Search, int Page, int PageSize);
+
+public sealed record OfficeLeadListItemDto(
+    Guid AssignmentId, string ReferenceCode, LeadKind Kind, string CustomerName, LeadPreferredContact PreferredContact,
+    int? GovernorateId, int? DistrictId, int? NeighborhoodId, decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode,
+    LeadAssignmentStatus Status, DateTime ReceivedAt, Guid? PropertyId);
+
+public sealed record OfficeLeadStatsDto(
+    int Total, int New, int Viewed, int Contacted, int InProgress, int Completed, int ClosedNoResult);
+
+public sealed record LeadPropertyRefDto(Guid Id, string Title);
+
+public sealed record OfficeLeadNoteDto(Guid Id, string Text, LeadContactOutcome Outcome, DateTime CreatedAt, bool IsMine);
+
+public sealed record OfficeLeadHistoryDto(LeadAssignmentStatus From, LeadAssignmentStatus To, LeadContactOutcome Outcome, DateTime At);
+
+/// <summary>
+/// One request as the assigned office sees it. Other offices are reduced to a count (policy of version 1: names of
+/// competing offices are not shared). Internal notes are this office's own and never leave it.
+/// </summary>
+public sealed record OfficeLeadDetailDto(
+    Guid AssignmentId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, LeadPreferredContact PreferredContact,
+    string? Email, LeadContactTime ContactTime, int? GovernorateId, int? DistrictId, int? NeighborhoodId, int? PropertyTypeId,
+    decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
+    LeadAssignmentStatus Status, LeadContactOutcome LastOutcome, DateTime ReceivedAt, DateTime? ViewedAt, DateTime? FirstContactedAt,
+    LeadPropertyRefDto? Property, int OtherOfficesCount, bool IsAccountRequest,
+    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History);
+
+public sealed record AdminLeadFilter(
+    string? Reference, LeadKind? Kind, LeadStatus? Status, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
+    bool? AccountOnly, bool Unhandled, DateTime? FromUtc, DateTime? ToUtc, int Page, int PageSize);
+
+public sealed record AdminLeadListItemDto(
+    Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, int? GovernorateId, int? DistrictId,
+    int? NeighborhoodId, LeadStatus Status, bool IsAccountRequest, DateTime CreatedAt, int OfficesCount, int ViewedCount,
+    int ContactedCount, int Rounds, bool IsUnhandled);
+
+public sealed record AdminLeadOfficeDto(
+    Guid AssignmentId, Guid AgencyId, string AgencyName, LeadAssignmentStatus Status, LeadMatchLevel MatchLevel, int Rank, int Round,
+    DateTime AssignedAt, DateTime? ViewedAt, DateTime? FirstContactedAt, DateTime? NotifiedAt, int NotifyAttempts, string? NotifyLastError);
+
+public sealed record AdminLeadDetailDto(
+    Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, LeadPreferredContact PreferredContact,
+    string? Email, LeadContactTime ContactTime, int? GovernorateId, int? DistrictId, int? NeighborhoodId, int? PropertyTypeId,
+    decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
+    LeadStatus Status, bool IsAccountRequest, bool MarketingConsent, DateTime CreatedAt, DateTime? DistributedAt, int Rounds,
+    LeadPropertyRefDto? Property, IReadOnlyList<AdminLeadOfficeDto> Offices);
+
+public sealed record AdminLeadCountByPlaceDto(int? GovernorateId, int Count);
+
+public sealed record AdminLeadStatsDto(
+    int Days, int TotalLeads, int BuyLeads, int RentLeads, int AccountLeads, int AnonymousLeads, int NoEligibleOffice, int Unhandled,
+    int Assignments, int Viewed, int Contacted, int Completed, double ViewRate, double ContactRate, double? AvgFirstContactMinutes,
+    IReadOnlyList<AdminLeadCountByPlaceDto> ByGovernorate);
+
+public sealed record AdminOfficeLeadPerformanceDto(
+    Guid AgencyId, string AgencyName, int? GovernorateId, int Assigned, int Viewed, int Contacted, int Completed, double ContactRate,
+    double? AvgFirstContactMinutes, bool Blocked, string? BlockedReason, DateTime? BlockedAt, bool AcceptsBuy, bool AcceptsRent);
+
+public sealed record RedistributeLeadRequest(IReadOnlyList<Guid>? AgencyIds, int? ExtraCount);
+
+public sealed record RedistributeLeadResultDto(Guid LeadId, int Added, LeadStatus Status);
+
+public sealed record CoverageAreaDto(Guid Id, int GovernorateId, int? DistrictId);
+
+public sealed record OfficeLeadSettingsDto(bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage);

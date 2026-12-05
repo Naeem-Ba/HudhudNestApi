@@ -460,6 +460,30 @@ public sealed class NotificationService : INotificationService
             recipientId, type, agencyId);
     }
 
+    public async Task NotifyLeadReceivedAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid assignmentId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(assignmentId, "Assignment id is required.", nameof(assignmentId));
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, NotificationType.LeadReceived,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                relatedEntityId: assignmentId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Lead notification created. RecipientId={RecipientId}, AssignmentId={AssignmentId}",
+            recipientId, assignmentId);
+    }
+
     public async Task NotifyInvestmentOfficeAsync(
         Guid recipientId,
         NotificationType type,

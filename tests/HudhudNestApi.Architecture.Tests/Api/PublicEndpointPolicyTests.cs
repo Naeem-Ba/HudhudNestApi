@@ -62,6 +62,11 @@ public sealed class PublicEndpointPolicyTests
             "PhonePasswordAuthController.VerifyReset",
             "PhonePasswordAuthController.ConfirmReset",
             "CsrfController.GetCsrfToken",
+            // Public buy/rent requests without an account: rate limited ("public-lead-submit"), honeypot + minimum fill
+            // time + per-client and per-phone limits, optional Turnstile challenge, idempotency key, no PII in responses.
+            "PublicLeadsController.Submit",
+            // Footer social links: only active, admin-entered, normalised https links; nothing personal.
+            "SiteSocialLinksController.GetPublic",
             // Browser CSP violation reports (QA phase 17, P17-D05): the browser sends them without credentials. Rate
             // limited ("csp-report"), body capped at 8 KB, only whitelisted fields are logged, nothing is stored.
             "CspReportController.Report",

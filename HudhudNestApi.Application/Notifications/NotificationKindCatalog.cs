@@ -120,6 +120,8 @@ public static class NotificationKindCatalog
         [NotificationType.InvestmentOfficePublished] = new(Agency, NotificationPriority.Normal, "agency-investment", true),
         [NotificationType.FoundingOfficeGranted] = new(Agency, NotificationPriority.Normal, "agency", true),
         [NotificationType.FoundingOfficeRevoked] = new(Agency, NotificationPriority.High, "agency", true),
+        // A new request for the office: operational, so not switchable. Opens the office's lead page.
+        [NotificationType.LeadReceived] = new(Agency, NotificationPriority.High, "office-lead", true),
         // Admin-only, like the two notices above.
         [NotificationType.ContactMessageReceived] = new(Account, NotificationPriority.Normal, "admin-contact", true),
         // Money and plan events are never switchable: the user paid by hand and must hear what became of it.

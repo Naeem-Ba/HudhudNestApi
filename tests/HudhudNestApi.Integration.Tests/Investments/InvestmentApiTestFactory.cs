@@ -51,6 +51,13 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
         _configureServices = configureServices;
     }
 
+    /// <summary>Both: extra configuration and a replaced service (for example a stand-in challenge verifier).</summary>
+    internal InvestmentApiTestFactory(IReadOnlyDictionary<string, string?> extraConfiguration, Action<IServiceCollection> configureServices)
+        : this(extraConfiguration)
+    {
+        _configureServices = configureServices;
+    }
+
     /// <summary>Lets a test class switch a feature on (for example Payments:Enabled) without touching the shared defaults.</summary>
     internal InvestmentApiTestFactory(IReadOnlyDictionary<string, string?>? extraConfiguration)
     {

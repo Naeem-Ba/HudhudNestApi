@@ -105,6 +105,12 @@ public sealed class AppDbContext
     public DbSet<FoundingOfficeBadge> FoundingOfficeBadges => Set<FoundingOfficeBadge>();
     public DbSet<FoundingOfficeEvent> FoundingOfficeEvents => Set<FoundingOfficeEvent>();
     public DbSet<FoundingOfficeRegionalTarget> FoundingOfficeRegionalTargets => Set<FoundingOfficeRegionalTarget>();
+    public DbSet<HudhudNestApi.Domain.Leads.PublicLead> PublicLeads => Set<HudhudNestApi.Domain.Leads.PublicLead>();
+    public DbSet<HudhudNestApi.Domain.Leads.LeadAssignment> LeadAssignments => Set<HudhudNestApi.Domain.Leads.LeadAssignment>();
+    public DbSet<HudhudNestApi.Domain.Leads.LeadAssignmentNote> LeadAssignmentNotes => Set<HudhudNestApi.Domain.Leads.LeadAssignmentNote>();
+    public DbSet<HudhudNestApi.Domain.Leads.LeadStatusEvent> LeadStatusEvents => Set<HudhudNestApi.Domain.Leads.LeadStatusEvent>();
+    public DbSet<HudhudNestApi.Domain.Leads.AgencyCoverageArea> AgencyCoverageAreas => Set<HudhudNestApi.Domain.Leads.AgencyCoverageArea>();
+    public DbSet<HudhudNestApi.Domain.Site.SiteSocialLink> SiteSocialLinks => Set<HudhudNestApi.Domain.Site.SiteSocialLink>();
     public DbSet<Currency> Currencies => Set<Currency>();
     public DbSet<Governorate> Governorates => Set<Governorate>();
     public DbSet<District> Districts => Set<District>();

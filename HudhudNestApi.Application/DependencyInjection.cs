@@ -58,6 +58,9 @@ public static class DependencyInjection
         services.AddScoped<Investments.Services.AgencyInvestmentAccess>();
         services.AddScoped<Investments.Services.InvestmentOfficeNotifier>();
         services.AddScoped<Agencies.Founding.FoundingOfficeNotifier>();
+        services.AddScoped<Leads.LeadDistributionService>();
+        services.AddScoped<Leads.LeadNotificationDispatcher>();
+        services.AddScoped<Leads.LeadOfficeResolver>();
         services.AddScoped<Investments.Services.InvestmentWatcherNotifier>();
         services.AddScoped<Contact.Services.ContactMessageNotifier>();
         services.AddScoped<Plans.Services.BillingNotifier>();

@@ -47,6 +47,13 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         builder.Property(a => a.LicenseNumber)
             .HasMaxLength(120);
 
+        // Public leads: which request kinds the office accepts, and the administrator's stop switch.
+        builder.Property(a => a.AcceptsBuyLeads).IsRequired().HasDefaultValue(true);
+        builder.Property(a => a.AcceptsRentLeads).IsRequired().HasDefaultValue(true);
+        builder.Property(a => a.LeadsBlockedReason).HasMaxLength(500);
+        builder.HasOne<UserAccount>().WithMany().HasForeignKey(a => a.LeadsBlockedByUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => a.LeadsBlockedByUserId).HasDatabaseName("IX_Agencies_LeadsBlockedByUserId");
+
         // Stage 8 (Admin Dashboard) — manual-review flag. See Agency.FlagForManualReview's
         // own doc comment for why this lives directly on Agency instead of a new table.
         builder.Property(a => a.RequiresManualReview)
