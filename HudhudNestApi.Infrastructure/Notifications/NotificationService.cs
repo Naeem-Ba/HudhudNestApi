@@ -432,6 +432,34 @@ public sealed class NotificationService : INotificationService
             investmentProjectId);
     }
 
+    public async Task NotifyFoundingOfficeAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid agencyId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(agencyId, "Agency id is required.", nameof(agencyId));
+
+        if (type is not (NotificationType.FoundingOfficeGranted or NotificationType.FoundingOfficeRevoked))
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Not a founding office notification type.");
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, type,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                relatedEntityId: agencyId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Founding office notification created. RecipientId={RecipientId}, Type={Type}, AgencyId={AgencyId}",
+            recipientId, type, agencyId);
+    }
+
     public async Task NotifyInvestmentOfficeAsync(
         Guid recipientId,
         NotificationType type,

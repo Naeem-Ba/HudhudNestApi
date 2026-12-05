@@ -95,6 +95,8 @@ public static partial class NotificationCatalog
         ["msg.investment_project_updated"] = "'{title}' yatırım projesinde yeni güncelleme: {update}",
         ["msg.investment_office_returned"] = "'{title}' yatırım projeniz değişiklik için ofisinize iade edildi. Neden: {reason}",
         ["msg.investment_office_approved"] = "'{title}' yatırım projeniz yöneticiler tarafından onaylandı.",
+        ["msg.founding_office_granted"] = "Yönetim, \"{office}\" ofisinize \"Kurucu Ofis\" rozetini verdi. Rozet artık ofis adınızın yanında görünüyor.",
+        ["msg.founding_office_revoked"] = "\"{office}\" ofisinizin \"Kurucu Ofis\" rozeti geri alındı. Ofisiniz, ilanlarınız ve değerlendirmeleriniz değişmedi. Sorularınız için ekiple iletişime geçin.",
         ["msg.investment_office_published"] = "'{title}' yatırım projeniz artık yatırım sayfalarında yayında.",
         ["msg.contact_message_received"] = "{name} kişisinden yeni iletişim mesajı. Konu: {subject}.",
         ["msg.contact_message_no_subject"] = "konu yok",

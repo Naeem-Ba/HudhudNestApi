@@ -95,7 +95,10 @@ public sealed record AgencyDirectoryItemDto(
     string? NearestBranchName = null,
 
     /// <summary>The same live listings as <see cref="ActiveListingCount"/>, split by kind.</summary>
-    OfficeListingCountsDto? ListingCounts = null);
+    OfficeListingCountsDto? ListingCounts = null,
+
+    /// <summary>The office holds the Founding Office badge. A plain flag: no date, no reason, no administrator.</summary>
+    bool IsFoundingOffice = false);
 
 /// <summary>A branch as shown on the office page and in the owner's branch list.</summary>
 public sealed record AgencyBranchDto(
@@ -142,7 +145,8 @@ public sealed record AgencyListingBadgeDto(
     string? LogoUrl,
     bool IsVerified,
     double RatingAverage,
-    int RatingCount);
+    int RatingCount,
+    bool IsFoundingOffice = false);
 
 /// <summary>An office in the admin verification list.</summary>
 public sealed record AdminAgencySummaryDto(
@@ -160,7 +164,9 @@ public sealed record AdminAgencySummaryDto(
     string OwnerName,
     int MemberCount,
     int ActiveListingCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    /// <summary>Null = never granted the Founding Office badge.</summary>
+    HudhudNestApi.Domain.Agencies.Enums.FoundingOfficeBadgeStatus? FoundingStatus = null);
 
 public sealed record AdminAgencyFilter(
     string? Search = null,
@@ -197,6 +203,9 @@ public interface IAgencyDirectoryReader
     /// <summary>Name, link, logo, verification and rating of an ACTIVE office, for the office card on a listing
     /// page; null for an unknown or deactivated office. One database command.</summary>
     Task<AgencyListingBadgeDto?> GetListingBadgeAsync(Guid agencyId, CancellationToken ct = default);
+
+    /// <summary>True when the office holds the Founding Office badge now (one indexed lookup).</summary>
+    Task<bool> IsFoundingOfficeAsync(Guid agencyId, CancellationToken ct = default);
 
     /// <summary>An office's current branches, main first then oldest first. One database command.</summary>
     Task<IReadOnlyList<AgencyBranchDto>> GetBranchesAsync(Guid agencyId, CancellationToken ct = default);

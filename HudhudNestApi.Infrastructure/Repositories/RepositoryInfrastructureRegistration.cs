@@ -134,6 +134,8 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<IExtraListingRequestRepository, ExtraListingRequestRepository>();
         services.AddScoped<IAgencyRepository, AgencyRepository>();
         services.AddScoped<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader, HudhudNestApi.Infrastructure.Agencies.AgencyDirectoryReader>();
+        services.AddScoped<HudhudNestApi.Application.Agencies.Founding.IFoundingOfficeRepository, HudhudNestApi.Infrastructure.Agencies.FoundingOfficeRepository>();
+        services.AddScoped<HudhudNestApi.Application.Agencies.Founding.IFoundingOfficeReader, HudhudNestApi.Infrastructure.Agencies.FoundingOfficeReader>();
         services.AddScoped<IAgencyInvitationRepository, AgencyInvitationRepository>();
         services.AddHostedService<ListingExpiryHostedService>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Plans.PlanExpiryNoticeHostedService>();

@@ -102,6 +102,9 @@ public sealed class AppDbContext
     public DbSet<AgencyProfileEvent> AgencyProfileEvents => Set<AgencyProfileEvent>();
     public DbSet<AgencyProfileDailyStat> AgencyProfileDailyStats => Set<AgencyProfileDailyStat>();
     public DbSet<AgencyBranch> AgencyBranches => Set<AgencyBranch>();
+    public DbSet<FoundingOfficeBadge> FoundingOfficeBadges => Set<FoundingOfficeBadge>();
+    public DbSet<FoundingOfficeEvent> FoundingOfficeEvents => Set<FoundingOfficeEvent>();
+    public DbSet<FoundingOfficeRegionalTarget> FoundingOfficeRegionalTargets => Set<FoundingOfficeRegionalTarget>();
     public DbSet<Currency> Currencies => Set<Currency>();
     public DbSet<Governorate> Governorates => Set<Governorate>();
     public DbSet<District> Districts => Set<District>();

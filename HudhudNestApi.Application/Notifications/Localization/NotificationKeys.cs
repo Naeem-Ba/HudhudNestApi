@@ -51,6 +51,8 @@ public static class NotificationKeys
     public const string InvestmentOfficeReturned = "msg.investment_office_returned";
     public const string InvestmentOfficeApproved = "msg.investment_office_approved";
     public const string InvestmentOfficePublished = "msg.investment_office_published";
+    public const string FoundingOfficeGranted = "msg.founding_office_granted";
+    public const string FoundingOfficeRevoked = "msg.founding_office_revoked";
 
     // Contact form.
     public const string ContactMessageReceived = "msg.contact_message_received";

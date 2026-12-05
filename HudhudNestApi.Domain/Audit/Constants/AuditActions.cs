@@ -92,6 +92,9 @@ public static class AuditActions
     public const string ServiceProviderRevokedByAdmin = "ServiceProviderRevokedByAdmin";
     public const string ServiceProviderVerificationChangedByAdmin = "ServiceProviderVerificationChangedByAdmin";
     public const string AgencyVerificationChangedByAdmin = "AgencyVerificationChangedByAdmin";
+    public const string FoundingOfficeGrantedByAdmin = "FoundingOfficeGrantedByAdmin";
+    public const string FoundingOfficeRevokedByAdmin = "FoundingOfficeRevokedByAdmin";
+    public const string FoundingOfficeTargetChangedByAdmin = "FoundingOfficeTargetChangedByAdmin";
 
     // -- Admin dashboard: service requests and service reviews -----------
     public const string ServiceRequestOutcomeSetByAdmin = "ServiceRequestOutcomeSetByAdmin";

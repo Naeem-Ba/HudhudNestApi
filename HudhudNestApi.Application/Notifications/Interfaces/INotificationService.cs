@@ -235,6 +235,18 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Founding Office badge: tells the office owner it was granted or withdrawn. <paramref name="type"/> must be
+    /// FoundingOfficeGranted or FoundingOfficeRevoked; <paramref name="agencyId"/> is the related entity.
+    /// </summary>
+    Task NotifyFoundingOfficeAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid agencyId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Audit D-02: tells an office member what the administrator decided about one of its investment projects.
     /// <paramref name="type"/> must be one of the three InvestmentOffice types; <paramref name="dedupeKey"/> makes a
     /// retry of the same decision a no-op.

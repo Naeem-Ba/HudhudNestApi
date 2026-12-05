@@ -74,6 +74,10 @@ public sealed class GetAgencyBySlugQueryHandler
 
         var branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken);
 
-        return AgencyMapper.ToDto(agency, publicMembers, members.Count, listingCounts) with { Branches = branches };
+        return AgencyMapper.ToDto(agency, publicMembers, members.Count, listingCounts) with
+        {
+            Branches = branches,
+            IsFoundingOffice = await _directory.IsFoundingOfficeAsync(agency.Id, cancellationToken),
+        };
     }
 }
