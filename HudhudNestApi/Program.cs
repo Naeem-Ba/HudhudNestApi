@@ -154,7 +154,8 @@ builder.Services.AddHudhudNestApiCors(builder.Configuration, builder.Environment
 // -- 6. Controllers + JSON -------------------------------------
 builder.Services.AddScoped<HudhudNestApi.Filters.AdminAuditFilter>();
 builder.Services
-    .AddControllers()
+    .AddControllers(options =>
+        options.Conventions.Add(new HudhudNestApi.Security.RateLimiting.DefaultWriteRateLimitConvention()))
     .AddJsonOptions(options =>
     {
         // RELEASE-BLOCKERS-AR.md B-11: was `null` (PascalCase by default), forcing every

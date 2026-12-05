@@ -78,6 +78,8 @@ internal static class RedisRateLimitingDefaults
             ["payments-write"] = Policy(20, TimeSpan.FromMinutes(10)),
             ["payment-webhooks"] = PublicReadPolicy(300, TimeSpan.FromMinutes(1)),
             ["user-write"] = Policy(60, TimeSpan.FromMinutes(1)),
+            // Security audit 2026-12-05, B-03: default for authenticated writes that name no policy (see DefaultWriteRateLimitConvention).
+            ["default-write"] = Policy(120, TimeSpan.FromMinutes(1)),
             ["auth-password-change"] = FailClosedPolicy(5, TimeSpan.FromHours(1)),
             // Agency invite by e-mail/phone — see RateLimitingRegistration's in-memory fallback.
             ["agency-invite"] = Policy(20, TimeSpan.FromHours(1)),

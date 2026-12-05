@@ -585,6 +585,19 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Security audit 2026-12-05, B-03: default for authenticated writes that name no policy
+            // (DefaultWriteRateLimitConvention). Looser than user-write: it only has to stop a runaway client.
+            options.AddPolicy("default-write", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 120,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             options.AddPolicy("user-write", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: GetClientRateLimitPartitionKey(httpContext),
