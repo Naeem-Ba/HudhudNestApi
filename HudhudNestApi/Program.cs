@@ -184,6 +184,10 @@ builder.Services.AddHudhudNestApiSwagger();
 // -- 9. Rate Limiting ------------------------------------------
 builder.Services.AddHudhudNestApiRateLimiting();
 
+// Security audit 2026-12-05, B-01: admin TOTP step-up. Mode defaults to Off.
+builder.Services.Configure<HudhudNestApi.Security.AdminMfa.AdminMfaOptions>(
+    builder.Configuration.GetSection(HudhudNestApi.Security.AdminMfa.AdminMfaOptions.SectionName));
+
 // -- 9b. Reference-data seeding (background in Production/Staging) --
 builder.Services.AddReferenceDataSeeding(builder.Configuration, builder.Environment);
 
@@ -331,6 +335,7 @@ else
 app.UseCookieCsrfProtection();
 
 app.UseAuthorization();
+app.UseMiddleware<HudhudNestApi.Security.AdminMfa.AdminMfaEnforcementMiddleware>();
 
 app.UseOutputCache();
 // Bounds the DB/Redis probe behind the anonymous readiness endpoint -- see the middleware's remarks.
