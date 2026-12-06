@@ -88,6 +88,8 @@ public static class DependencyInjection
         services.AddOptions<Payments.PaymentOptions>();
         // Bound to the "ListingReports" section in AddRepositoryInfrastructure; the defaults apply without it.
         services.AddOptions<Moderation.ListingReportOptions>();
+        services.AddOptions<Marketing.HomeCards.HomeCardsOptions>();
+        services.AddScoped<Marketing.HomeCards.HomeInterestResolver>();
         services.AddScoped<IAuthenticationSessionIssuer, AuthenticationSessionIssuer>();
         services.AddScoped<SocialIdentityValidator>();
         services.AddScoped<SocialAccountResolver>();

@@ -4180,6 +4180,182 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("PropertyTypes", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountAudience")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Badge")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndsAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ImagePublicId")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Intents")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LinkUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("ShowCta")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("StartsAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.PrimitiveCollection<List<int>>("TargetGovernorateIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer[]")
+                        .HasDefaultValueSql("'{}'::integer[]");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartsAtUtc", "EndsAtUtc")
+                        .HasDatabaseName("IX_HomeCards_Live")
+                        .HasFilter("\"Status\" = 'Published' AND \"IsDeleted\" = FALSE");
+
+                    b.ToTable("HomeCards", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCardEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int?>("GovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("HomeCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ViewerHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HomeCardId", "OccurredAt")
+                        .HasDatabaseName("IX_HomeCardEvents_Card_Time");
+
+                    b.HasIndex("HomeCardId", "Kind", "ViewerHash", "Day")
+                        .IsUnique()
+                        .HasDatabaseName("UX_HomeCardEvents_Dedupe");
+
+                    b.ToTable("HomeCardEvents", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCardTranslation", b =>
+                {
+                    b.Property<Guid>("HomeCardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Language")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("CtaLabel")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("HomeCardId", "Language");
+
+                    b.ToTable("HomeCardTranslations", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.Lead", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10494,6 +10670,24 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Navigation("District");
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCardEvent", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Marketing.Entities.HomeCard", null)
+                        .WithMany()
+                        .HasForeignKey("HomeCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCardTranslation", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Marketing.Entities.HomeCard", null)
+                        .WithMany("Translations")
+                        .HasForeignKey("HomeCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.Lead", b =>
                 {
                     b.HasOne("HudhudNestApi.Domain.Marketing.Entities.Offer", null)
@@ -11691,6 +11885,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
             modelBuilder.Entity("HudhudNestApi.Domain.Lookups.Entities.PropertyType", b =>
                 {
                     b.Navigation("Properties");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Marketing.Entities.HomeCard", b =>
+                {
+                    b.Navigation("Translations");
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Newsletter.Entities.NewsletterSubscription", b =>

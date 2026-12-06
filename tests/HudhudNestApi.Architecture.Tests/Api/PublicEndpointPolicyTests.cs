@@ -211,6 +211,13 @@ public sealed class PublicEndpointPolicyTests
             // bounded by "marketing-events".
             "MarketingEventsController.Track",
 
+            // Smart home carousel: the visitor's cards (read-only, "public-read", answer never cached by the browser) and the
+            // two counters (impression/click, "marketing-events"). The server decides what is shown and whether an event
+            // counts (live card, keyed viewer hash, no bots/test traffic/admins); no personal data is returned.
+            "HomeCardsController.Get",
+            "HomeCardsController.Impression",
+            "HomeCardsController.Click",
+
             // Investment Discovery Portal (Phase 1): the projects a visitor browses/analyzes
             // before signing up, same rationale as the property catalogue above. Every one of
             // these is read-only (or, for the calculator, a stateless indicative computation)

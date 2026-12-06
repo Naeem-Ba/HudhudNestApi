@@ -111,6 +111,9 @@ public sealed class AppDbContext
     public DbSet<HudhudNestApi.Domain.Leads.LeadStatusEvent> LeadStatusEvents => Set<HudhudNestApi.Domain.Leads.LeadStatusEvent>();
     public DbSet<HudhudNestApi.Domain.Leads.AgencyCoverageArea> AgencyCoverageAreas => Set<HudhudNestApi.Domain.Leads.AgencyCoverageArea>();
     public DbSet<HudhudNestApi.Domain.Site.SiteSocialLink> SiteSocialLinks => Set<HudhudNestApi.Domain.Site.SiteSocialLink>();
+    public DbSet<HudhudNestApi.Domain.Marketing.Entities.HomeCard> HomeCards => Set<HudhudNestApi.Domain.Marketing.Entities.HomeCard>();
+    public DbSet<HudhudNestApi.Domain.Marketing.Entities.HomeCardTranslation> HomeCardTranslations => Set<HudhudNestApi.Domain.Marketing.Entities.HomeCardTranslation>();
+    public DbSet<HudhudNestApi.Domain.Marketing.Entities.HomeCardEvent> HomeCardEvents => Set<HudhudNestApi.Domain.Marketing.Entities.HomeCardEvent>();
     public DbSet<Currency> Currencies => Set<Currency>();
     public DbSet<Governorate> Governorates => Set<Governorate>();
     public DbSet<District> Districts => Set<District>();

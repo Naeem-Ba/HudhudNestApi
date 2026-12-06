@@ -17,5 +17,8 @@ public enum MediaEntityType
 
     /// <summary>System-generated derivative assets (e.g. social-share images) that are produced
     /// from a source entity rather than uploaded by a user for it.</summary>
-    Social
+    Social,
+
+    /// <summary>Platform-owned campaign images (home page cards); uploaded by administrators only.</summary>
+    HomeCard
 }

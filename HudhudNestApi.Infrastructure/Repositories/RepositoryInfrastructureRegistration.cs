@@ -200,6 +200,13 @@ internal static class RepositoryInfrastructureRegistration
             .Bind(configuration.GetSection(HudhudNestApi.Application.Moderation.ListingReportOptions.SectionName));
         services.AddScoped<IGovernorateLookup, GovernorateLookup>();
 
+        // Smart home carousel (listings matched to the visitor's area + admin campaign cards).
+        services.AddScoped<HudhudNestApi.Application.Marketing.HomeCards.IHomeCardRepository, HudhudNestApi.Infrastructure.Marketing.HomeCardRepository>();
+        services.AddScoped<HudhudNestApi.Application.Marketing.HomeCards.IHomeCardCandidateReader, HudhudNestApi.Infrastructure.Marketing.HomeCardCandidateReader>();
+        services.AddScoped<HudhudNestApi.Application.Marketing.HomeCards.IHomeCardsCache, HudhudNestApi.Infrastructure.Marketing.HomeCardsCache>();
+        services.AddOptions<HudhudNestApi.Application.Marketing.HomeCards.HomeCardsOptions>()
+            .Bind(configuration.GetSection(HudhudNestApi.Application.Marketing.HomeCards.HomeCardsOptions.SectionName));
+
         // Short-Stay Accommodation subsystem
         services.AddScoped<IAccommodationTypeRepository, AccommodationTypeRepository>();
         services.AddScoped<IShortStayListingRepository, ShortStayListingRepository>();

@@ -149,7 +149,8 @@ public sealed class SetAgencyLogoCommandHandler
         return SetAgencyLogoResult.Success(AgencyMapper.ToDto(agency, members, members.Count));
     }
 
-    private static async Task<string?> ValidateLogoFileAsync(
+    /// <summary>Type, size and signature check of an uploaded image; shared with other image uploads (home cards) so none can drift.</summary>
+    public static async Task<string?> ValidateLogoFileAsync(
         SetAgencyLogoFileDto file,
         long maxSize,
         CancellationToken cancellationToken)
