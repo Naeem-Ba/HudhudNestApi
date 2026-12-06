@@ -855,8 +855,10 @@ jobs:
 
   observability-validation:
     name: Mandatory Observability Export Gate
-    needs:
-      - build-test-container
+    # No `needs: build-test-container`: this job builds what it needs itself (own checkout, dotnet test,
+    # observability compose stack) and consumes nothing from the build job. It starts with it so it is
+    # no longer on the critical path (~7 min). staging-smoke still needs both, so Staging is never
+    # deployed unless the build/test job AND this gate passed.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -1588,8 +1590,9 @@ jobs:
 
   database-recovery:
     name: Production Database Recovery Gate
-    needs:
-      - build-test-container
+    # No `needs: build-test-container`: the restore drill builds its own images and consumes nothing from
+    # the build job, so it runs in parallel with it. production-deployment-gate still needs both and
+    # fails unless build, staging-smoke and this recovery gate all succeeded.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
