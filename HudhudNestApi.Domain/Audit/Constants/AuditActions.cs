@@ -103,6 +103,14 @@ public static class AuditActions
     public const string LeadOfficeBlockedByAdmin = "LeadOfficeBlockedByAdmin";
     public const string LeadOfficeUnblockedByAdmin = "LeadOfficeUnblockedByAdmin";
     public const string SocialLinkChangedByAdmin = "SocialLinkChangedByAdmin";
+
+    // -- Home page campaign cards ------------------------------------------
+    public const string HomeCardSavedByAdmin = "HomeCardSavedByAdmin";
+    public const string HomeCardPublishedByAdmin = "HomeCardPublishedByAdmin";
+    public const string HomeCardPausedByAdmin = "HomeCardPausedByAdmin";
+    public const string HomeCardArchivedByAdmin = "HomeCardArchivedByAdmin";
+    public const string HomeCardDeletedByAdmin = "HomeCardDeletedByAdmin";
+
     public const string FoundingOfficeRevokedByAdmin = "FoundingOfficeRevokedByAdmin";
     public const string FoundingOfficeTargetChangedByAdmin = "FoundingOfficeTargetChangedByAdmin";
 

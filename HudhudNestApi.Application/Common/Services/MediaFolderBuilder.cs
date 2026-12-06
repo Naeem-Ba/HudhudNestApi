@@ -43,6 +43,7 @@ public sealed partial class MediaFolderBuilder : IMediaFolderBuilder
             MediaEntityType.Investment => "investments",
             MediaEntityType.ServiceRequest => "services",
             MediaEntityType.Social => "system/social",
+            MediaEntityType.HomeCard => "system/home-cards",
             _ => throw new ArgumentOutOfRangeException(nameof(entityType), entityType, "Unknown media entity type.")
         };
 
