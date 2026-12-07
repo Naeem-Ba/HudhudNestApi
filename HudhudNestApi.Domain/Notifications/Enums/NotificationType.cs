@@ -321,4 +321,10 @@ public enum NotificationType
 
     /// <summary>A new buy or rent request was assigned to the office.</summary>
     LeadReceived = 87,
+
+    /// <summary>
+    /// A request found no eligible office. Sent to the administrators so it is not forgotten. RelatedEntityId is the
+    /// PublicLead id; the text carries only the kind and the reference, never the visitor's data.
+    /// </summary>
+    LeadUnassigned = 88,
 }

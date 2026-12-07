@@ -33,4 +33,10 @@ public sealed class LeadOptions
     public string? TurnstileSiteKey { get; set; }
 
     public string? TurnstileSecretKey { get; set; }
+
+    /// <summary>
+    /// Hostnames a solved challenge may come from (Cloudflare reports where the widget ran). Empty = not checked. Set it to the
+    /// site's own host names in Production so a token solved on someone else's page that reuses our public site key is useless.
+    /// </summary>
+    public List<string> TurnstileAllowedHostnames { get; set; } = [];
 }

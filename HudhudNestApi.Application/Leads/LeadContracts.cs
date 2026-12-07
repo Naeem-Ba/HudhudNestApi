@@ -37,6 +37,9 @@ public sealed class SubmitPublicLeadRequest
     /// <summary>Optional; never required.</summary>
     public bool MarketingConsent { get; set; }
 
+    /// <summary>The privacy-policy version the visitor saw (recorded as consent evidence; max 64 chars).</summary>
+    public string? PolicyVersion { get; set; }
+
     /// <summary>Hidden trap field: a real person never fills it.</summary>
     public string? Website { get; set; }
 
@@ -77,7 +80,7 @@ public sealed record OfficeLeadDetailDto(
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadAssignmentStatus Status, LeadContactOutcome LastOutcome, DateTime ReceivedAt, DateTime? ViewedAt, DateTime? FirstContactedAt,
     LeadPropertyRefDto? Property, int OtherOfficesCount, bool IsAccountRequest,
-    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History);
+    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History, bool PersonalDataErased = false);
 
 public sealed record AdminLeadFilter(
     string? Reference, LeadKind? Kind, LeadStatus? Status, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
@@ -86,7 +89,7 @@ public sealed record AdminLeadFilter(
 public sealed record AdminLeadListItemDto(
     Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, int? GovernorateId, int? DistrictId,
     int? NeighborhoodId, LeadStatus Status, bool IsAccountRequest, DateTime CreatedAt, int OfficesCount, int ViewedCount,
-    int ContactedCount, int Rounds, bool IsUnhandled);
+    int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false);
 
 public sealed record AdminLeadOfficeDto(
     Guid AssignmentId, Guid AgencyId, string AgencyName, LeadAssignmentStatus Status, LeadMatchLevel MatchLevel, int Rank, int Round,
@@ -97,7 +100,8 @@ public sealed record AdminLeadDetailDto(
     string? Email, LeadContactTime ContactTime, int? GovernorateId, int? DistrictId, int? NeighborhoodId, int? PropertyTypeId,
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadStatus Status, bool IsAccountRequest, bool MarketingConsent, DateTime CreatedAt, DateTime? DistributedAt, int Rounds,
-    LeadPropertyRefDto? Property, IReadOnlyList<AdminLeadOfficeDto> Offices);
+    LeadPropertyRefDto? Property, IReadOnlyList<AdminLeadOfficeDto> Offices, bool PersonalDataErased = false,
+    string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null);
 
 public sealed record AdminLeadCountByPlaceDto(int? GovernorateId, int Count);
 

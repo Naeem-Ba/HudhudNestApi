@@ -57,6 +57,17 @@ public sealed class AdminLeadsController : ControllerBase
     public async Task<IActionResult> Redistribute(Guid leadId, [FromBody] RedistributeLeadRequest? body, CancellationToken ct)
         => Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
 
+    /// <summary>Withdraws the optional marketing consent of one request; the request itself stays. 204 even when there was nothing to withdraw.</summary>
+    [HttpPost("{leadId:guid}/withdraw-marketing")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> WithdrawMarketing(Guid leadId, CancellationToken ct)
+    {
+        await _sender.Send(new WithdrawLeadMarketingConsentCommand(leadId, AdminId(), Ip()), ct);
+        return NoContent();
+    }
+
     public sealed record BlockBody(string? Reason);
 
     [HttpPost("offices/{agencyId:guid}/block")]

@@ -3,6 +3,7 @@ using HudhudNestApi.Application.Leads;
 using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Leads;
+using HudhudNestApi.Domain.Users.Constants;
 using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Leads;
@@ -29,6 +30,14 @@ public sealed class LeadRepository : ILeadRepository
 
     public Task<int> CountByPhoneSinceAsync(string phoneE164, DateTime since, CancellationToken ct = default)
         => _db.PublicLeads.AsNoTracking().CountAsync(l => l.PhoneE164 == phoneE164 && l.CreatedAt >= since, ct);
+
+    public async Task<IReadOnlyList<Guid>> ListAdminIdsAsync(CancellationToken ct = default)
+        => await (from user in _db.Users.AsNoTracking()
+                  join userRole in _db.UserRoles.AsNoTracking() on user.Id equals userRole.UserId
+                  join role in _db.Roles.AsNoTracking() on userRole.RoleId equals role.Id
+                  join account in _db.UserAccounts.AsNoTracking() on user.Id equals account.Id
+                  where role.Name == RoleNames.Admin && !account.IsDeleted
+                  select user.Id).ToListAsync(ct);
 
     public Task<bool> ReferenceExistsAsync(string referenceCode, CancellationToken ct = default)
         => _db.PublicLeads.AsNoTracking().AnyAsync(l => l.ReferenceCode == referenceCode, ct);

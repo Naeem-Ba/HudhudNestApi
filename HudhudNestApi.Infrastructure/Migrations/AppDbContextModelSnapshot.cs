@@ -2172,8 +2172,17 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<bool>("MarketingConsent")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("MarketingConsentAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("MarketingConsentWithdrawnAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<int?>("NeighborhoodId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PersonalDataErasedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<int?>("PersonsCount")
                         .HasColumnType("integer");
@@ -2190,6 +2199,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<DateTime>("PrivacyConsentAt")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("PrivacyPolicyVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<Guid?>("PropertyId")
                         .HasColumnType("uuid");

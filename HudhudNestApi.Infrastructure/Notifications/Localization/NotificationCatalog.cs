@@ -353,6 +353,10 @@ public static partial class NotificationCatalog
             "وصل مكتبكم «{office}» طلب جديد ({kind}). الرقم المرجعي: {ref}. افتحوا الطلب من لوحة المكتب للتواصل مع صاحبه.",
             "Your office \"{office}\" received a new request ({kind}). Reference: {ref}. Open it in the office dashboard to contact the requester.",
             "Ihr Büro „{office}“ hat eine neue Anfrage ({kind}) erhalten. Referenz: {ref}. Öffnen Sie sie im Büro-Dashboard, um den Anfragenden zu kontaktieren."),
+        ["msg.lead_unassigned"] = new(
+            "طلب جديد ({kind}) برقم {ref} لم يجد أي مكتب مناسب. افتحه من لوحة الإدارة لإعادة توزيعه بعد إضافة مكتب مناسب.",
+            "A new request ({kind}) with reference {ref} found no eligible office. Open it in the admin panel to redistribute it once a suitable office is available.",
+            "Eine neue Anfrage ({kind}) mit der Referenz {ref} hat kein passendes Büro gefunden. Öffnen Sie sie im Admin-Bereich, um sie zu verteilen, sobald ein passendes Büro verfügbar ist."),
         ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
         ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
 

@@ -36,6 +36,7 @@ public sealed class PublicLeadConfiguration : IEntityTypeConfiguration<PublicLea
         builder.Property(l => l.CurrencyCode).HasMaxLength(3);
         builder.Property(l => l.Details).HasMaxLength(PublicLead.DetailsMaxLength);
         builder.Property(l => l.Language).HasMaxLength(5).IsRequired();
+        builder.Property(l => l.PrivacyPolicyVersion).HasMaxLength(64);
         builder.Property(l => l.IdempotencyKey).HasMaxLength(64).IsRequired();
         builder.Property(l => l.ClientKeyHash).HasMaxLength(64).IsRequired();
         builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20).IsRequired();

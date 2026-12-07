@@ -17,6 +17,9 @@ namespace HudhudNestApi.Controllers;
 [Route("api/public-leads")]
 public sealed class PublicLeadsController : ControllerBase
 {
+    /// <summary>32 KB: the 2000-character details at 3 bytes each plus every other field, with room to spare.</summary>
+    public const long MaxBodyBytes = 32 * 1024;
+
     private readonly ISender _sender;
 
     public PublicLeadsController(ISender sender) => _sender = sender;
@@ -24,6 +27,9 @@ public sealed class PublicLeadsController : ControllerBase
     [HttpPost]
     [AllowAnonymous]
     [EnableRateLimiting("public-lead-submit")]
+    // The largest honest form is a few kilobytes (details are capped at 2000 characters); this anonymous endpoint must not
+    // accept anything near the server-wide default of 30 MB, which would let one caller tie up memory and parsing.
+    [RequestSizeLimit(MaxBodyBytes)]
     [ProducesResponseType(typeof(PublicLeadResultDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(PublicLeadResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

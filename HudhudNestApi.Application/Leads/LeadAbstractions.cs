@@ -36,6 +36,9 @@ public interface ILeadRepository
     Task<PublicLead?> GetLeadForUpdateAsync(Guid leadId, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> GetAssignedAgencyIdsAsync(Guid leadId, CancellationToken ct = default);
 
+    /// <summary>Active administrators: who is told when a request finds no office.</summary>
+    Task<IReadOnlyList<Guid>> ListAdminIdsAsync(CancellationToken ct = default);
+
     /// <summary>The caller's own assignment, only if it belongs to <paramref name="agencyId"/>; null otherwise (never another office's).</summary>
     Task<LeadAssignment?> GetAssignmentOfAgencyForUpdateAsync(Guid assignmentId, Guid agencyId, CancellationToken ct = default);
     Task AddNoteAsync(LeadAssignmentNote note, CancellationToken ct = default);

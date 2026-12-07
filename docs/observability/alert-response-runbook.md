@@ -84,6 +84,20 @@ and Resend's reason: domain not verified, revoked key, quota). Password reset an
 Severity ticket. The breached-password check is failing open (`unavailable` or `circuit_open`), so weak passwords are
 being accepted unchecked. Check outbound access to the screening service; no user impact otherwise.
 
+## HudhudNestLeadNoticesFailing
+
+Severity ticket. More than three notices about public buy/rent requests failed in 30 minutes (`audience` says whether
+office or admin). The requests themselves are safe: each one is saved first, and a failed office notice is retried every
+five minutes up to eight times (the admin lead page shows the attempts and the error class per office). Check the
+notification service and push provider; after the fix nothing needs to be re-sent by hand.
+
+## HudhudNestLeadsWithoutOffice
+
+Severity ticket. More than five requests in six hours found no eligible office (no active, listed, accepting, unblocked
+office for the place). Each one is saved and shows in the admin lead list with the status `NoEligibleOffice`; the admins
+got one notice per request. Open the admin lead page, add or unblock an office for that place (an office can declare
+coverage areas), then redistribute from the same page. A cluster for one governorate means a coverage gap, not a fault.
+
 ## HudhudNestClientErrorsElevated
 
 Severity ticket. More than ten unhandled errors were reported by the web or mobile app in 30 minutes

@@ -122,6 +122,8 @@ public static class NotificationKindCatalog
         [NotificationType.FoundingOfficeRevoked] = new(Agency, NotificationPriority.High, "agency", true),
         // A new request for the office: operational, so not switchable. Opens the office's lead page.
         [NotificationType.LeadReceived] = new(Agency, NotificationPriority.High, "office-lead", true),
+        // Admin-only: a request that found no office. Opens the admin lead page.
+        [NotificationType.LeadUnassigned] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only, like the two notices above.
         [NotificationType.ContactMessageReceived] = new(Account, NotificationPriority.Normal, "admin-contact", true),
         // Money and plan events are never switchable: the user paid by hand and must hear what became of it.

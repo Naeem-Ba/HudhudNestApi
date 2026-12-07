@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Domain.Leads;
@@ -34,6 +35,39 @@ public sealed class LeadNotificationDispatcher
     /// <summary>Called right after a lead was committed. Never throws.</summary>
     public Task DispatchForLeadAsync(Guid leadId, CancellationToken ct)
         => RunAsync(leadId, DateTime.UtcNow.AddMinutes(1), 100, ct);
+
+    /// <summary>
+    /// Tells every administrator that a request found no eligible office, once per lead (the notice key is the lead id, so
+    /// a repeat cannot send a second one). The text carries the kind and the reference only. Never throws: a failed notice
+    /// is logged and the lead stays saved and visible in the admin list.
+    /// </summary>
+    public async Task NotifyAdminsUnassignedAsync(Guid leadId, LeadKind kind, string referenceCode, CancellationToken ct)
+    {
+        try
+        {
+            var adminIds = await _leads.ListAdminIdsAsync(ct);
+            var text = NotificationText.Of(NotificationKeys.LeadUnassigned,
+                ("kind", NotificationText.Of(kind == LeadKind.Buy ? NotificationKeys.LeadKindBuy : NotificationKeys.LeadKindRent)),
+                ("ref", NotificationText.FromLiteral(referenceCode)));
+            foreach (var adminId in adminIds)
+            {
+                try
+                {
+                    await _notifications.NotifyLeadUnassignedAsync(adminId, text, leadId, $"lead-unassigned:{leadId:N}", ct);
+                    ApplicationTelemetry.RecordPublicLeadNotification("admin", "sent");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    ApplicationTelemetry.RecordPublicLeadNotification("admin", "failed");
+                    _logger.LogError(ex, "Unassigned lead notification failed. LeadId={LeadId}, AdminId={AdminId}", leadId, adminId);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not notify admins of an unassigned lead. LeadId={LeadId}", leadId);
+        }
+    }
 
     /// <summary>Retries notices that were never stored (older than a minute so the first try is not raced).</summary>
     public Task<int> SweepAsync(int take, CancellationToken ct)
@@ -81,6 +115,7 @@ public sealed class LeadNotificationDispatcher
 
         var assignment = await _leads.GetAssignmentForUpdateAsync(target.AssignmentId, ct);
         if (assignment is null) return false;
+        ApplicationTelemetry.RecordPublicLeadNotification("office", failure is null ? "sent" : "failed");
         if (failure is null) assignment.MarkNotified(DateTime.UtcNow);
         else assignment.MarkNotifyFailed(failure, DateTime.UtcNow);
         await _uow.SaveChangesAsync(ct);

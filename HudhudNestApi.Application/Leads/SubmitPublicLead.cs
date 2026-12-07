@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Leads;
 
@@ -44,6 +45,9 @@ public sealed partial class SubmitPublicLeadCommandValidator : AbstractValidator
                 .WithMessage("البريد الإلكتروني غير صالح.").WithErrorCode("EMAIL_INVALID");
             RuleFor(x => x.Request.Details)
                 .Must(d => d is null || d.Length <= PublicLead.DetailsMaxLength).WithMessage("التفاصيل طويلة جدًا.").WithErrorCode("DETAILS_TOO_LONG");
+            RuleFor(x => x.Request.PolicyVersion)
+                .Must(v => string.IsNullOrEmpty(v) || (v.Length <= 64 && VersionPattern().IsMatch(v)))
+                .WithMessage("إصدار السياسة غير صالح.").WithErrorCode("POLICY_VERSION_INVALID");
             RuleFor(x => x.Request.PrivacyConsent).Equal(true)
                 .WithMessage("الموافقة على استخدام بيانات التواصل لمعالجة الطلب مطلوبة.").WithErrorCode("CONSENT_REQUIRED");
             RuleFor(x => x.Request.BudgetMin).Must(b => b is null or >= 0 and <= 1_000_000_000_000m)
@@ -68,6 +72,9 @@ public sealed partial class SubmitPublicLeadCommandValidator : AbstractValidator
 
     [GeneratedRegex("^[A-Za-z0-9_-]+$", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPattern();
+
+    [GeneratedRegex("^[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionPattern();
 
     [GeneratedRegex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", RegexOptions.CultureInvariant)]
     private static partial Regex EmailPattern();
@@ -113,6 +120,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
         if (!string.IsNullOrWhiteSpace(r.Website) || (r.FillMilliseconds is { } ms && ms < opts.MinFillMilliseconds))
         {
             _logger.LogInformation("Lead form trap triggered; nothing stored.");
+            ApplicationTelemetry.RecordPublicLead(r.Kind.ToString(), "trap");
             return new PublicLeadResultDto(NewReference(), false);
         }
 
@@ -145,6 +153,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
             if (existing is not null)
             {
                 await _uow.CommitTransactionAsync(ct);
+                ApplicationTelemetry.RecordPublicLead(r.Kind.ToString(), "duplicate");
                 return new PublicLeadResultDto(existing.ReferenceCode, true);
             }
 
@@ -153,6 +162,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
             if (duplicateOf is not null)
             {
                 await _uow.CommitTransactionAsync(ct);
+                ApplicationTelemetry.RecordPublicLead(r.Kind.ToString(), "duplicate");
                 return new PublicLeadResultDto(duplicateOf.ReferenceCode, true);
             }
 
@@ -161,7 +171,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
                 reference, r.Kind, r.FullName!, phoneE164, r.PreferredContact, r.Email, r.ContactTime,
                 governorateId, districtId, neighborhoodId, r.PropertyId, propertyTypeId,
                 r.BudgetMin, r.BudgetMax, currency ?? r.CurrencyCode, r.Details, r.PersonsCount, r.RentMonths,
-                command.UserId, NormalizeLanguage(r.Language), r.MarketingConsent, r.IdempotencyKey!, clientHash, now);
+                command.UserId, NormalizeLanguage(r.Language), r.MarketingConsent, r.IdempotencyKey!, clientHash, now, r.PolicyVersion);
 
             await _leads.AddLeadAsync(lead, ct);
             await _uow.SaveChangesAsync(ct);
@@ -178,12 +188,16 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
             throw;
         }
 
-        // Audit without personal data: ids and counts only.
+        // Audit without personal data: ids and counts only. The caller address is not written here either: the lead keeps
+        // only a keyed hash of it for the abuse limits, and an address in the audit trail would outlive the lead itself.
         await _audit.LogAsync(
-            command.UserId, AuditActions.LeadSubmitted, command.ClientIp, null,
+            command.UserId, AuditActions.LeadSubmitted, null, null,
             JsonSerializer.Serialize(new { leadId = lead.Id, kind = lead.Kind.ToString(), status = lead.Status.ToString(), governorateId = lead.GovernorateId }), ct);
 
+        ApplicationTelemetry.RecordPublicLead(lead.Kind.ToString(), lead.Status == LeadStatus.NoEligibleOffice ? "unassigned" : "distributed");
         await _notifier.DispatchForLeadAsync(lead.Id, ct);
+        if (lead.Status == LeadStatus.NoEligibleOffice)
+            await _notifier.NotifyAdminsUnassignedAsync(lead.Id, lead.Kind, lead.ReferenceCode, ct);
         return new PublicLeadResultDto(lead.ReferenceCode, false);
     }
 
