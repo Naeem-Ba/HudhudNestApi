@@ -310,6 +310,17 @@ public sealed class PublicEndpointPolicyTests
             string.Join(Environment.NewLine, noLongerPublic));
     }
 
+    [Fact]
+    public void The_anonymous_public_lead_form_has_a_small_request_body_limit()
+    {
+        var submit = typeof(HudhudNestApi.Controllers.PublicLeadsController).GetMethod(nameof(HudhudNestApi.Controllers.PublicLeadsController.Submit))!;
+        var limit = submit.GetCustomAttribute<RequestSizeLimitAttribute>();
+
+        Assert.NotNull(limit);
+        // A few KB is enough for the form; anything near the 30 MB default would let an anonymous caller tie up the server.
+        Assert.InRange(((Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata)limit!).MaxRequestBodySize ?? long.MaxValue, 1, 64 * 1024);
+    }
+
     private static IEnumerable<MethodInfo> Endpoints()
         => ApiAssembly.GetTypes()
             .Where(type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract)

@@ -208,6 +208,36 @@ public static class ApplicationTelemetry
                 "listing shares by platform). Registrations, favourites, contacts and publications live in the growth " +
                 "event log. Prometheus series: hudhudnest_product_events_total.");
 
+    // ---------------------------------------------------------------- Public buy/rent requests (counts only, never contact data)
+
+    private static readonly Counter<long> PublicLeadCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.public_lead.submitted",
+            description:
+                "Public buy/rent requests by kind (Buy, Rent) and outcome (distributed, unassigned, duplicate, trap). " +
+                "Never labelled with a name, phone, address, reference or place. No unit on purpose: the Prometheus series is " +
+                "exactly hudhudnest_public_lead_submitted_total.");
+
+    private static readonly Counter<long> PublicLeadNotificationCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.public_lead.notification",
+            description:
+                "Notices about public requests by audience (office, admin) and outcome (sent, failed). The Prometheus series " +
+                "is exactly hudhudnest_public_lead_notification_total.");
+
+    /// <summary>Kind and outcome are fixed words, so the label cardinality stays bounded.</summary>
+    public static void RecordPublicLead(string kind, string outcome)
+        => PublicLeadCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("kind", kind),
+            new KeyValuePair<string, object?>("outcome", outcome));
+
+    public static void RecordPublicLeadNotification(string audience, string outcome)
+        => PublicLeadNotificationCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("audience", audience),
+            new KeyValuePair<string, object?>("outcome", outcome));
+
     /// <summary>Variant is a short fixed word (an enum name), never free text; unknown events are dropped.</summary>
     public static void RecordProductEvent(string eventName, string variant)
     {

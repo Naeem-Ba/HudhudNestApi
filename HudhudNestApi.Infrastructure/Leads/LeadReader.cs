@@ -115,7 +115,8 @@ public sealed class LeadReader : ILeadReader
             l2.Details, l2.PersonsCount, l2.RentMonths, a2.Status, a2.LastOutcome, a2.CreatedAt, a2.ViewedAt, a2.FirstContactedAt,
             property, others, l2.UserId != null,
             notes.Select(n => new OfficeLeadNoteDto(n.Id, n.Text, n.Outcome, n.CreatedAt, true)).ToList(),
-            history.Select(e => new OfficeLeadHistoryDto(e.FromStatus, e.ToStatus, e.Outcome, e.CreatedAt)).ToList());
+            history.Select(e => new OfficeLeadHistoryDto(e.FromStatus, e.ToStatus, e.Outcome, e.CreatedAt)).ToList(),
+            l2.PersonalDataErasedAt != null);
     }
 
     // ── Admin ────────────────────────────────────────────────────────────
@@ -139,7 +140,8 @@ public sealed class LeadReader : ILeadReader
 
         var cutoff = nowUtc.AddHours(-_options.Value.UnhandledAfterHours);
         if (f.Unhandled)
-            q = q.Where(l => l.CreatedAt < cutoff && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null));
+            q = q.Where(l => l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
+                             && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null));
 
         var total = await q.CountAsync(ct);
         var items = await q.OrderByDescending(l => l.CreatedAt).ThenBy(l => l.Id)
@@ -151,7 +153,9 @@ public sealed class LeadReader : ILeadReader
                 _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.ViewedAt != null),
                 _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.FirstContactedAt != null),
                 l.DistributionRounds,
-                l.CreatedAt < cutoff && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null)))
+                l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
+                    && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null),
+                l.PersonalDataErasedAt != null))
             .ToListAsync(ct);
 
         return new PagedResult<AdminLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
@@ -183,7 +187,8 @@ public sealed class LeadReader : ILeadReader
             l.Id, l.ReferenceCode, l.Kind, l.FullName, l.PhoneE164, l.PreferredContact, l.Email, l.ContactTime,
             l.GovernorateId, l.DistrictId, l.NeighborhoodId, l.PropertyTypeId, l.BudgetMin, l.BudgetMax, l.CurrencyCode,
             l.Details, l.PersonsCount, l.RentMonths, l.Status, l.UserId != null, l.MarketingConsent, l.CreatedAt,
-            l.DistributedAt, l.DistributionRounds, property, offices);
+            l.DistributedAt, l.DistributionRounds, property, offices,
+            l.PersonalDataErasedAt != null, l.PrivacyPolicyVersion, l.MarketingConsentWithdrawnAt);
     }
 
     public async Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default)
@@ -201,7 +206,7 @@ public sealed class LeadReader : ILeadReader
             NoOffice = g.Count(l => l.Status == LeadStatus.NoEligibleOffice),
         }).FirstOrDefaultAsync(ct);
 
-        var unhandled = await leads.CountAsync(l => l.CreatedAt < cutoff
+        var unhandled = await leads.CountAsync(l => l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
             && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null), ct);
 
         var assignments = _db.LeadAssignments.AsNoTracking().Where(a => a.CreatedAt >= since);

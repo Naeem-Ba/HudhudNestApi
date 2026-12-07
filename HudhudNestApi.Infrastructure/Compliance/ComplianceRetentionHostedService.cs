@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Leads;
 using HudhudNestApi.Domain.Newsletter;
 using HudhudNestApi.Infrastructure.Persistence;
 
@@ -20,6 +21,12 @@ namespace HudhudNestApi.Infrastructure.Compliance;
 ///   and in any case <see cref="ContactMessageMaxDaysKey"/> days (default 730) after they arrived.
 /// - Leads (old landing-page form stored in this API): deleted <see cref="LeadDaysKey"/> days (default 365) after
 ///   they arrived.
+/// - Public buy/rent requests (<see cref="PublicLeadClosedDaysKey"/> and <see cref="PublicLeadMaxDaysKey"/>): the personal
+///   data of a request is ERASED, the row is kept so statistics stay. A request every office has closed loses its data
+///   <c>PublicLeadClosedDays</c> days after its last change; any request, handled or not, loses it
+///   <c>PublicLeadMaxDays</c> days after it arrived. A request an office still works on is never touched by the first rule,
+///   and a request of an account under a legal hold is never touched by either. BOTH ARE OFF (0) until the owner approves
+///   the periods: no guessed deletion runs.
 /// A value of 0 or less switches that rule off. Postgres advisory lock: one instance sweeps at a time.
 /// </summary>
 public sealed class ComplianceRetentionHostedService : BackgroundService
@@ -29,6 +36,8 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
     public const string ContactMessageDaysKey = "DataRetention:ContactMessageDays";
     public const string ContactMessageMaxDaysKey = "DataRetention:ContactMessageMaxDays";
     public const string LeadDaysKey = "DataRetention:LeadDays";
+    public const string PublicLeadClosedDaysKey = "DataRetention:PublicLeadClosedDays";
+    public const string PublicLeadMaxDaysKey = "DataRetention:PublicLeadMaxDays";
 
     private static readonly TimeSpan SweepInterval = TimeSpan.FromHours(24);
     private const int BatchSize = 1000;
@@ -72,7 +81,7 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
         }
     }
 
-    internal sealed record SweepResult(int UnconfirmedNewsletter, int ErasedNewsletterEmails, int ContactMessages, int Leads);
+    internal sealed record SweepResult(int UnconfirmedNewsletter, int ErasedNewsletterEmails, int ContactMessages, int Leads, int ErasedPublicLeads = 0);
 
     internal async Task<SweepResult> RunOnceAsync(CancellationToken ct, DateTime? utcNow = null)
     {
@@ -82,6 +91,8 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
         var contactDays = _configuration.GetValue(ContactMessageDaysKey, 365);
         var contactMaxDays = _configuration.GetValue(ContactMessageMaxDaysKey, 730);
         var leadDays = _configuration.GetValue(LeadDaysKey, 365);
+        var publicLeadClosedDays = _configuration.GetValue(PublicLeadClosedDaysKey, 0);
+        var publicLeadMaxDays = _configuration.GetValue(PublicLeadMaxDaysKey, 0);
 
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -101,7 +112,8 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
                     var erased = evidenceDays > 0 ? await EraseOldWithdrawnEmailsAsync(db, now, now.AddDays(-evidenceDays), ct) : 0;
                     var contacts = await DeleteContactMessagesAsync(db, now, contactDays, contactMaxDays, ct);
                     var leads = leadDays > 0 ? await DeleteLeadsAsync(db, now.AddDays(-leadDays), ct) : 0;
-                    result = new SweepResult(unconfirmed, erased, contacts, leads);
+                    var erasedLeads = await ErasePublicLeadsAsync(db, now, publicLeadClosedDays, publicLeadMaxDays, ct);
+                    result = new SweepResult(unconfirmed, erased, contacts, leads, erasedLeads);
                 },
                 ct);
         }
@@ -110,11 +122,26 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
             await db.Database.CloseConnectionAsync();
         }
 
-        if (result != new SweepResult(0, 0, 0, 0))
+        if (result != new SweepResult(0, 0, 0, 0, 0))
         {
             _logger.LogInformation(
-                "Compliance retention: {Unconfirmed} unconfirmed newsletter requests deleted, {Erased} withdrawn addresses erased, {Contacts} contact messages and {Leads} leads deleted.",
-                result.UnconfirmedNewsletter, result.ErasedNewsletterEmails, result.ContactMessages, result.Leads);
+                "Compliance retention: {Unconfirmed} unconfirmed newsletter requests deleted, {Erased} withdrawn addresses erased, {Contacts} contact messages and {Leads} leads deleted, {PublicLeads} public requests anonymised.",
+                result.UnconfirmedNewsletter, result.ErasedNewsletterEmails, result.ContactMessages, result.Leads, result.ErasedPublicLeads);
+        }
+
+        if (result.ErasedPublicLeads > 0)
+        {
+            // The trail says how many were anonymised and nothing about whose data it was.
+            try
+            {
+                var audit = scope.ServiceProvider.GetRequiredService<HudhudNestApi.Application.Common.Interfaces.IAuditLogService>();
+                await audit.LogAsync(null, HudhudNestApi.Domain.Audit.Constants.AuditActions.LeadPersonalDataErased, null, null,
+                    System.Text.Json.JsonSerializer.Serialize(new { count = result.ErasedPublicLeads }), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not write the audit entry for anonymised public requests.");
+            }
         }
 
         return result;
@@ -193,6 +220,64 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
             var n = await db.ContactMessages.IgnoreQueryFilters().Where(m => ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
             total += n;
             if (n < BatchSize)
+                break;
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Anonymises public buy/rent requests whose retention period ended. Idempotent: an already anonymised request is never
+    /// selected again, so a re-run (or a crash halfway) changes nothing twice. Notes of the offices go first, so a crash
+    /// between the two statements leaves the request selectable and the next sweep finishes it.
+    /// </summary>
+    internal static async Task<int> ErasePublicLeadsAsync(AppDbContext db, DateTime now, int closedDays, int maxDays, CancellationToken ct)
+    {
+        if (closedDays <= 0 && maxDays <= 0)
+            return 0;
+
+        var closedCutoff = closedDays > 0 ? now.AddDays(-closedDays) : DateTime.MinValue;
+        var maxCutoff = maxDays > 0 ? now.AddDays(-maxDays) : DateTime.MinValue;
+        var total = 0;
+
+        for (var i = 0; i < MaxBatchesPerSweep; i++)
+        {
+            var ids = await db.PublicLeads
+                .Where(l => l.PersonalDataErasedAt == null
+                            && (l.UserId == null || !db.LegalHolds.Any(h => h.UserAccountId == l.UserId && h.ReleasedAtUtc == null))
+                            && (l.CreatedAt < maxCutoff
+                                || (l.UpdatedAt < closedCutoff
+                                    && db.LeadAssignments.Any(a => a.LeadId == l.Id)
+                                    && !db.LeadAssignments.Any(a => a.LeadId == l.Id
+                                        && (a.UpdatedAt >= closedCutoff
+                                            || a.Status == LeadAssignmentStatus.New
+                                            || a.Status == LeadAssignmentStatus.Viewed
+                                            || a.Status == LeadAssignmentStatus.Contacted
+                                            || a.Status == LeadAssignmentStatus.InProgress)))))
+                .OrderBy(l => l.CreatedAt)
+                .Select(l => l.Id)
+                .Take(BatchSize)
+                .ToListAsync(ct);
+            if (ids.Count == 0)
+                break;
+
+            await db.LeadAssignmentNotes
+                .Where(n => db.LeadAssignments.Any(a => a.Id == n.AssignmentId && ids.Contains(a.LeadId)))
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Text, string.Empty), ct);
+
+            var n = await db.PublicLeads
+                .Where(l => ids.Contains(l.Id) && l.PersonalDataErasedAt == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(l => l.FullName, PublicLead.ErasedName)
+                    .SetProperty(l => l.PhoneE164, PublicLead.ErasedPhone)
+                    .SetProperty(l => l.Email, (string?)null)
+                    .SetProperty(l => l.Details, (string?)null)
+                    .SetProperty(l => l.ClientKeyHash, string.Empty)
+                    .SetProperty(l => l.MarketingConsent, false)
+                    .SetProperty(l => l.PersonalDataErasedAt, now)
+                    .SetProperty(l => l.UpdatedAt, now), ct);
+            total += n;
+            if (ids.Count < BatchSize)
                 break;
         }
 

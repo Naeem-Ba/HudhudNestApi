@@ -54,6 +54,7 @@ public static class NotificationKeys
     public const string FoundingOfficeGranted = "msg.founding_office_granted";
     public const string FoundingOfficeRevoked = "msg.founding_office_revoked";
     public const string LeadReceived = "msg.lead_received";
+    public const string LeadUnassigned = "msg.lead_unassigned";
     public const string LeadKindBuy = "msg.lead_kind_buy";
     public const string LeadKindRent = "msg.lead_kind_rent";
 

@@ -36,6 +36,9 @@ public sealed class LeadClientKey : ILeadClientKey
 /// </summary>
 public sealed class TurnstileLeadChallengeVerifier : ILeadChallengeVerifier
 {
+    /// <summary>The widget of this form sets this action; a token solved for any other purpose is refused.</summary>
+    public const string ExpectedAction = "public-lead";
+
     private const string VerifyUrl = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
     private readonly HttpClient _http;
@@ -71,7 +74,21 @@ public sealed class TurnstileLeadChallengeVerifier : ILeadChallengeVerifier
             using var response = await _http.PostAsync(VerifyUrl, new FormUrlEncodedContent(form), ct);
             if (!response.IsSuccessStatusCode) return false;
             var body = await response.Content.ReadFromJsonAsync<TurnstileResponse>(cancellationToken: ct);
-            return body?.Success == true;
+            if (body?.Success != true) return false; // includes a token that was already used (Cloudflare refuses it twice)
+
+            // Solved for this form, on one of our own hosts.
+            if (!string.Equals(body.Action, ExpectedAction, StringComparison.Ordinal))
+            {
+                _logger.LogWarning("Turnstile token refused: it was solved for another action.");
+                return false;
+            }
+            var hosts = _options.Value.TurnstileAllowedHostnames;
+            if (hosts.Count > 0 && !hosts.Contains(body.Hostname ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Turnstile token refused: it was solved on a host that is not allowed.");
+                return false;
+            }
+            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
@@ -80,5 +97,8 @@ public sealed class TurnstileLeadChallengeVerifier : ILeadChallengeVerifier
         }
     }
 
-    private sealed record TurnstileResponse([property: JsonPropertyName("success")] bool Success);
+    private sealed record TurnstileResponse(
+        [property: JsonPropertyName("success")] bool Success,
+        [property: JsonPropertyName("hostname")] string? Hostname = null,
+        [property: JsonPropertyName("action")] string? Action = null);
 }

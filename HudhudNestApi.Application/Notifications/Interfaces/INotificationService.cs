@@ -259,6 +259,17 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// A public lead found no eligible office: tells one administrator. <paramref name="leadId"/> is the lead (the notice
+    /// opens its admin page); <paramref name="dedupeKey"/> makes a retry a no-op. The text carries no personal data.
+    /// </summary>
+    Task NotifyLeadUnassignedAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid leadId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Audit D-02: tells an office member what the administrator decided about one of its investment projects.
     /// <paramref name="type"/> must be one of the three InvestmentOffice types; <paramref name="dedupeKey"/> makes a
     /// retry of the same decision a no-op.

@@ -114,4 +114,66 @@ public sealed class LeadDomainTests
         Assert.Null(assignment.NotifyLastError);
         Assert.NotNull(assignment.NotifiedAt);
     }
+    private static PublicLead NewLead(bool marketing = true, string? version = "2026-12-07")
+        => PublicLead.Create(
+            "HN-ABCDEFGH", LeadKind.Buy, "  Test Visitor ", "+963944000111", LeadPreferredContact.Phone, "visitor@example.com",
+            LeadContactTime.Anytime, 1, null, null, null, null, 1000, 2000, "usd", "two bedrooms", null, null, null, "ar",
+            marketing, "key-0123456789abcdef", "hash", Now, version);
+
+    [Fact]
+    public void A_new_lead_records_which_policy_version_was_shown_and_when_marketing_was_agreed()
+    {
+        var lead = NewLead();
+        Assert.Equal("2026-12-07", lead.PrivacyPolicyVersion);
+        Assert.Equal(Now, lead.PrivacyConsentAt);
+        Assert.Equal(Now, lead.MarketingConsentAt);
+
+        var without = NewLead(marketing: false, version: " ");
+        Assert.Null(without.MarketingConsentAt);
+        Assert.Null(without.PrivacyPolicyVersion);
+    }
+
+    [Fact]
+    public void Withdrawing_marketing_keeps_the_evidence_and_the_request_and_only_works_once()
+    {
+        var lead = NewLead();
+        Assert.True(lead.WithdrawMarketingConsent(Now.AddDays(1)));
+        Assert.False(lead.MarketingConsent);
+        Assert.Equal(Now.AddDays(1), lead.MarketingConsentWithdrawnAt);
+        Assert.Equal(Now, lead.MarketingConsentAt);
+        Assert.Equal(LeadStatus.Received, lead.Status);
+        Assert.False(lead.WithdrawMarketingConsent(Now.AddDays(2)));
+        Assert.Equal(Now.AddDays(1), lead.MarketingConsentWithdrawnAt);
+
+        Assert.False(NewLead(marketing: false).WithdrawMarketingConsent(Now));
+    }
+
+    [Fact]
+    public void Erasing_removes_every_personal_field_keeps_the_statistics_and_is_idempotent()
+    {
+        var lead = NewLead();
+        lead.MarkDistributed(2, Now);
+
+        Assert.True(lead.ErasePersonalData(Now.AddDays(400)));
+
+        Assert.Equal(PublicLead.ErasedName, lead.FullName);
+        Assert.Equal(PublicLead.ErasedPhone, lead.PhoneE164);
+        Assert.Null(lead.Email);
+        Assert.Null(lead.Details);
+        Assert.Equal(string.Empty, lead.ClientKeyHash);
+        Assert.False(lead.MarketingConsent);
+        Assert.Equal(Now.AddDays(400), lead.PersonalDataErasedAt);
+        // Kept for counts and reports.
+        Assert.Equal(LeadKind.Buy, lead.Kind);
+        Assert.Equal(1, lead.GovernorateId);
+        Assert.Equal(1000, lead.BudgetMin);
+        Assert.Equal("USD", lead.CurrencyCode);
+        Assert.Equal(LeadStatus.Distributed, lead.Status);
+        Assert.Equal(1, lead.DistributionRounds);
+        Assert.Equal("HN-ABCDEFGH", lead.ReferenceCode);
+
+        // A second erase changes nothing, not even the timestamp.
+        Assert.False(lead.ErasePersonalData(Now.AddDays(500)));
+        Assert.Equal(Now.AddDays(400), lead.PersonalDataErasedAt);
+    }
 }

@@ -70,8 +70,26 @@ public sealed class PublicLead : AuditableEntity
     /// <summary>When the visitor ticked the privacy consent. Required: a lead is never stored without it.</summary>
     public DateTime PrivacyConsentAt { get; private set; }
 
-    /// <summary>Optional and never a condition of sending.</summary>
+    /// <summary>Version of the privacy policy shown when the visitor consented (null for a request sent by an old client).</summary>
+    public string? PrivacyPolicyVersion { get; private set; }
+
+    /// <summary>Optional and never a condition of sending. Consent to platform marketing only, never to marketing by offices.</summary>
     public bool MarketingConsent { get; private set; }
+
+    /// <summary>When the optional marketing consent was given (null when it was not).</summary>
+    public DateTime? MarketingConsentAt { get; private set; }
+
+    /// <summary>When the optional marketing consent was withdrawn. The request itself is not affected.</summary>
+    public DateTime? MarketingConsentWithdrawnAt { get; private set; }
+
+    /// <summary>
+    /// Set when the retention job removed the personal data (name, phone, e-mail, free text, caller hash). The statistical
+    /// fields (kind, place, budget, status, dates) stay; the row is never deleted so counts and reports keep their meaning.
+    /// </summary>
+    public DateTime? PersonalDataErasedAt { get; private set; }
+
+    public const string ErasedName = "—";
+    public const string ErasedPhone = "erased";
 
     /// <summary>Client-generated key; a retry of the same form carries the same key and so never creates a second lead.</summary>
     public string IdempotencyKey { get; private set; } = string.Empty;
@@ -110,7 +128,8 @@ public sealed class PublicLead : AuditableEntity
         bool marketingConsent,
         string idempotencyKey,
         string clientKeyHash,
-        DateTime utcNow)
+        DateTime utcNow,
+        string? privacyPolicyVersion = null)
     {
         if (string.IsNullOrWhiteSpace(referenceCode)) throw new DomainException("الرقم المرجعي مطلوب.");
         if (string.IsNullOrWhiteSpace(fullName)) throw new DomainException("الاسم مطلوب.");
@@ -143,7 +162,9 @@ public sealed class PublicLead : AuditableEntity
             UserId = userId,
             Language = string.IsNullOrWhiteSpace(language) ? "ar" : language,
             PrivacyConsentAt = utcNow,
+            PrivacyPolicyVersion = string.IsNullOrWhiteSpace(privacyPolicyVersion) ? null : privacyPolicyVersion.Trim(),
             MarketingConsent = marketingConsent,
+            MarketingConsentAt = marketingConsent ? utcNow : null,
             IdempotencyKey = idempotencyKey,
             ClientKeyHash = clientKeyHash,
             CreatedAt = utcNow,
@@ -165,6 +186,37 @@ public sealed class PublicLead : AuditableEntity
             Status = LeadStatus.NoEligibleOffice;
         }
         UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// Withdraws the optional marketing consent. Returns false when there was nothing to withdraw. The request, its
+    /// assignments and the privacy consent are untouched: withdrawing marketing never cancels a customer's request.
+    /// </summary>
+    public bool WithdrawMarketingConsent(DateTime utcNow)
+    {
+        if (!MarketingConsent) return false;
+        MarketingConsent = false;
+        MarketingConsentWithdrawnAt = utcNow;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    /// <summary>
+    /// Removes the visitor's personal data and keeps the statistical fields. Safe to run twice (the second call does
+    /// nothing). The bulk retention job applies the same rule in SQL; this method is the reference for it and for tests.
+    /// </summary>
+    public bool ErasePersonalData(DateTime utcNow)
+    {
+        if (PersonalDataErasedAt is not null) return false;
+        FullName = ErasedName;
+        PhoneE164 = ErasedPhone;
+        Email = null;
+        Details = null;
+        ClientKeyHash = string.Empty;
+        MarketingConsent = false;
+        PersonalDataErasedAt = utcNow;
+        UpdatedAt = utcNow;
+        return true;
     }
 
     /// <summary>Builds a reference code body from random bytes (the caller adds the HN- prefix).</summary>

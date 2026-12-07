@@ -98,6 +98,7 @@ public static partial class NotificationCatalog
         ["msg.founding_office_granted"] = "Yönetim, \"{office}\" ofisinize \"Kurucu Ofis\" rozetini verdi. Rozet artık ofis adınızın yanında görünüyor.",
         ["msg.founding_office_revoked"] = "\"{office}\" ofisinizin \"Kurucu Ofis\" rozeti geri alındı. Ofisiniz, ilanlarınız ve değerlendirmeleriniz değişmedi. Sorularınız için ekiple iletişime geçin.",
         ["msg.lead_received"] = "\"{office}\" ofisinize yeni bir talep ulaştı ({kind}). Referans: {ref}. Talep sahibiyle iletişime geçmek için ofis panelinden açın.",
+        ["msg.lead_unassigned"] = "{ref} referanslı yeni talep ({kind}) için uygun ofis bulunamadı. Uygun bir ofis eklendiğinde yeniden dağıtmak için yönetim panelinden açın.",
         ["msg.lead_kind_buy"] = "satın alma",
         ["msg.lead_kind_rent"] = "kiralama",
         ["msg.investment_office_published"] = "'{title}' yatırım projeniz artık yatırım sayfalarında yayında.",

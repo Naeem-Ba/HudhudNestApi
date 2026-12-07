@@ -100,6 +100,8 @@ public static class AuditActions
     // -- Public leads (buy/rent requests without an account) --------------
     public const string LeadSubmitted = "LeadSubmitted";
     public const string LeadRedistributedByAdmin = "LeadRedistributedByAdmin";
+    public const string LeadMarketingConsentWithdrawn = "LeadMarketingConsentWithdrawn";
+    public const string LeadPersonalDataErased = "LeadPersonalDataErased";
     public const string LeadOfficeBlockedByAdmin = "LeadOfficeBlockedByAdmin";
     public const string LeadOfficeUnblockedByAdmin = "LeadOfficeUnblockedByAdmin";
     public const string SocialLinkChangedByAdmin = "SocialLinkChangedByAdmin";

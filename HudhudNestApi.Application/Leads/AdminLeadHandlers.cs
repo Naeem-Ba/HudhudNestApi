@@ -100,6 +100,10 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
         try
         {
             lead = await _leads.GetLeadForUpdateAsync(request.LeadId, ct) ?? throw new NotFoundException("الطلب غير موجود.");
+            // After the retention job removed the visitor's data there is nobody left to contact: sending it to an office would
+            // only hand out an empty request.
+            if (lead.PersonalDataErasedAt is not null)
+                throw new ConflictException("بيانات صاحب الطلب أُزيلت وفق سياسة الاحتفاظ، فلا يمكن إعادة توزيعه.", "LEAD_DATA_ERASED");
             // One redistribution per lead at a time, so two admins cannot add the same office twice.
             await _uow.AcquireAdvisoryLockAsync(BitConverter.ToInt64(lead.Id.ToByteArray(), 0) ^ 0x4C45_4144, ct);
 
@@ -139,6 +143,37 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
             JsonSerializer.Serialize(new { leadId = lead.Id, added, manual = request.AgencyIds is { Count: > 0 } }), ct);
         await _notifier.DispatchForLeadAsync(lead.Id, ct);
         return new RedistributeLeadResultDto(lead.Id, added, lead.Status);
+    }
+}
+
+/// <summary>
+/// Withdraws the optional marketing consent of one request (a visitor asked the privacy contact to). The request itself and
+/// its assignments are not touched. The audit entry holds the lead id only, never contact data.
+/// </summary>
+public sealed record WithdrawLeadMarketingConsentCommand(Guid LeadId, Guid AdminUserId, string? IpAddress) : IRequest<bool>;
+
+public sealed class WithdrawLeadMarketingConsentCommandHandler : IRequestHandler<WithdrawLeadMarketingConsentCommand, bool>
+{
+    private readonly ILeadRepository _leads;
+    private readonly IUnitOfWork _uow;
+    private readonly IAuditLogService _audit;
+
+    public WithdrawLeadMarketingConsentCommandHandler(ILeadRepository leads, IUnitOfWork uow, IAuditLogService audit)
+    {
+        _leads = leads; _uow = uow; _audit = audit;
+    }
+
+    public async Task<bool> Handle(WithdrawLeadMarketingConsentCommand request, CancellationToken ct)
+    {
+        var lead = await _leads.GetLeadForUpdateAsync(request.LeadId, ct) ?? throw new NotFoundException("الطلب غير موجود.");
+        var changed = lead.WithdrawMarketingConsent(DateTime.UtcNow);
+        if (changed)
+        {
+            await _uow.SaveChangesAsync(ct);
+            await _audit.LogAsync(request.AdminUserId, AuditActions.LeadMarketingConsentWithdrawn, request.IpAddress, null,
+                JsonSerializer.Serialize(new { leadId = lead.Id }), ct);
+        }
+        return changed;
     }
 }
 

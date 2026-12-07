@@ -1,0 +1,20 @@
+groups:
+  - name: hudhudnest-public-leads
+    rules:
+      # Public buy/rent requests. Series come from unit-less counters in ApplicationTelemetry (<counter>_total) and carry
+      # no contact data. Both alerts are tickets: a request is never lost (it is stored before anything else happens).
+      - alert: HudhudNestLeadNoticesFailing
+        expr: sum(increase(hudhudnest_public_lead_notification_total{outcome="failed"}[30m])) > 3
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Offices or admins are not being told about new requests
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestleadnoticesfailing
+
+      - alert: HudhudNestLeadsWithoutOffice
+        expr: sum(increase(hudhudnest_public_lead_submitted_total{outcome="unassigned"}[6h])) > 5
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Several requests found no eligible office
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestleadswithoutoffice
