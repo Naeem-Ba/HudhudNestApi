@@ -31,7 +31,7 @@ internal static class HomeCardMapper
             IntentNames(card.Intents), card.TargetGovernorateIds.ToList(), card.Badge.ToString(),
             card.ImageUrl, card.LinkUrl, card.ShowCta,
             card.Translations.OrderBy(t => t.Language, StringComparer.Ordinal)
-                .Select(t => new HomeCardTranslationDto(t.Language, t.Title, t.Description, t.CtaLabel)).ToList(),
+                .Select(t => new HomeCardTranslationDto(t.Language, t.Title, t.Description, t.CtaLabel, t.IsAutoTranslated)).ToList(),
             card.PublishedAt, card.CreatedAt, card.UpdatedAt,
             card.PublishProblems(now), totals);
 
@@ -171,9 +171,11 @@ public sealed class SaveHomeCardCommandHandler : IRequestHandler<SaveHomeCardCom
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
     private readonly HomeCardsOptions _options;
+    private readonly IHomeCardAutoTranslator _translator;
 
-    public SaveHomeCardCommandHandler(IHomeCardRepository cards, IUnitOfWork uow, IAuditLogService audit, IOptions<HomeCardsOptions> options)
-    { _cards = cards; _uow = uow; _audit = audit; _options = options.Value; }
+    public SaveHomeCardCommandHandler(
+        IHomeCardRepository cards, IUnitOfWork uow, IAuditLogService audit, IOptions<HomeCardsOptions> options, IHomeCardAutoTranslator translator)
+    { _cards = cards; _uow = uow; _audit = audit; _options = options.Value; _translator = translator; }
 
     public async Task<HomeCardAdminDto> Handle(SaveHomeCardCommand request, CancellationToken ct)
     {
@@ -187,8 +189,8 @@ public sealed class SaveHomeCardCommandHandler : IRequestHandler<SaveHomeCardCom
         if (!string.IsNullOrWhiteSpace(body.LinkUrl))
             HomeCardLink.TryNormalize(body.LinkUrl, _options.AllowedExternalHosts, out link, out _);
 
-        var translations = body.Translations
-            .Select(t => HomeCardTranslation.Create(t.Language, t.Title, t.Description, t.CtaLabel)).ToList();
+        // Languages marked "automatic" are translated from the Arabic text now (nothing is saved if that fails).
+        var translations = await _translator.BuildAsync(body.Translations, card?.Translations ?? [], ct);
 
         var isNew = card is null;
         card ??= HomeCard.Create(request.AdminUserId, now);

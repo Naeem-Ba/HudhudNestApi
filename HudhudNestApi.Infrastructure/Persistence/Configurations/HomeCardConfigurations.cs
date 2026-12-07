@@ -46,6 +46,8 @@ public sealed class HomeCardTranslationConfiguration : IEntityTypeConfiguration<
         builder.Property(t => t.Title).HasMaxLength(HomeCard.TitleMaxLength).IsRequired();
         builder.Property(t => t.Description).HasMaxLength(HomeCard.DescriptionMaxLength).IsRequired();
         builder.Property(t => t.CtaLabel).HasMaxLength(HomeCard.CtaMaxLength);
+        builder.Property(t => t.IsAutoTranslated).HasDefaultValue(false).IsRequired();
+        builder.Property(t => t.SourceHash).HasMaxLength(64);
     }
 }
 

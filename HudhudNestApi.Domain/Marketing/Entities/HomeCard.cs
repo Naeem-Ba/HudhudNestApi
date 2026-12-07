@@ -27,7 +27,13 @@ public enum HomeCardAccountAudience
 {
     Everyone = 0,
     SignedIn = 1,
-    Guests = 2
+    Guests = 2,
+
+    /// <summary>Signed-in real-estate office owners only (role AgencyOwner).</summary>
+    Offices = 3,
+
+    /// <summary>Signed-in agents only: independent agents (role Agent) and agents working under an office (role AgencyAgent).</summary>
+    Agents = 4
 }
 
 /// <summary>What the visitor is looking for. None = not targeted by intent. Only what the visitor's own current search or
@@ -157,7 +163,7 @@ public sealed class HomeCard : AuditableEntity
             if (existing is null)
                 _translations.Add(next);
             else
-                existing.Set(next.Title, next.Description, next.CtaLabel);
+                existing.Set(next.Title, next.Description, next.CtaLabel, next.IsAutoTranslated, next.SourceHash);
         }
 
         Touch(adminUserId, utcNow);
@@ -293,18 +299,26 @@ public sealed class HomeCardTranslation
     public string Description { get; private set; } = string.Empty;
     public string? CtaLabel { get; private set; }
 
-    public static HomeCardTranslation Create(string language, string title, string description, string? ctaLabel)
+    /// <summary>True when the text was produced by the machine-translation provider from the Arabic text, not typed by a person.</summary>
+    public bool IsAutoTranslated { get; private set; }
+
+    /// <summary>Hash of the Arabic text this translation was made from: an unchanged source is never translated (or paid for) twice.</summary>
+    public string? SourceHash { get; private set; }
+
+    public static HomeCardTranslation Create(string language, string title, string description, string? ctaLabel, bool isAutoTranslated = false, string? sourceHash = null)
     {
         var t = new HomeCardTranslation { Language = language };
-        t.Set(title, description, ctaLabel);
+        t.Set(title, description, ctaLabel, isAutoTranslated, sourceHash);
         return t;
     }
 
-    public void Set(string title, string description, string? ctaLabel)
+    public void Set(string title, string description, string? ctaLabel, bool isAutoTranslated = false, string? sourceHash = null)
     {
         Title = (title ?? string.Empty).Trim();
         Description = (description ?? string.Empty).Trim();
         CtaLabel = string.IsNullOrWhiteSpace(ctaLabel) ? null : ctaLabel.Trim();
+        IsAutoTranslated = isAutoTranslated;
+        SourceHash = isAutoTranslated ? sourceHash : null;
     }
 }
 
