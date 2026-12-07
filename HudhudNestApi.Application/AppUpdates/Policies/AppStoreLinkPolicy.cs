@@ -8,7 +8,8 @@ namespace HudhudNestApi.Application.AppUpdates.Policies;
 /// user base to an arbitrary site. Rules:
 /// <list type="bullet">
 /// <item>https only, no user info, default port, absolute;</item>
-/// <item>Android: <c>play.google.com</c>; iOS: <c>apps.apple.com</c> or <c>itunes.apple.com</c>;</item>
+/// <item>Android: <c>play.google.com</c>, or exactly <see cref="OwnDownloadPage"/> for copies that did not come
+/// from Google Play (direct APK, other stores); iOS: <c>apps.apple.com</c> or <c>itunes.apple.com</c>;</item>
 /// <item>Web has no store: any https link is accepted (the client never reads it);</item>
 /// <item>an ENABLED Android or iOS release must have a link. Otherwise "Update now" does nothing, and a
 /// mandatory update (a raised minimum version) would lock users out with no way to update.</item>
@@ -17,6 +18,11 @@ namespace HudhudNestApi.Application.AppUpdates.Policies;
 /// </summary>
 public static class AppStoreLinkPolicy
 {
+    /// <summary>Our own download page. Only this exact address: no other path, query or fragment of the site.
+    /// App versions up to 1.4.2 open Play and App Store links only, so keep the minimum version below them
+    /// while this link is in use.</summary>
+    public const string OwnDownloadPage = "https://hudhudnest.com/download";
+
     private static readonly string[] AndroidHosts = ["play.google.com"];
     private static readonly string[] IosHosts = ["apps.apple.com", "itunes.apple.com"];
 
@@ -39,7 +45,8 @@ public static class AppStoreLinkPolicy
 
         return platform switch
         {
-            AppPlatform.Android => AndroidHosts.Contains(uri.IdnHost, StringComparer.OrdinalIgnoreCase),
+            AppPlatform.Android => AndroidHosts.Contains(uri.IdnHost, StringComparer.OrdinalIgnoreCase)
+                || string.Equals(uri.AbsoluteUri, OwnDownloadPage, StringComparison.Ordinal),
             AppPlatform.IOS => IosHosts.Contains(uri.IdnHost, StringComparer.OrdinalIgnoreCase),
             _ => true,
         };
@@ -47,7 +54,7 @@ public static class AppStoreLinkPolicy
 
     public static string InvalidLinkMessage(AppPlatform platform) => platform switch
     {
-        AppPlatform.Android => "رابط المتجر لأندرويد يجب أن يكون https من play.google.com.",
+        AppPlatform.Android => "رابط المتجر لأندرويد يجب أن يكون https من play.google.com أو صفحة التنزيل https://hudhudnest.com/download.",
         AppPlatform.IOS => "رابط المتجر لـ iOS يجب أن يكون https من apps.apple.com.",
         _ => "رابط المتجر يجب أن يكون رابط https صحيحًا.",
     };

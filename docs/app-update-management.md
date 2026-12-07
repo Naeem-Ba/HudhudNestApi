@@ -116,7 +116,9 @@ unique index, not just the application-level check).
 `StoreUrl` is shown to every installed client and opened by "Update now", so it is restricted
 (`HudhudNestApi.Application/AppUpdates/Policies/AppStoreLinkPolicy.cs`):
 
-- `https` only, no user info, default port. Android: `play.google.com`. iOS: `apps.apple.com` or
+- `https` only, no user info, default port. Android: `play.google.com`, or exactly `https://hudhudnest.com/download`
+  for copies installed from the direct APK or another store (app versions up to 1.4.2 cannot open it, so do not raise
+  the minimum version above them while it is the link). iOS: `apps.apple.com` or
   `itunes.apple.com`. Web has no store, any `https` link is accepted (the client never reads it).
 - An **enabled** Android or iOS release must have a link: creating it enabled, enabling it, or saving an
   enabled release without one is refused with 422. Without a link "Update now" does nothing, and a raised
