@@ -48,6 +48,7 @@ public sealed class GetHomeCardsQueryHandler : IRequestHandler<GetHomeCardsQuery
         var request = query.Request;
         var language = NormalizeLanguage(request.Language);
         var signedIn = _currentUser.IsAuthenticated && _currentUser.UserId is not null;
+        var viewer = HomeViewer.From(signedIn, _currentUser.Roles);
 
         HomeInterest interest;
         try
@@ -63,18 +64,19 @@ public sealed class GetHomeCardsQueryHandler : IRequestHandler<GetHomeCardsQuery
 
         var intent = IntentOf(request, interest);
 
-        // The answer depends only on the resolved interest, the language and two audience facts, never on who asks, so
-        // it is shared between visitors with the same interest and holds public listings and campaigns only.
-        var key = $"homecards:v1:{language}:{(signedIn ? 1 : 0)}:{intent}:{interest.Fingerprint()}";
+        // The answer depends only on the resolved interest, the language and the audience class (guest, signed in, office
+        // owner, agent), never on who asks, so it is shared between visitors of the same class and holds public listings and
+        // campaigns only.
+        var key = $"homecards:v2:{language}:{viewer.Code}:{intent}:{interest.Fingerprint()}";
         return await _cache.GetOrCreateAsync(
             key,
             TimeSpan.FromSeconds(Math.Clamp(_options.CacheSeconds, 5, 600)),
-            token => BuildAsync(interest, language, signedIn, intent, rotation, now, token),
+            token => BuildAsync(interest, language, viewer, intent, rotation, now, token),
             ct);
     }
 
     private async Task<HomeCardsResponse> BuildAsync(
-        HomeInterest interest, string language, bool signedIn, string? intent, int rotation, DateTime now, CancellationToken ct)
+        HomeInterest interest, string language, HomeViewer viewer, string? intent, int rotation, DateTime now, CancellationToken ct)
     {
         var properties = new List<HomeSlideDto>();
         int? governorateForCampaigns = interest.Area.GovernorateId;
@@ -103,7 +105,7 @@ public sealed class GetHomeCardsQueryHandler : IRequestHandler<GetHomeCardsQuery
             properties.Clear();
         }
 
-        var promos = await BuildPromosAsync(language, signedIn, intent, governorateForCampaigns, now, ct);
+        var promos = await BuildPromosAsync(language, viewer, intent, governorateForCampaigns, now, ct);
         var slides = Compose(properties, promos);
         return new HomeCardsResponse(slides, rotation, interest.Source.ToString(), now);
     }
@@ -157,11 +159,11 @@ public sealed class GetHomeCardsQueryHandler : IRequestHandler<GetHomeCardsQuery
     }
 
     private async Task<List<(HomeSlideDto Slide, bool Pinned)>> BuildPromosAsync(
-        string language, bool signedIn, string? intent, int? governorateId, DateTime now, CancellationToken ct)
+        string language, HomeViewer viewer, string? intent, int? governorateId, DateTime now, CancellationToken ct)
     {
         var live = await _cards.GetLiveAsync(now, ct);
         return live
-            .Where(card => PromoRules.IsEligible(card, language, signedIn, intent, governorateId, now))
+            .Where(card => PromoRules.IsEligible(card, language, viewer, intent, governorateId, now))
             .OrderByDescending(card => card.Priority)
             .ThenByDescending(card => card.StartsAtUtc ?? card.PublishedAt ?? card.CreatedAt)
             .Take(Math.Max(0, _options.MaxPromoCards))
@@ -210,10 +212,33 @@ public sealed class GetHomeCardsQueryHandler : IRequestHandler<GetHomeCardsQuery
     }
 }
 
+/// <summary>
+/// The audience class of whoever is asking: only what a campaign audience needs, derived from the role claims of a signed-in
+/// caller. An office is an office owner (role AgencyOwner); an agent is an independent agent (Agent) or an agent working under
+/// an office (AgencyAgent). Nothing about the person is kept; <see cref="Code"/> is part of the shared cache key.
+/// </summary>
+public readonly record struct HomeViewer(bool SignedIn, bool IsOffice, bool IsAgent)
+{
+    public static HomeViewer From(bool signedIn, IEnumerable<string>? roles)
+    {
+        if (!signedIn)
+            return new HomeViewer(false, false, false);
+
+        var set = new HashSet<string>(roles ?? [], StringComparer.OrdinalIgnoreCase);
+        return new HomeViewer(
+            true,
+            set.Contains(HudhudNestApi.Domain.Users.Constants.RoleNames.AgencyOwner),
+            set.Contains(HudhudNestApi.Domain.Users.Constants.RoleNames.Agent) || set.Contains(HudhudNestApi.Domain.Users.Constants.RoleNames.AgencyAgent));
+    }
+
+    /// <summary>0 guest, 1 signed in, plus 2 for an office owner and 4 for an agent.</summary>
+    public int Code => !SignedIn ? 0 : 1 + (IsOffice ? 2 : 0) + (IsAgent ? 4 : 0);
+}
+
 /// <summary>Who may see a campaign card, and how it is turned into the card shape the page renders.</summary>
 public static class PromoRules
 {
-    public static bool IsEligible(HomeCard card, string language, bool signedIn, string? intent, int? governorateId, DateTime now)
+    public static bool IsEligible(HomeCard card, string language, HomeViewer viewer, string? intent, int? governorateId, DateTime now)
     {
         if (!card.IsLive(now))
             return false;
@@ -228,8 +253,10 @@ public static class PromoRules
 
         var accountOk = card.AccountAudience switch
         {
-            HomeCardAccountAudience.SignedIn => signedIn,
-            HomeCardAccountAudience.Guests => !signedIn,
+            HomeCardAccountAudience.SignedIn => viewer.SignedIn,
+            HomeCardAccountAudience.Guests => !viewer.SignedIn,
+            HomeCardAccountAudience.Offices => viewer.IsOffice,
+            HomeCardAccountAudience.Agents => viewer.IsAgent,
             _ => true
         };
         if (!accountOk)

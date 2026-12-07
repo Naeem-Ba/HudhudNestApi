@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using HudhudNestApi.Application.Listings.Translations;
 using HudhudNestApi.Application.Marketing.HomeCards;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -21,6 +22,21 @@ internal sealed class PassThroughHomeCardsCache : IHomeCardsCache
         => factory(ct);
 }
 
+/// <summary>A translation provider that needs no network: "[lang] text", counts its calls, and can pretend to be unconfigured.</summary>
+internal sealed class FakeTranslationProvider : ITranslationProvider
+{
+    public int Calls;
+    public bool Available = true;
+    public string Name => "fake";
+    public bool IsAvailable => Available;
+
+    public Task<TranslationBatchResult> TranslateAsync(IReadOnlyList<string> texts, string? sourceLanguage, string targetLanguage, CancellationToken ct)
+    {
+        Interlocked.Increment(ref Calls);
+        return Task.FromResult(TranslationBatchResult.Success(texts.Select(t => new TranslatedText($"[{targetLanguage}] {t}", sourceLanguage)).ToList()));
+    }
+}
+
 /// <summary>
 /// The smart home carousel against a real host and a real PostgreSQL + PostGIS database: nearest-first ordering by the GiST
 /// index, listings that must never appear, the privacy of saved searches, the admin lifecycle behind the Admin role, and
@@ -31,11 +47,19 @@ public sealed class HomeCardsApiTests : IAsyncLifetime
     // Central Damascus.
     private const double Lat = 33.5138, Lng = 36.2765;
 
-    private readonly InvestmentApiTestFactory _factory = new(services =>
+    private readonly FakeTranslationProvider _translator = new();
+    private readonly InvestmentApiTestFactory _factory;
+
+    public HomeCardsApiTests()
     {
-        services.RemoveAll<IHomeCardsCache>();
-        services.AddScoped<IHomeCardsCache, PassThroughHomeCardsCache>();
-    });
+        _factory = new InvestmentApiTestFactory(services =>
+        {
+            services.RemoveAll<IHomeCardsCache>();
+            services.AddScoped<IHomeCardsCache, PassThroughHomeCardsCache>();
+            services.RemoveAll<ITranslationProvider>();
+            services.AddSingleton<ITranslationProvider>(_translator);
+        });
+    }
 
     private SeededUser _admin = null!;
     private SeededUser _member = null!;
@@ -523,5 +547,107 @@ public sealed class HomeCardsApiTests : IAsyncLifetime
 
         var count = await _factory.InScopeAsync(s => s.GetRequiredService<AppDbContext>().HomeCardEvents.CountAsync());
         Assert.Equal(0, count);
+    }
+
+    // ── audiences for offices and agents, automatic translation ────────────────────
+
+    [Fact]
+    public async Task Offices_and_agents_audiences_reach_only_their_own_roles()
+    {
+        var office = await _factory.SeedUserAsync("homecards-office", RoleNames.AgencyOwner);
+        var colleague = await _factory.SeedUserAsync("homecards-agent-in-office", RoleNames.AgencyAgent);
+        var broker = await _factory.SeedUserAsync("homecards-broker", RoleNames.Agent);
+        await CreateCardAsync(CardBody(audience: "Offices", translations: [new { language = "ar", title = "للمكاتب", description = "د", ctaLabel = "ك" }]));
+        await CreateCardAsync(CardBody(audience: "Agents", translations: [new { language = "ar", title = "للوكلاء", description = "د", ctaLabel = "ك" }]));
+
+        string[] For(JsonElement root) => Titles(root).Where(t => t.StartsWith("promo:")).ToArray();
+
+        var asOffice = For(await GetCardsAsync("?language=ar", _factory.AuthedClient(office.AccessToken)));
+        Assert.Equal(["promo:للمكاتب"], asOffice);
+
+        foreach (var agent in new[] { colleague, broker })
+            Assert.Equal(["promo:للوكلاء"], For(await GetCardsAsync("?language=ar", _factory.AuthedClient(agent.AccessToken))));
+
+        Assert.Empty(For(await GetCardsAsync("?language=ar", _factory.AuthedClient(_member.AccessToken))));
+        Assert.Empty(For(await GetCardsAsync("?language=ar")));
+    }
+
+    private static object[] AutoEnglish(string title = "عرض الشتاء", string description = "خصم خاص للمكاتب", string cta = "اكتشف") =>
+    [
+        new { language = "ar", title, description, ctaLabel = cta },
+        new { language = "en", title = "", description = "", ctaLabel = (string?)null, isAuto = true }
+    ];
+
+    [Fact]
+    public async Task A_language_marked_automatic_is_translated_from_arabic_stored_and_served()
+    {
+        var card = await CreateCardAsync(CardBody(translations: AutoEnglish()));
+        var en = card.GetProperty("translations").EnumerateArray().Single(t => t.GetProperty("language").GetString() == "en");
+        Assert.True(en.GetProperty("isAuto").GetBoolean());
+        Assert.Equal("[en] عرض الشتاء", en.GetProperty("title").GetString());
+        Assert.Equal("[en] اكتشف", en.GetProperty("ctaLabel").GetString());
+        Assert.Equal(1, _translator.Calls);
+
+        // Visitors read the stored translation in their own language; nothing is translated while they browse.
+        Assert.Contains("promo:[en] عرض الشتاء", Titles(await GetCardsAsync("?language=en")));
+        Assert.Equal(1, _translator.Calls);
+    }
+
+    [Fact]
+    public async Task Saving_again_with_the_same_arabic_does_not_translate_again_and_new_arabic_does()
+    {
+        var card = await CreateCardAsync(CardBody(translations: AutoEnglish()), publish: false);
+        var id = card.GetProperty("id").GetGuid();
+        Assert.Equal(1, _translator.Calls);
+
+        var same = await Admin.PutAsJsonAsync($"/api/admin/home-cards/{id}", CardBody(translations: AutoEnglish()));
+        Assert.Equal(HttpStatusCode.OK, same.StatusCode);
+        Assert.Equal(1, _translator.Calls);
+
+        var changed = await Admin.PutAsJsonAsync($"/api/admin/home-cards/{id}", CardBody(translations: AutoEnglish(title: "عرض الصيف")));
+        var json = await changed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, _translator.Calls);
+        Assert.Equal("[en] عرض الصيف", json.GetProperty("translations").EnumerateArray().Single(t => t.GetProperty("language").GetString() == "en").GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Editing_a_translation_by_hand_makes_it_manual()
+    {
+        var card = await CreateCardAsync(CardBody(translations: AutoEnglish()), publish: false);
+        var id = card.GetProperty("id").GetGuid();
+
+        var edited = await Admin.PutAsJsonAsync($"/api/admin/home-cards/{id}", CardBody(translations:
+        [
+            new { language = "ar", title = "عرض الشتاء", description = "خصم خاص للمكاتب", ctaLabel = "اكتشف" },
+            new { language = "en", title = "Winter deal", description = "Our own words", ctaLabel = "Open", isAuto = false }
+        ]));
+        var json = await edited.Content.ReadFromJsonAsync<JsonElement>();
+        var en = json.GetProperty("translations").EnumerateArray().Single(t => t.GetProperty("language").GetString() == "en");
+        Assert.False(en.GetProperty("isAuto").GetBoolean());
+        Assert.Equal("Winter deal", en.GetProperty("title").GetString());
+        Assert.Equal(1, _translator.Calls); // nothing new was sent to the provider
+    }
+
+    [Fact]
+    public async Task Without_a_translation_provider_the_save_is_refused_with_the_language_and_nothing_is_stored()
+    {
+        _translator.Available = false;
+        var response = await Admin.PostAsJsonAsync("/api/admin/home-cards", CardBody(translations: AutoEnglish()));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("TRANSLATION_UNAVAILABLE:en", body);
+
+        var list = await (await Admin.GetAsync("/api/admin/home-cards")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, list.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Automatic_translation_without_an_arabic_text_is_refused()
+    {
+        var response = await Admin.PostAsJsonAsync("/api/admin/home-cards", CardBody(translations:
+            [new { language = "en", title = "", description = "", ctaLabel = (string?)null, isAuto = true }]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("TRANSLATION_NEEDS_ARABIC", await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, _translator.Calls);
     }
 }

@@ -90,6 +90,7 @@ public static class DependencyInjection
         services.AddOptions<Moderation.ListingReportOptions>();
         services.AddOptions<Marketing.HomeCards.HomeCardsOptions>();
         services.AddScoped<Marketing.HomeCards.HomeInterestResolver>();
+        services.AddScoped<Marketing.HomeCards.IHomeCardAutoTranslator, Marketing.HomeCards.HomeCardAutoTranslator>();
         services.AddScoped<IAuthenticationSessionIssuer, AuthenticationSessionIssuer>();
         services.AddScoped<SocialIdentityValidator>();
         services.AddScoped<SocialAccountResolver>();

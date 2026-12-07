@@ -52,7 +52,11 @@ public sealed record HomePromoSlideDto(
 
 // ── What the administrator edits ──────────────────────────────────────────────────────────────
 
-public sealed record HomeCardTranslationDto(string Language, string Title, string Description, string? CtaLabel);
+/// <summary>
+/// One language of a card. In a request, <see cref="IsAuto"/> = true asks the server to translate this language from the Arabic text
+/// (Title/Description/CtaLabel sent for it are ignored); in a response it says the stored text was machine-translated.
+/// </summary>
+public sealed record HomeCardTranslationDto(string Language, string Title, string Description, string? CtaLabel, bool IsAuto = false);
 
 public sealed record HomeCardUpsertRequest(
     int Priority,

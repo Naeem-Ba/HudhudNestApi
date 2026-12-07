@@ -52,7 +52,7 @@ Lifecycle: **Draft -> Published <-> Paused -> Archived** (stored). `Scheduled` a
 
 * Publish needs Arabic, complete text in every language that exists, and (when the button is on) a link and a button label in every language. All problems are returned together as codes (HTTP 422, e.g. `ARABIC_REQUIRED`, `LANGUAGE_INCOMPLETE:en`, `CTA_LABEL_MISSING:de`, `CTA_REQUIRES_LINK`, `SCHEDULE_END_BEFORE_START`, `SCHEDULE_ALREADY_ENDED`). Editing a live card cannot leave it half-written.
 * A visitor gets a card only in a language it was written in; nothing is machine-translated.
-* Targeting: account audience (everyone / signed-in / guests), search intent (sale / rent / short-stay - never guessed), governorates (a district or neighbourhood visitor is matched through its governorate).
+* Targeting: account audience (everyone / signed-in / guests / offices only / agents only; office = `AgencyOwner`, agent = `Agent` or `AgencyAgent`, a guest is never either), search intent (sale / rent / short-stay - never guessed), governorates (a district or neighbourhood visitor is matched through its governorate).
 * Links: an internal path (`/search?...`) or `https` to an allow-listed host (`HomeCards:AllowedExternalHosts`); never `//host`, `javascript:`, userinfo, other ports, `/api`, `/admin`, `/auth`, `/assets`, `..`, control characters.
 * Priority 0-100: `>= PinnedPriority` (90) goes first; the others are interleaved after every `PromoEvery` (3) property cards.
 * Only an archived card can be deleted (409 `CARD_MUST_BE_ARCHIVED`); deletion is soft and the statistics stay.
@@ -63,7 +63,7 @@ Lifecycle: **Draft -> Published <-> Paused -> Archived** (stored). `Scheduled` a
 
 ## 6. Privacy and cost
 
-* The answer depends only on the *resolved interest* (area + specifications), the language and two audience facts. The cache key (`homecards:v1:...`, 60 s) holds no identity, so one visitor's saved search cannot reach another, and the response carries `Cache-Control: no-store`.
+* The answer depends only on the *resolved interest* (area + specifications), the language and the viewer class (guest / signed-in, plus office and agent). The cache key (`homecards:v2:{language}:{viewerClass}:...`, 60 s) holds no identity, so one visitor's saved search cannot reach another, and the response carries `Cache-Control: no-store`.
 * No coordinates, owner or contact data are in the response; the interest source is reported only as a word (`CurrentSearch`, `SavedSearch`, ...).
 * A failure in matching still serves the campaigns; a failure in both gives an empty list and the page shows its own state.
 
@@ -77,3 +77,10 @@ Lifecycle: **Draft -> Published <-> Paused -> Archived** (stored). `Scheduled` a
 * `HomeCardEvents` has no retention job yet (one row per viewer per card per kind per day).
 * Listing titles are the owner's own text (the app adds its translation bar as on other lists).
 * Saved searches do not carry text, place name or amenities, so those do not influence the carousel.
+
+## Automatic translation (2026-12-07)
+
+* In an admin save, a non-Arabic language sent with `isAuto: true` is translated by the server from the Arabic text (title, description and, when present, the button label) through the existing `ITranslationProvider` (DeepL when `ListingTranslation__Provider=DeepL` and `ListingTranslation__DeepL__ApiKey` are set). Arabic is never automatic.
+* The stored row keeps `IsAutoTranslated` and a SHA-256 `SourceHash` of the Arabic text. Saving again with unchanged Arabic reuses the stored translation (no provider call); changed Arabic is translated again. Editing a language by hand (`isAuto: false`) makes it manual.
+* Nothing is cut and nothing is half-saved. The save is refused with 422 and codes `TRANSLATION_UNAVAILABLE:xx` (no provider key), `TRANSLATION_FAILED:xx`, `TRANSLATION_TOO_LONG:xx` (over 80 / 240 / 30 characters) or `TRANSLATION_NEEDS_ARABIC`.
+* Migration `AddHomeCardAutoTranslation` is additive (two columns on `HomeCardTranslations`). Not covered by the listing-translation monthly character limits.
