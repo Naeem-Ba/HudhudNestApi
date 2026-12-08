@@ -217,8 +217,16 @@ public sealed class SocialLinksApiTests : LeadTestBase
 
         // The admin screen lists every supported platform, none configured.
         var admin = await Json(await Admin.GetAsync("/api/admin/site/social-links"));
-        Assert.Equal(4, admin.GetArrayLength());
+        Assert.Equal(5, admin.GetArrayLength());
         Assert.All(admin.EnumerateArray(), p => Assert.False(p.GetProperty("isConfigured").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task X_AcceptsTheOfficialAddress_AndRejectsOtherPlatformsAddresses()
+    {
+        (await Admin.PutAsJsonAsync("/api/admin/site/social-links/X", new { url = "https://x.com/Hudhudnest", isActive = true, sortOrder = 3 })).EnsureSuccessStatusCode();
+        var rejected = await Admin.PutAsJsonAsync("/api/admin/site/social-links/X", new { url = "https://www.facebook.com/hudhudnest", isActive = true, sortOrder = 3 });
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
     }
 
     [Fact]
