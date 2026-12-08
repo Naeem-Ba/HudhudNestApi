@@ -9,6 +9,7 @@ public enum SiteSocialPlatform
     Instagram = 2,
     TikTok = 3,
     YouTube = 4,
+    X = 5,
 }
 
 /// <summary>
@@ -50,6 +51,7 @@ public sealed class SiteSocialLink : AuditableEntity
         [SiteSocialPlatform.Instagram] = ["instagram.com"],
         [SiteSocialPlatform.TikTok] = ["tiktok.com"],
         [SiteSocialPlatform.YouTube] = ["youtube.com", "youtu.be"],
+        [SiteSocialPlatform.X] = ["x.com", "twitter.com"],
     };
 
     /// <summary>
