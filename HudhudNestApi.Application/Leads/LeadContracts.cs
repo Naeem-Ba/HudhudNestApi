@@ -85,7 +85,7 @@ public sealed record OfficeLeadFilter(
 public sealed record OfficeLeadListItemDto(
     Guid AssignmentId, string ReferenceCode, LeadKind Kind, string CustomerName, LeadPreferredContact PreferredContact,
     int? GovernorateId, int? DistrictId, int? NeighborhoodId, decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode,
-    LeadAssignmentStatus Status, DateTime ReceivedAt, Guid? PropertyId);
+    LeadAssignmentStatus Status, DateTime ReceivedAt, Guid? PropertyId, int? PropertyTypeId = null, string? DetailsPreview = null);
 
 public sealed record OfficeLeadStatsDto(
     int Total, int New, int Viewed, int Contacted, int InProgress, int Completed, int ClosedNoResult);

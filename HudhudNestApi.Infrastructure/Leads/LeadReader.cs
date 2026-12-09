@@ -54,7 +54,8 @@ public sealed class LeadReader : ILeadReader
             .Select(x => new OfficeLeadListItemDto(
                 x.a.Id, x.l.ReferenceCode, x.l.Kind, x.l.FullName, x.l.PreferredContact,
                 x.l.GovernorateId, x.l.DistrictId, x.l.NeighborhoodId, x.l.BudgetMin, x.l.BudgetMax, x.l.CurrencyCode,
-                x.a.Status, x.a.CreatedAt, x.l.PropertyId))
+                x.a.Status, x.a.CreatedAt, x.l.PropertyId, x.l.PropertyTypeId,
+                x.l.Details == null ? null : x.l.Details.Length > 160 ? x.l.Details.Substring(0, 160) : x.l.Details))
             .ToListAsync(ct);
 
         return new PagedResult<OfficeLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
