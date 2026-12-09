@@ -26,14 +26,55 @@ public sealed class LeadOptions
     /// <summary>A form submitted faster than this (milliseconds after it was shown) is treated as a bot.</summary>
     public int MinFillMilliseconds { get; set; } = 1200;
 
-    /// <summary>An unhandled lead (no office contacted the visitor) older than this is flagged for the administrator.</summary>
-    public int UnhandledAfterHours { get; set; } = 24;
-
     /// <summary>
     /// Most people of one office told about one lead. The selection is deterministic (owner first, then the longest-standing
     /// members), so the same lead always goes to the same people; more than this is logged and shown to the administrator.
     /// </summary>
     public int MaxNotifyRecipientsPerOffice { get; set; } = 20;
+
+    // ── Escalation and response target (2026-12-09). Central values: nothing else in the code carries these numbers. ──
+
+    /// <summary>Master switch of the escalation job. Off = nothing is added, flagged or sent automatically.</summary>
+    public bool EscalationEnabled { get; set; } = true;
+
+    /// <summary>Whether the background loop runs at all on this host (the service can still be called directly, as tests do).</summary>
+    public bool EscalationJobEnabled { get; set; } = true;
+
+    /// <summary>Stage 1: hours without any office viewing the request before qualified offices are added.</summary>
+    public int EscalateAfterHours { get; set; } = 24;
+
+    /// <summary>Stage 2: working days without a contact reported by any office before the request counts as unhandled.</summary>
+    public int UnhandledAfterWorkingDays { get; set; } = 3;
+
+    /// <summary>Stage 3 and the customer's target: working days within which the platform aims to get the customer a reply. A target, never a guarantee.</summary>
+    public int ResponseTargetWorkingDays { get; set; } = 5;
+
+    /// <summary>Automatic rounds that may add offices to one request (the first distribution is not a round).</summary>
+    public int MaxEscalationRounds { get; set; } = 2;
+
+    /// <summary>Most offices one request may reach in total, first distribution, escalation and manual additions together.</summary>
+    public int MaxOfficesPerLeadTotal { get; set; } = 8;
+
+    /// <summary>Days an office-reported completion waits for the customer's confirmation before the request is closed as unconfirmed.</summary>
+    public int GracePeriodDays { get; set; } = 7;
+
+    /// <summary>Working days, as <see cref="DayOfWeek"/> names. Sunday to Thursday by default; there is no holiday calendar in version 1.</summary>
+    public List<DayOfWeek> WorkingDays { get; set; } = [DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday];
+
+    /// <summary>
+    /// IANA zone whose calendar days count. Daylight saving or a change of offset is handled by the zone data, not by a fixed
+    /// offset. If the host has no zone data the job falls back to <see cref="FallbackUtcOffsetHours"/> and logs a warning.
+    /// </summary>
+    public string TimeZoneId { get; set; } = "Asia/Damascus";
+
+    /// <summary>Used only when <see cref="TimeZoneId"/> cannot be resolved on the host.</summary>
+    public int FallbackUtcOffsetHours { get; set; } = 3;
+
+    /// <summary>Requests the escalation job examines in one pass.</summary>
+    public int EscalationBatchSize { get; set; } = 50;
+
+    /// <summary>Requests older than this many days are no longer touched by the job (they stay visible to the administrator).</summary>
+    public int EscalationHorizonDays { get; set; } = 60;
 
     /// <summary>Cloudflare Turnstile. Empty = no challenge: only the hard caps apply. The secret comes from configuration, never code.</summary>
     public string? TurnstileSiteKey { get; set; }

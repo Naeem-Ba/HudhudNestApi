@@ -91,13 +91,15 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
     private readonly IOptions<LeadOptions> _options;
+    private readonly LeadWorkingCalendar _calendar;
     private readonly ILogger<SubmitPublicLeadCommandHandler> _logger;
 
     public SubmitPublicLeadCommandHandler(
         ILeadRepository leads, LeadDistributionService distribution, LeadNotificationDispatcher notifier,
         IPhoneNumberNormalizer phones, ILeadClientKey clientKey, ILeadChallengeVerifier challenge, IUnitOfWork uow,
-        IAuditLogService audit, IOptions<LeadOptions> options, ILogger<SubmitPublicLeadCommandHandler> logger)
+        IAuditLogService audit, IOptions<LeadOptions> options, LeadWorkingCalendar calendar, ILogger<SubmitPublicLeadCommandHandler> logger)
     {
+        _calendar = calendar;
         _leads = leads;
         _distribution = distribution;
         _notifier = notifier;
@@ -173,6 +175,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
                 r.BudgetMin, r.BudgetMax, currency ?? r.CurrencyCode, r.Details, r.PersonsCount, r.RentMonths,
                 command.UserId, NormalizeLanguage(r.Language), r.MarketingConsent, r.IdempotencyKey!, clientHash, now, r.PolicyVersion);
 
+            lead.SetResponseTarget(_calendar.AddWorkingDays(now, opts.ResponseTargetWorkingDays));
             await _leads.AddLeadAsync(lead, ct);
             await _uow.SaveChangesAsync(ct);
 

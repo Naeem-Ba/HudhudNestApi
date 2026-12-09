@@ -124,6 +124,11 @@ public static class NotificationKindCatalog
         [NotificationType.LeadReceived] = new(Agency, NotificationPriority.High, "office-lead", true),
         // A private owner's listing drew a request: generic, switchable, opens the listing.
         [NotificationType.ListingInterest] = new(Listings, NotificationPriority.Normal, "property", false),
+        // Lead lifecycle: three admin-only notices that open the admin lead page, and one customer notice for the request page.
+        [NotificationType.LeadEscalated] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadUnhandled] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadResponseOverdue] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadStillFollowing] = new(Account, NotificationPriority.Normal, "my-requests", true),
         // Admin-only: a request that found no office. Opens the admin lead page.
         [NotificationType.LeadUnassigned] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only, like the two notices above.

@@ -18,3 +18,19 @@ groups:
         annotations:
           summary: Several requests found no eligible office
           runbook_url: docs/observability/alert-response-runbook.md#hudhudnestleadswithoutoffice
+
+      - alert: HudhudNestLeadEscalationFailing
+        expr: sum(increase(hudhudnest_public_lead_escalation_total{outcome="failed"}[1h])) > 0
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: The lead escalation job failed for one or more requests
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestleadescalationfailing
+
+      - alert: HudhudNestLeadsOverdue
+        expr: sum(increase(hudhudnest_public_lead_escalation_total{stage="overdue",outcome="flagged"}[24h])) > 3
+        for: 0m
+        labels: { severity: ticket, service: hudhudnest, owner: hudhudnest-admin }
+        annotations:
+          summary: Several requests passed their response target without any recorded contact
+          runbook_url: docs/observability/alert-response-runbook.md#hudhudnestleadsoverdue

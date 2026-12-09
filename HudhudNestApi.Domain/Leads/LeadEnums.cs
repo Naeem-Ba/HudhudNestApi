@@ -71,6 +71,19 @@ public enum LeadMatchLevel
     Manual = 9,
 }
 
+/// <summary>What the last automatic escalation round did for a lead that no office had looked at.</summary>
+public enum LeadEscalationOutcome
+{
+    /// <summary>Qualified offices were added (and will be notified like the first ones).</summary>
+    AddedOffices = 1,
+
+    /// <summary>The same rules found no further eligible office. The lead stays open and the administrator sees why.</summary>
+    NoOfficeAvailable = 2,
+
+    /// <summary>The lead already reached the most offices allowed in total, so none were added.</summary>
+    LimitReached = 3,
+}
+
 /// <summary>Who in an office is told about a new lead. The owner chooses; the default is everyone who can open the inbox.</summary>
 public enum LeadNotifyMode
 {

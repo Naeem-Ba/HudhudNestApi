@@ -89,7 +89,8 @@ public sealed record AdminLeadFilter(
 public sealed record AdminLeadListItemDto(
     Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, int? GovernorateId, int? DistrictId,
     int? NeighborhoodId, LeadStatus Status, bool IsAccountRequest, DateTime CreatedAt, int OfficesCount, int ViewedCount,
-    int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false);
+    int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false,
+    bool ResponseOverdue = false, DateTime? ResponseTargetAt = null, int EscalationRounds = 0, LeadEscalationOutcome? LastEscalationOutcome = null);
 
 public sealed record AdminLeadOfficeDto(
     Guid AssignmentId, Guid AgencyId, string AgencyName, LeadAssignmentStatus Status, LeadMatchLevel MatchLevel, int Rank, int Round,
@@ -101,7 +102,10 @@ public sealed record AdminLeadDetailDto(
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadStatus Status, bool IsAccountRequest, bool MarketingConsent, DateTime CreatedAt, DateTime? DistributedAt, int Rounds,
     LeadPropertyRefDto? Property, IReadOnlyList<AdminLeadOfficeDto> Offices, bool PersonalDataErased = false,
-    string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null);
+    string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null,
+    DateTime? UnhandledSince = null, DateTime? ResponseTargetAt = null, DateTime? ResponseTargetBreachedAt = null,
+    int EscalationRounds = 0, DateTime? LastEscalatedAt = null, LeadEscalationOutcome? LastEscalationOutcome = null,
+    DateTime? CustomerFollowUpNoticeAt = null);
 
 public sealed record AdminLeadCountByPlaceDto(int? GovernorateId, int Count);
 

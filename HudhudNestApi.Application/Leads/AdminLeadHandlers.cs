@@ -105,7 +105,7 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
             if (lead.PersonalDataErasedAt is not null)
                 throw new ConflictException("بيانات صاحب الطلب أُزيلت وفق سياسة الاحتفاظ، فلا يمكن إعادة توزيعه.", "LEAD_DATA_ERASED");
             // One redistribution per lead at a time, so two admins cannot add the same office twice.
-            await _uow.AcquireAdvisoryLockAsync(BitConverter.ToInt64(lead.Id.ToByteArray(), 0) ^ 0x4C45_4144, ct);
+            await _uow.AcquireAdvisoryLockAsync(LeadEscalationService.LeadLockKey(lead.Id), ct);
 
             var assigned = (await _leads.GetAssignedAgencyIdsAsync(lead.Id, ct)).ToHashSet();
 

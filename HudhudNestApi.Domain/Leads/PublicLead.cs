@@ -104,6 +104,69 @@ public sealed class PublicLead : AuditableEntity
     /// <summary>How many times distribution ran (1 at submit, more when an administrator redistributes).</summary>
     public int DistributionRounds { get; private set; }
 
+    // ── Escalation (2026-12-09) ──
+    //
+    // What the escalation job did and when, so every stage happens once, a restart resumes where it stopped, and an
+    // administrator can see why a request is on the "unhandled" list. None of these fields is ever set by an office.
+
+    /// <summary>Automatic rounds that added (or tried to add) offices because nobody had viewed the request.</summary>
+    public int EscalationRounds { get; private set; }
+
+    public DateTime? LastEscalatedAt { get; private set; }
+
+    public LeadEscalationOutcome? LastEscalationOutcome { get; private set; }
+
+    /// <summary>The date by which the platform aims to get the customer a reply (a target, not a promise). Null on requests sent before the target existed.</summary>
+    public DateTime? ResponseTargetAt { get; private set; }
+
+    /// <summary>When the request first counted as unhandled: no office reported contact within the unhandled threshold.</summary>
+    public DateTime? UnhandledSince { get; private set; }
+
+    /// <summary>When the response target passed with no office-reported contact. Recorded once; the request is never closed because of it.</summary>
+    public DateTime? ResponseTargetBreachedAt { get; private set; }
+
+    /// <summary>When the customer was told we are still following the request (sent once).</summary>
+    public DateTime? CustomerFollowUpNoticeAt { get; private set; }
+
+    /// <summary>Last time the escalation job looked at this request. Orders the batches so every request gets its turn.</summary>
+    public DateTime? EscalationCheckedAt { get; private set; }
+
+    public void SetResponseTarget(DateTime utcTarget) => ResponseTargetAt = utcTarget;
+
+    public void RecordEscalation(LeadEscalationOutcome outcome, DateTime utcNow)
+    {
+        EscalationRounds++;
+        LastEscalatedAt = utcNow;
+        LastEscalationOutcome = outcome;
+        UpdatedAt = utcNow;
+    }
+
+    public bool MarkUnhandled(DateTime utcNow)
+    {
+        if (UnhandledSince is not null) return false;
+        UnhandledSince = utcNow;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    public bool MarkResponseTargetBreached(DateTime utcNow)
+    {
+        if (ResponseTargetBreachedAt is not null) return false;
+        ResponseTargetBreachedAt = utcNow;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    public bool MarkCustomerFollowUpSent(DateTime utcNow)
+    {
+        if (CustomerFollowUpNoticeAt is not null) return false;
+        CustomerFollowUpNoticeAt = utcNow;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    public void MarkEscalationChecked(DateTime utcNow) => EscalationCheckedAt = utcNow;
+
     public static PublicLead Create(
         string referenceCode,
         LeadKind kind,

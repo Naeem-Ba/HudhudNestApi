@@ -2125,6 +2125,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
 
+                    b.Property<DateTime?>("CustomerFollowUpNoticeAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -2147,6 +2150,14 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<string>("Email")
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
+
+                    b.Property<DateTime?>("EscalationCheckedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("EscalationRounds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -2173,6 +2184,13 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(5)
                         .HasColumnType("character varying(5)");
+
+                    b.Property<DateTime?>("LastEscalatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("LastEscalationOutcome")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<bool>("MarketingConsent")
                         .HasColumnType("boolean");
@@ -2223,10 +2241,19 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int?>("RentMonths")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("ResponseTargetAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("ResponseTargetBreachedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UnhandledSince")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp without time zone");

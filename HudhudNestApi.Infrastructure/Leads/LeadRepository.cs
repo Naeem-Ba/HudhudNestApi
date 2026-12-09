@@ -116,6 +116,36 @@ public sealed class LeadRepository : ILeadRepository
     public async Task AddStatusEventAsync(LeadStatusEvent statusEvent, CancellationToken ct = default)
         => await _db.LeadStatusEvents.AddAsync(statusEvent, ct);
 
+    public async Task<IReadOnlyList<Guid>> GetEscalationCandidateIdsAsync(
+        DateTime createdAfter, DateTime checkedBefore, int maxRounds, int take, CancellationToken ct = default)
+        => await _db.PublicLeads.AsNoTracking()
+            .Where(l => l.PersonalDataErasedAt == null && l.CreatedAt >= createdAfter
+                        && (l.EscalationCheckedAt == null || l.EscalationCheckedAt < checkedBefore)
+                        && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && (a.FirstContactedAt != null || a.Status == LeadAssignmentStatus.Completed))
+                        && ((l.EscalationRounds < maxRounds && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.ViewedAt != null))
+                            || l.UnhandledSince == null || l.ResponseTargetBreachedAt == null || l.CustomerFollowUpNoticeAt == null))
+            .OrderBy(l => l.EscalationCheckedAt == null ? 0 : 1)
+            .ThenBy(l => l.EscalationCheckedAt)
+            .ThenBy(l => l.CreatedAt)
+            .Select(l => l.Id)
+            .Take(take)
+            .ToListAsync(ct);
+
+    public async Task<LeadEscalationFacts> GetEscalationFactsAsync(Guid leadId, CancellationToken ct = default)
+    {
+        var row = await _db.LeadAssignments.AsNoTracking().Where(a => a.LeadId == leadId)
+            .GroupBy(a => 1)
+            .Select(g => new
+            {
+                Total = g.Count(),
+                Viewed = g.Any(a => a.ViewedAt != null),
+                Contacted = g.Any(a => a.FirstContactedAt != null),
+                Completed = g.Any(a => a.Status == LeadAssignmentStatus.Completed),
+            })
+            .FirstOrDefaultAsync(ct);
+        return row is null ? new LeadEscalationFacts(0, false, false, false) : new LeadEscalationFacts(row.Total, row.Viewed, row.Contacted, row.Completed);
+    }
+
     public async Task<LeadRecipients> GetNotificationRecipientsAsync(
         Guid agencyId, Guid ownerUserId, LeadNotifyMode mode, int cap, CancellationToken ct = default)
     {

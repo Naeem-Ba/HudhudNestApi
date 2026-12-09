@@ -333,4 +333,18 @@ public enum NotificationType
     /// RelatedEntityId is the property; the text carries no data of the visitor and no number of requests.
     /// </summary>
     ListingInterest = 89,
+
+    // ── Lead lifecycle (2026-12-09). RelatedEntityId is always the PublicLead id; no text carries visitor data. ──
+
+    /// <summary>Administrators: nobody viewed the request within the escalation window; offices were added or none was available.</summary>
+    LeadEscalated = 90,
+
+    /// <summary>Administrators: no office reported contact within the unhandled threshold (working days).</summary>
+    LeadUnhandled = 91,
+
+    /// <summary>Administrators: the response target passed with no contact reported. The request is never closed because of it.</summary>
+    LeadResponseOverdue = 92,
+
+    /// <summary>The signed-in customer: we are still following the request. Wording never promises an answer.</summary>
+    LeadStillFollowing = 93,
 }

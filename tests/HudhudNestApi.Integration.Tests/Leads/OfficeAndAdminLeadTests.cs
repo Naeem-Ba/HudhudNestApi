@@ -249,8 +249,11 @@ namespace HudhudNestApi.Integration.Tests.Leads
         [Fact]
         public async Task Unhandled_FlagsLeadsNobodyContactedAfterTheWindow()
         {
+            // Unhandled now means "flagged by the escalation job after the working-day threshold" (it was 24 hours before
+            // 2026-12-09): move the request back ten days and let the real job logic run.
             await Factory.InScopeAsync(s => s.GetRequiredService<AppDbContext>().PublicLeads
-                .ExecuteUpdateAsync(u => u.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddHours(-30))));
+                .ExecuteUpdateAsync(u => u.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-10))));
+            await Factory.InScopeAsync(s => s.GetRequiredService<HudhudNestApi.Application.Leads.LeadEscalationService>().RunBatchAsync(CancellationToken.None));
 
             var unhandled = await Json(await Admin.GetAsync("/api/admin/leads?unhandled=true"));
             Assert.Equal(1, unhandled.GetProperty("totalCount").GetInt32());

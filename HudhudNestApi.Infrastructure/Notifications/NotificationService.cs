@@ -484,6 +484,39 @@ public sealed class NotificationService : INotificationService
             recipientId, assignmentId);
     }
 
+    private static readonly HashSet<NotificationType> LeadLifecycleTypes =
+    [
+        NotificationType.LeadEscalated, NotificationType.LeadUnhandled, NotificationType.LeadResponseOverdue,
+        NotificationType.LeadStillFollowing,
+    ];
+
+    public async Task NotifyLeadLifecycleAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid leadId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(leadId, "Lead id is required.", nameof(leadId));
+        if (!LeadLifecycleTypes.Contains(type))
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Not a lead lifecycle notification type.");
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, type,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                relatedEntityId: leadId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Lead lifecycle notification created. RecipientId={RecipientId}, Type={Type}, LeadId={LeadId}",
+            recipientId, type, leadId);
+    }
+
     public async Task NotifyListingInterestAsync(
         Guid recipientId,
         NotificationText message,

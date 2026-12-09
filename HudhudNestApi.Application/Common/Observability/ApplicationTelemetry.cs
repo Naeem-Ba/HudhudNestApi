@@ -225,6 +225,19 @@ public static class ApplicationTelemetry
                 "Notices about public requests by audience (office, admin) and outcome (sent, failed). The Prometheus series " +
                 "is exactly hudhudnest_public_lead_notification_total.");
 
+    private static readonly Counter<long> PublicLeadEscalationCounter =
+        Meter.CreateCounter<long>(
+            "hudhudnest.public_lead.escalation",
+            description:
+                "Escalation steps taken by the lead job by stage (unviewed, unhandled, overdue, customer_notice, run) and outcome. " +
+                "Counts only. The Prometheus series is exactly hudhudnest_public_lead_escalation_total.");
+
+    public static void RecordPublicLeadEscalation(string stage, string outcome)
+        => PublicLeadEscalationCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("stage", stage),
+            new KeyValuePair<string, object?>("outcome", outcome));
+
     /// <summary>Kind and outcome are fixed words, so the label cardinality stays bounded.</summary>
     public static void RecordPublicLead(string kind, string outcome)
         => PublicLeadCounter.Add(

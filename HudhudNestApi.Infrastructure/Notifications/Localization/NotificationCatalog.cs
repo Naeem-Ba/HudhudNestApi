@@ -361,6 +361,30 @@ public static partial class NotificationCatalog
             "هناك اهتمام جديد بإعلانك «{title}». سيُوجَّه الطلب إلى مكاتب عقارية مناسبة في المنطقة لمتابعته، ولا تُشارَك بيانات الطالب معك.",
             "There is new interest in your listing “{title}”. The request is passed on to suitable real-estate offices in the area to follow up; the requester's details are not shared with you.",
             "Es gibt neues Interesse an Ihrer Anzeige „{title}“. Die Anfrage wird zur Bearbeitung an passende Immobilienbüros der Region weitergeleitet; die Daten des Anfragenden werden nicht an Sie weitergegeben."),
+        ["msg.lead_escalated_added"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، فأُضيفت مكاتب مؤهلة جديدة له. تابعه من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours, so new qualified offices were added. Follow it in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet; es wurden neue passende Büros hinzugefügt. Verfolgen Sie sie im Admin-Bereich."),
+        ["msg.lead_escalated_none"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، ولم يوجد مكتب مؤهل آخر في منطقته. بقي مفتوحًا؛ أضف مكتبًا مناسبًا أو وزّعه يدويًا من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours and no further eligible office exists in its area. It stays open; add a suitable office or distribute it manually in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet, und in ihrer Region gibt es kein weiteres passendes Büro. Sie bleibt offen; fügen Sie im Admin-Bereich ein passendes Büro hinzu oder verteilen Sie sie manuell."),
+        ["msg.lead_escalated_limit"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، وقد بلغ أقصى عدد مكاتب مسموح له. راجعه من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours and has reached the most offices allowed. Review it in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet und hat die zulässige Höchstzahl an Büros erreicht. Prüfen Sie sie im Admin-Bereich."),
+        ["msg.lead_unhandled"] = new(
+            "الطلب ({kind}) {ref} لم يسجّل أي مكتب تواصلًا مع صاحبه منذ {days} أيام عمل. افتحه من لوحة الإدارة وراجع المكاتب المرتبطة به.",
+            "No office has reported contact with the requester of ({kind}) {ref} for {days} working days. Open it in the admin panel and review the offices on it.",
+            "Seit {days} Arbeitstagen hat kein Büro einen Kontakt zur anfragenden Person ({kind}) {ref} gemeldet. Öffnen Sie sie im Admin-Bereich und prüfen Sie die zugeordneten Büros."),
+        ["msg.lead_response_overdue"] = new(
+            "تجاوز الطلب ({kind}) {ref} الموعد المستهدف للرد ({days} أيام عمل) دون تواصل مسجّل. يحتاج تدخلًا من الإدارة؛ لن يُغلق تلقائيًا.",
+            "Request ({kind}) {ref} passed its response target ({days} working days) with no contact recorded. It needs the administrator's attention; it will not close by itself.",
+            "Die Anfrage ({kind}) {ref} hat ihr Antwortziel ({days} Arbeitstage) ohne erfassten Kontakt überschritten. Sie braucht die Aufmerksamkeit der Administration; sie wird nicht automatisch geschlossen."),
+        ["msg.lead_still_following"] = new(
+            "ما زلنا نتابع طلبك ({ref})، ونسعى إلى مساعدتك في الحصول على رد في أقرب وقت ممكن.",
+            "We are still following your request ({ref}) and are working to help you get a reply as soon as possible.",
+            "Wir verfolgen Ihre Anfrage ({ref}) weiterhin und bemühen uns, Ihnen so bald wie möglich zu einer Antwort zu verhelfen."),
         ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
         ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
 

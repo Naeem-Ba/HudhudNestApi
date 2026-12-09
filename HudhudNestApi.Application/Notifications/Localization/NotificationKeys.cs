@@ -56,6 +56,12 @@ public static class NotificationKeys
     public const string LeadReceived = "msg.lead_received";
     public const string LeadUnassigned = "msg.lead_unassigned";
     public const string ListingInterest = "msg.listing_interest";
+    public const string LeadEscalatedAdded = "msg.lead_escalated_added";
+    public const string LeadEscalatedNone = "msg.lead_escalated_none";
+    public const string LeadEscalatedLimit = "msg.lead_escalated_limit";
+    public const string LeadUnhandled = "msg.lead_unhandled";
+    public const string LeadResponseOverdue = "msg.lead_response_overdue";
+    public const string LeadStillFollowing = "msg.lead_still_following";
     public const string LeadKindBuy = "msg.lead_kind_buy";
     public const string LeadKindRent = "msg.lead_kind_rent";
 

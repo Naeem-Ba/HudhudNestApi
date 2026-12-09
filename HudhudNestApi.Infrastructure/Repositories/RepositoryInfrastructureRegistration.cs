@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Agencies.Interfaces;
@@ -183,7 +184,11 @@ internal static class RepositoryInfrastructureRegistration
         services.AddHostedService<ServiceRequestLifecycleHostedService>();
 
         // Public leads (buy/rent requests without an account) and the footer social links.
-        services.Configure<HudhudNestApi.Application.Leads.LeadOptions>(configuration.GetSection(HudhudNestApi.Application.Leads.LeadOptions.SectionName));
+        services.AddOptions<HudhudNestApi.Application.Leads.LeadOptions>()
+            .Bind(configuration.GetSection(HudhudNestApi.Application.Leads.LeadOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<HudhudNestApi.Application.Leads.LeadOptions>, HudhudNestApi.Application.Leads.LeadOptionsValidator>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<HudhudNestApi.Application.Leads.ILeadRepository, HudhudNestApi.Infrastructure.Leads.LeadRepository>();
         services.AddScoped<HudhudNestApi.Application.Leads.ILeadReader, HudhudNestApi.Infrastructure.Leads.LeadReader>();
         services.AddScoped<HudhudNestApi.Application.Leads.ILeadOfficeMatcher, HudhudNestApi.Infrastructure.Leads.LeadOfficeMatcher>();
@@ -191,6 +196,8 @@ internal static class RepositoryInfrastructureRegistration
         services.AddHttpClient<HudhudNestApi.Application.Leads.ILeadChallengeVerifier, HudhudNestApi.Infrastructure.Leads.TurnstileLeadChallengeVerifier>(c => c.Timeout = TimeSpan.FromSeconds(5));
         services.AddScoped<HudhudNestApi.Application.Site.ISocialLinkRepository, HudhudNestApi.Infrastructure.Site.SocialLinkRepository>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Leads.LeadNotificationSweepHostedService>();
+        services.AddHostedService<HudhudNestApi.Infrastructure.Leads.LeadEscalationHostedService>();
+        services.AddScoped<HudhudNestApi.Application.Leads.ILeadCustomerNotifier, HudhudNestApi.Infrastructure.Leads.LeadCustomerNotifier>();
         services.AddHostedService<ShortStayBookingLifecycleHostedService>();
         services.AddScoped<IServiceRequestNumberGenerator, ServiceRequestNumberGenerator>();
         services.AddScoped<IServiceProviderApplicationRepository, ServiceProviderApplicationRepository>();

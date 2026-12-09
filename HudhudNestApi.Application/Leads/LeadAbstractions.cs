@@ -25,8 +25,42 @@ public sealed record LeadNotificationTarget(
 /// </summary>
 public sealed record LeadRecipients(IReadOnlyList<Guid> UserIds, int EligibleTotal);
 
+/// <summary>What the escalation job needs to know about a request's assignments, in one small query.</summary>
+public sealed record LeadEscalationFacts(int TotalAssignments, bool AnyViewed, bool AnyContacted, bool AnyCompleted);
+
+/// <summary>
+/// Tells the customer that we are still following the request. The signed-in customer gets an in-app notice; a visitor gets an
+/// e-mail only when they left a valid address and a real mail provider is configured. A failure is reported, never thrown.
+/// </summary>
+public enum LeadCustomerNoticeResult
+{
+    /// <summary>A channel delivered.</summary>
+    Delivered = 1,
+
+    /// <summary>There is no channel to use (no account, no valid e-mail, or no real mail provider). The tracking page shows the same text.</summary>
+    NoChannel = 2,
+
+    /// <summary>A channel exists but failed; the next pass tries again.</summary>
+    Failed = 3,
+}
+
+public interface ILeadCustomerNotifier
+{
+    /// <summary>The text is the same everywhere and promises no answer.</summary>
+    Task<LeadCustomerNoticeResult> SendStillFollowingAsync(Guid leadId, string referenceCode, Guid? userId, string? email, string language, CancellationToken ct = default);
+}
+
 public interface ILeadRepository
 {
+    /// <summary>
+    /// Requests the escalation job should look at next: not erased, created after <paramref name="createdAfter"/>, not checked since
+    /// <paramref name="checkedBefore"/>, with no contact reported and no completion, and with something left to do. Least recently
+    /// checked first, so every request gets its turn.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetEscalationCandidateIdsAsync(DateTime createdAfter, DateTime checkedBefore, int maxRounds, int take, CancellationToken ct = default);
+
+    Task<LeadEscalationFacts> GetEscalationFactsAsync(Guid leadId, CancellationToken ct = default);
+
     Task<PublicLead?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     Task<PublicLead?> FindRecentDuplicateAsync(string phoneE164, LeadKind kind, Guid? propertyId, int? governorateId, DateTime since, CancellationToken ct = default);
     Task<int> CountByClientSinceAsync(string clientKeyHash, DateTime since, CancellationToken ct = default);

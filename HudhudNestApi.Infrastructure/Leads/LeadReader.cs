@@ -138,9 +138,10 @@ public sealed class LeadReader : ILeadReader
         if (f.FromUtc is { } from) q = q.Where(l => l.CreatedAt >= from);
         if (f.ToUtc is { } to) q = q.Where(l => l.CreatedAt < to);
 
-        var cutoff = nowUtc.AddHours(-_options.Value.UnhandledAfterHours);
+        // Unhandled = the escalation job flagged it (no office reported contact within the working-day threshold) and
+        // nobody has reported contact since.
         if (f.Unhandled)
-            q = q.Where(l => l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
+            q = q.Where(l => l.UnhandledSince != null && l.PersonalDataErasedAt == null
                              && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null));
 
         var total = await q.CountAsync(ct);
@@ -153,9 +154,13 @@ public sealed class LeadReader : ILeadReader
                 _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.ViewedAt != null),
                 _db.LeadAssignments.Count(a => a.LeadId == l.Id && a.FirstContactedAt != null),
                 l.DistributionRounds,
-                l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
+                l.UnhandledSince != null && l.PersonalDataErasedAt == null
                     && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null),
-                l.PersonalDataErasedAt != null))
+                l.PersonalDataErasedAt != null,
+                l.ResponseTargetBreachedAt != null && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null),
+                l.ResponseTargetAt,
+                l.EscalationRounds,
+                l.LastEscalationOutcome))
             .ToListAsync(ct);
 
         return new PagedResult<AdminLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
@@ -188,13 +193,14 @@ public sealed class LeadReader : ILeadReader
             l.GovernorateId, l.DistrictId, l.NeighborhoodId, l.PropertyTypeId, l.BudgetMin, l.BudgetMax, l.CurrencyCode,
             l.Details, l.PersonsCount, l.RentMonths, l.Status, l.UserId != null, l.MarketingConsent, l.CreatedAt,
             l.DistributedAt, l.DistributionRounds, property, offices,
-            l.PersonalDataErasedAt != null, l.PrivacyPolicyVersion, l.MarketingConsentWithdrawnAt);
+            l.PersonalDataErasedAt != null, l.PrivacyPolicyVersion, l.MarketingConsentWithdrawnAt,
+            l.UnhandledSince, l.ResponseTargetAt, l.ResponseTargetBreachedAt, l.EscalationRounds, l.LastEscalatedAt,
+            l.LastEscalationOutcome, l.CustomerFollowUpNoticeAt);
     }
 
     public async Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default)
     {
         var since = nowUtc.AddDays(-days);
-        var cutoff = nowUtc.AddHours(-_options.Value.UnhandledAfterHours);
 
         var leads = _db.PublicLeads.AsNoTracking().Where(l => l.CreatedAt >= since);
         var lead = await leads.GroupBy(l => 1).Select(g => new
@@ -206,7 +212,7 @@ public sealed class LeadReader : ILeadReader
             NoOffice = g.Count(l => l.Status == LeadStatus.NoEligibleOffice),
         }).FirstOrDefaultAsync(ct);
 
-        var unhandled = await leads.CountAsync(l => l.CreatedAt < cutoff && l.PersonalDataErasedAt == null
+        var unhandled = await leads.CountAsync(l => l.UnhandledSince != null && l.PersonalDataErasedAt == null
             && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null), ct);
 
         var assignments = _db.LeadAssignments.AsNoTracking().Where(a => a.CreatedAt >= since);
