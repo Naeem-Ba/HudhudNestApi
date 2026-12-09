@@ -97,6 +97,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("LeadNotifyMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2);
+
                     b.Property<DateTime?>("LeadsBlockedAt")
                         .HasColumnType("timestamp without time zone");
 

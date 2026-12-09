@@ -107,6 +107,27 @@ public abstract class LeadTestBase : IAsyncLifetime
         return new Office(agencyId, owner);
     }
 
+    /// <summary>Another member of the office (staff). Optionally banned, locked out, deleted or already left again.</summary>
+    protected async Task<SeededUser> AddMemberAsync(
+        Office office, string key, bool banned = false, bool lockedOut = false, bool deleted = false, bool left = false)
+    {
+        var member = await Factory.SeedUserAsync($"lead-{key}");
+        await Factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            var user = await db.UserAccounts.FirstAsync(u => u.Id == member.Id);
+            user.JoinAgency(office.AgencyId, DateTime.UtcNow);
+            if (left) user.LeaveAgency(DateTime.UtcNow);
+            await db.SaveChangesAsync();
+            if (banned) await db.Users.Where(u => u.Id == member.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.IsBanned, true));
+            if (lockedOut)
+                await db.Users.Where(u => u.Id == member.Id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.LockoutEnd, DateTimeOffset.UtcNow.AddDays(1)));
+            if (deleted) await db.UserAccounts.Where(u => u.Id == member.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.IsDeleted, true));
+        });
+        return member;
+    }
+
     protected async Task<Guid> MakePropertyAsync(Guid ownerId, Guid? agencyId, ListingType type, int gov, int? district = null)
         => await Factory.InScopeAsync(async services =>
         {

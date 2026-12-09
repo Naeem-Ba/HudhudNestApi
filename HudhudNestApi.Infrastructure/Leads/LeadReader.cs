@@ -247,6 +247,8 @@ public sealed class LeadReader : ILeadReader
         }
 
         var total = await q.CountAsync(ct);
+        var nowOffset = DateTimeOffset.UtcNow;
+        var cap = Math.Max(1, _options.Value.MaxNotifyRecipientsPerOffice);
         var rows = await q.OrderByDescending(a => _db.LeadAssignments.Count(x => x.AgencyId == a.Id)).ThenBy(a => a.Name)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(a => new
@@ -258,6 +260,10 @@ public sealed class LeadReader : ILeadReader
                 a.LeadsBlockedReason,
                 a.AcceptsBuyLeads,
                 a.AcceptsRentLeads,
+                a.LeadNotifyMode,
+                // People who would get a notice: not deleted, not banned, not locked (the owner is a member of the office too).
+                Eligible = _db.UserAccounts.Count(u => u.AgencyId == a.Id && !u.IsDeleted
+                    && !_db.Users.Any(x => x.Id == u.Id && (x.IsBanned || (x.LockoutEnd != null && x.LockoutEnd > nowOffset)))),
                 Assigned = _db.LeadAssignments.Count(x => x.AgencyId == a.Id),
                 Viewed = _db.LeadAssignments.Count(x => x.AgencyId == a.Id && x.ViewedAt != null),
                 Contacted = _db.LeadAssignments.Count(x => x.AgencyId == a.Id && x.FirstContactedAt != null),
@@ -271,7 +277,8 @@ public sealed class LeadReader : ILeadReader
             r.Id, r.Name, r.GovernorateId, r.Assigned, r.Viewed, r.Contacted, r.Completed,
             r.Assigned == 0 ? 0 : Math.Round((double)r.Contacted / r.Assigned, 4),
             r.Avg is null ? null : Math.Round(r.Avg.Value, 1),
-            r.LeadsBlockedAt != null, r.LeadsBlockedReason, r.LeadsBlockedAt, r.AcceptsBuyLeads, r.AcceptsRentLeads)).ToList();
+            r.LeadsBlockedAt != null, r.LeadsBlockedReason, r.LeadsBlockedAt, r.AcceptsBuyLeads, r.AcceptsRentLeads,
+            r.LeadNotifyMode, r.Eligible, r.LeadNotifyMode == LeadNotifyMode.AllAuthorizedMembers && r.Eligible > cap)).ToList();
 
         return new PagedResult<AdminOfficeLeadPerformanceDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
     }

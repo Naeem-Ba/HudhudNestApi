@@ -52,6 +52,7 @@ public sealed class LeadRepository : ILeadRepository
                 p.Id,
                 p.Title,
                 p.AgencyId,
+                p.OwnerId,
                 p.ListingType,
                 p.Status,
                 p.IsPublished,
@@ -71,7 +72,7 @@ public sealed class LeadRepository : ILeadRepository
             row.Id, row.Title, row.AgencyId, onMarket,
             row.ListingType is ListingType.ForSale or ListingType.ForRentAndSale,
             row.ListingType is ListingType.ForRent or ListingType.ForRentAndSale,
-            row.GovernorateId, row.DistrictId, row.NeighborhoodId, row.PropertyTypeId, row.CurrencyCode);
+            row.GovernorateId, row.DistrictId, row.NeighborhoodId, row.PropertyTypeId, row.CurrencyCode, row.OwnerId);
     }
 
     public async Task<bool> IsPlaceChainValidAsync(int governorateId, int? districtId, int? neighborhoodId, CancellationToken ct = default)
@@ -115,6 +116,32 @@ public sealed class LeadRepository : ILeadRepository
     public async Task AddStatusEventAsync(LeadStatusEvent statusEvent, CancellationToken ct = default)
         => await _db.LeadStatusEvents.AddAsync(statusEvent, ct);
 
+    public async Task<LeadRecipients> GetNotificationRecipientsAsync(
+        Guid agencyId, Guid ownerUserId, LeadNotifyMode mode, int cap, CancellationToken ct = default)
+    {
+        cap = Math.Max(1, cap);
+        var now = DateTimeOffset.UtcNow;
+
+        // A usable account: not deleted, not administratively banned, not locked out right now.
+        var usable = from account in _db.UserAccounts.AsNoTracking()
+                     join user in _db.Users.AsNoTracking() on account.Id equals user.Id
+                     where !account.IsDeleted && !user.IsBanned && (user.LockoutEnd == null || user.LockoutEnd <= now)
+                     select new { account.Id, account.AgencyId, account.AgencyJoinedAt };
+
+        var query = mode == LeadNotifyMode.OwnerOnly
+            ? usable.Where(u => u.Id == ownerUserId)
+            : usable.Where(u => u.Id == ownerUserId || u.AgencyId == agencyId);
+
+        var rows = await query.ToListAsync(ct);
+        var ordered = rows
+            .OrderBy(u => u.Id == ownerUserId ? 0 : 1)
+            .ThenBy(u => u.AgencyJoinedAt ?? DateTime.MaxValue)
+            .ThenBy(u => u.Id)
+            .Select(u => u.Id)
+            .ToList();
+        return new LeadRecipients(ordered.Take(cap).ToList(), ordered.Count);
+    }
+
     public async Task<IReadOnlyList<LeadNotificationTarget>> GetUnnotifiedAsync(
         Guid? leadId, int maxAttempts, DateTime createdBefore, int take, CancellationToken ct = default)
         => await (from a in _db.LeadAssignments.AsNoTracking()
@@ -123,7 +150,7 @@ public sealed class LeadRepository : ILeadRepository
                   where a.NotifiedAt == null && a.NotifyAttempts < maxAttempts && a.CreatedAt < createdBefore
                         && (leadId == null || a.LeadId == leadId)
                   orderby a.CreatedAt
-                  select new LeadNotificationTarget(a.Id, l.Id, g.Id, g.Name, g.OwnerUserId, l.ReferenceCode, l.Kind, a.NotifyAttempts))
+                  select new LeadNotificationTarget(a.Id, l.Id, g.Id, g.Name, g.OwnerUserId, l.ReferenceCode, l.Kind, a.NotifyAttempts, g.LeadNotifyMode))
             .Take(take)
             .ToListAsync(ct);
 

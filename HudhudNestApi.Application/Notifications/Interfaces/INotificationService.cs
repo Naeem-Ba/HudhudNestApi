@@ -259,6 +259,17 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Someone sent a buy/rent request about a private owner's listing: tells the owner, in generic words (no data of the
+    /// requester, no count). <paramref name="dedupeKey"/> limits it to one notice per listing per day.
+    /// </summary>
+    Task NotifyListingInterestAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid propertyId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// A public lead found no eligible office: tells one administrator. <paramref name="leadId"/> is the lead (the notice
     /// opens its admin page); <paramref name="dedupeKey"/> makes a retry a no-op. The text carries no personal data.
     /// </summary>

@@ -484,6 +484,30 @@ public sealed class NotificationService : INotificationService
             recipientId, assignmentId);
     }
 
+    public async Task NotifyListingInterestAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid propertyId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(propertyId, "Property id is required.", nameof(propertyId));
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, NotificationType.ListingInterest,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                propertyId: propertyId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Listing interest notification created. RecipientId={RecipientId}, PropertyId={PropertyId}",
+            recipientId, propertyId);
+    }
+
     public async Task NotifyLeadUnassignedAsync(
         Guid recipientId,
         NotificationText message,

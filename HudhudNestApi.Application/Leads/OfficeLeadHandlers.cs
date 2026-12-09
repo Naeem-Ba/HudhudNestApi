@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -203,6 +204,20 @@ public sealed class AddOfficeLeadNoteCommandHandler : IRequestHandler<AddOfficeL
 
 // ── Office settings: accepted kinds and extra coverage areas ─────────────
 
+/// <summary>Builds the settings answer for one office; shared by the read and the update so both always say the same thing.</summary>
+internal static class OfficeLeadSettingsFactory
+{
+    public static async Task<OfficeLeadSettingsDto> BuildAsync(Agency agency, ILeadRepository leads, int cap, CancellationToken ct)
+    {
+        var areas = await leads.GetCoverageAreasAsync(agency.Id, ct);
+        var recipients = await leads.GetNotificationRecipientsAsync(agency.Id, agency.OwnerUserId, agency.LeadNotifyMode, Math.Max(1, cap), ct);
+        return new OfficeLeadSettingsDto(
+            agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
+            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList(),
+            agency.LeadNotifyMode, recipients.EligibleTotal, recipients.EligibleTotal > Math.Max(1, cap));
+    }
+}
+
 public sealed record GetOfficeLeadSettingsQuery(Guid UserId) : IRequest<OfficeLeadSettingsDto>;
 
 public sealed class GetOfficeLeadSettingsQueryHandler : IRequestHandler<GetOfficeLeadSettingsQuery, OfficeLeadSettingsDto>
@@ -210,22 +225,22 @@ public sealed class GetOfficeLeadSettingsQueryHandler : IRequestHandler<GetOffic
     private readonly LeadOfficeResolver _office;
     private readonly IAgencyRepository _agencies;
     private readonly ILeadRepository _leads;
+    private readonly IOptions<LeadOptions> _options;
 
-    public GetOfficeLeadSettingsQueryHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads)
-    { _office = office; _agencies = agencies; _leads = leads; }
+    public GetOfficeLeadSettingsQueryHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IOptions<LeadOptions> options)
+    { _office = office; _agencies = agencies; _leads = leads; _options = options; }
 
     public async Task<OfficeLeadSettingsDto> Handle(GetOfficeLeadSettingsQuery request, CancellationToken ct)
     {
         var agencyId = await _office.RequireAgencyIdAsync(request.UserId, ct);
         var agency = await _agencies.GetByIdAsync(agencyId, ct) ?? throw new NotFoundException("المكتب غير موجود.");
-        var areas = await _leads.GetCoverageAreasAsync(agencyId, ct);
-        return new OfficeLeadSettingsDto(
-            agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
-            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList());
+        return await OfficeLeadSettingsFactory.BuildAsync(agency, _leads, _options.Value.MaxNotifyRecipientsPerOffice, ct);
     }
 }
 
-public sealed record UpdateOfficeLeadPreferencesCommand(Guid UserId, bool AcceptsBuy, bool AcceptsRent) : IRequest<OfficeLeadSettingsDto>;
+/// <param name="NotifyMode">Who in the office is told about a new lead; null leaves it unchanged (older clients do not send it).</param>
+public sealed record UpdateOfficeLeadPreferencesCommand(Guid UserId, bool AcceptsBuy, bool AcceptsRent, LeadNotifyMode? NotifyMode = null)
+    : IRequest<OfficeLeadSettingsDto>;
 
 public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<UpdateOfficeLeadPreferencesCommand, OfficeLeadSettingsDto>
 {
@@ -233,9 +248,11 @@ public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<
     private readonly IAgencyRepository _agencies;
     private readonly ILeadRepository _leads;
     private readonly IUnitOfWork _uow;
+    private readonly IOptions<LeadOptions> _options;
 
-    public UpdateOfficeLeadPreferencesCommandHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IUnitOfWork uow)
-    { _office = office; _agencies = agencies; _leads = leads; _uow = uow; }
+    public UpdateOfficeLeadPreferencesCommandHandler(
+        LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IUnitOfWork uow, IOptions<LeadOptions> options)
+    { _office = office; _agencies = agencies; _leads = leads; _uow = uow; _options = options; }
 
     public async Task<OfficeLeadSettingsDto> Handle(UpdateOfficeLeadPreferencesCommand request, CancellationToken ct)
     {
@@ -244,12 +261,12 @@ public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<
         if (agency.OwnerUserId != request.UserId)
             throw new ForbiddenException("تعديل إعدادات الطلبات لمالك المكتب فقط.");
 
-        agency.SetLeadPreferences(request.AcceptsBuy, request.AcceptsRent, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        agency.SetLeadPreferences(request.AcceptsBuy, request.AcceptsRent, now);
+        if (request.NotifyMode is { } mode) agency.SetLeadNotifyMode(mode, now);
         await _uow.SaveChangesAsync(ct);
 
-        var areas = await _leads.GetCoverageAreasAsync(agencyId, ct);
-        return new OfficeLeadSettingsDto(agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
-            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList());
+        return await OfficeLeadSettingsFactory.BuildAsync(agency, _leads, _options.Value.MaxNotifyRecipientsPerOffice, ct);
     }
 }
 

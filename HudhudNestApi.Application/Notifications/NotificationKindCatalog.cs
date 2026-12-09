@@ -122,6 +122,8 @@ public static class NotificationKindCatalog
         [NotificationType.FoundingOfficeRevoked] = new(Agency, NotificationPriority.High, "agency", true),
         // A new request for the office: operational, so not switchable. Opens the office's lead page.
         [NotificationType.LeadReceived] = new(Agency, NotificationPriority.High, "office-lead", true),
+        // A private owner's listing drew a request: generic, switchable, opens the listing.
+        [NotificationType.ListingInterest] = new(Listings, NotificationPriority.Normal, "property", false),
         // Admin-only: a request that found no office. Opens the admin lead page.
         [NotificationType.LeadUnassigned] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only, like the two notices above.

@@ -327,4 +327,10 @@ public enum NotificationType
     /// PublicLead id; the text carries only the kind and the reference, never the visitor's data.
     /// </summary>
     LeadUnassigned = 88,
+
+    /// <summary>
+    /// Someone asked for a buy/rent request on a private owner's listing. Sent to that owner, at most once per listing per day.
+    /// RelatedEntityId is the property; the text carries no data of the visitor and no number of requests.
+    /// </summary>
+    ListingInterest = 89,
 }

@@ -29,6 +29,12 @@ public sealed class LeadOptions
     /// <summary>An unhandled lead (no office contacted the visitor) older than this is flagged for the administrator.</summary>
     public int UnhandledAfterHours { get; set; } = 24;
 
+    /// <summary>
+    /// Most people of one office told about one lead. The selection is deterministic (owner first, then the longest-standing
+    /// members), so the same lead always goes to the same people; more than this is logged and shown to the administrator.
+    /// </summary>
+    public int MaxNotifyRecipientsPerOffice { get; set; } = 20;
+
     /// <summary>Cloudflare Turnstile. Empty = no challenge: only the hard caps apply. The secret comes from configuration, never code.</summary>
     public string? TurnstileSiteKey { get; set; }
 

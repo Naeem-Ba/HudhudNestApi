@@ -70,3 +70,13 @@ public enum LeadMatchLevel
     /// <summary>Added by an administrator.</summary>
     Manual = 9,
 }
+
+/// <summary>Who in an office is told about a new lead. The owner chooses; the default is everyone who can open the inbox.</summary>
+public enum LeadNotifyMode
+{
+    /// <summary>Only the office owner (the behaviour before 2026-12-09).</summary>
+    OwnerOnly = 1,
+
+    /// <summary>The owner and every other member who can open the lead inbox (active, not banned, not locked).</summary>
+    AllAuthorizedMembers = 2,
+}

@@ -12,11 +12,18 @@ public sealed record LeadOfficeMatch(Guid AgencyId, LeadMatchLevel Level);
 /// <summary>The fields of a listing a lead can derive its place from. A short stay is not a lead target.</summary>
 public sealed record LeadPropertyInfo(
     Guid Id, string Title, Guid? AgencyId, bool IsOnMarket, bool AllowsBuy, bool AllowsRent,
-    int? GovernorateId, int? DistrictId, int? NeighborhoodId, int? PropertyTypeId, string CurrencyCode);
+    int? GovernorateId, int? DistrictId, int? NeighborhoodId, int? PropertyTypeId, string CurrencyCode, Guid? OwnerId = null);
 
 /// <summary>What the office owner's notification needs; never the visitor's personal data.</summary>
 public sealed record LeadNotificationTarget(
-    Guid AssignmentId, Guid LeadId, Guid AgencyId, string AgencyName, Guid OwnerUserId, string ReferenceCode, LeadKind Kind, int Attempts);
+    Guid AssignmentId, Guid LeadId, Guid AgencyId, string AgencyName, Guid OwnerUserId, string ReferenceCode, LeadKind Kind, int Attempts,
+    LeadNotifyMode NotifyMode);
+
+/// <summary>
+/// The people of one office who are told about a lead: <see cref="UserIds"/> in a fixed order (owner first, then by date of
+/// joining, then id), at most the cap; <see cref="EligibleTotal"/> is how many qualified before the cap was applied.
+/// </summary>
+public sealed record LeadRecipients(IReadOnlyList<Guid> UserIds, int EligibleTotal);
 
 public interface ILeadRepository
 {
@@ -43,6 +50,14 @@ public interface ILeadRepository
     Task<LeadAssignment?> GetAssignmentOfAgencyForUpdateAsync(Guid assignmentId, Guid agencyId, CancellationToken ct = default);
     Task AddNoteAsync(LeadAssignmentNote note, CancellationToken ct = default);
     Task AddStatusEventAsync(LeadStatusEvent statusEvent, CancellationToken ct = default);
+
+    /// <summary>
+    /// Who in the office is told about a lead. <see cref="LeadNotifyMode.OwnerOnly"/>: the owner (when the account is usable).
+    /// <see cref="LeadNotifyMode.AllAuthorizedMembers"/>: the owner plus every member of the office whose account is not deleted,
+    /// banned or locked. Membership is read from the account's own agency, never from a request. Deterministic, capped at
+    /// <paramref name="cap"/>; never another office's people.
+    /// </summary>
+    Task<LeadRecipients> GetNotificationRecipientsAsync(Guid agencyId, Guid ownerUserId, LeadNotifyMode mode, int cap, CancellationToken ct = default);
 
     Task<IReadOnlyList<LeadNotificationTarget>> GetUnnotifiedAsync(Guid? leadId, int maxAttempts, DateTime createdBefore, int take, CancellationToken ct = default);
     Task<LeadAssignment?> GetAssignmentForUpdateAsync(Guid assignmentId, CancellationToken ct = default);

@@ -112,7 +112,8 @@ public sealed record AdminLeadStatsDto(
 
 public sealed record AdminOfficeLeadPerformanceDto(
     Guid AgencyId, string AgencyName, int? GovernorateId, int Assigned, int Viewed, int Contacted, int Completed, double ContactRate,
-    double? AvgFirstContactMinutes, bool Blocked, string? BlockedReason, DateTime? BlockedAt, bool AcceptsBuy, bool AcceptsRent);
+    double? AvgFirstContactMinutes, bool Blocked, string? BlockedReason, DateTime? BlockedAt, bool AcceptsBuy, bool AcceptsRent,
+    LeadNotifyMode NotifyMode = LeadNotifyMode.AllAuthorizedMembers, int NotifyEligibleCount = 0, bool NotifyRecipientsCapped = false);
 
 public sealed record RedistributeLeadRequest(IReadOnlyList<Guid>? AgencyIds, int? ExtraCount);
 
@@ -120,4 +121,10 @@ public sealed record RedistributeLeadResultDto(Guid LeadId, int Added, LeadStatu
 
 public sealed record CoverageAreaDto(Guid Id, int GovernorateId, int? DistrictId);
 
-public sealed record OfficeLeadSettingsDto(bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage);
+/// <summary>
+/// The office's lead settings. <paramref name="NotifyRecipientCount"/> is how many people qualify for a notice right now
+/// (before the cap), <paramref name="NotifyRecipientsCapped"/> that more qualify than the cap lets through.
+/// </summary>
+public sealed record OfficeLeadSettingsDto(
+    bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage,
+    LeadNotifyMode NotifyMode = LeadNotifyMode.AllAuthorizedMembers, int NotifyRecipientCount = 0, bool NotifyRecipientsCapped = false);

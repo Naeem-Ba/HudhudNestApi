@@ -196,6 +196,8 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
 
         ApplicationTelemetry.RecordPublicLead(lead.Kind.ToString(), lead.Status == LeadStatus.NoEligibleOffice ? "unassigned" : "distributed");
         await _notifier.DispatchForLeadAsync(lead.Id, ct);
+        if (lead.PropertyId is { } listingId)
+            await _notifier.NotifyPrivateListingOwnerAsync(listingId, now, ct);
         if (lead.Status == LeadStatus.NoEligibleOffice)
             await _notifier.NotifyAdminsUnassignedAsync(lead.Id, lead.Kind, lead.ReferenceCode, ct);
         return new PublicLeadResultDto(lead.ReferenceCode, false);

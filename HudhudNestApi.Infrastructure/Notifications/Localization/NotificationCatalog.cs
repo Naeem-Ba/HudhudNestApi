@@ -357,6 +357,10 @@ public static partial class NotificationCatalog
             "طلب جديد ({kind}) برقم {ref} لم يجد أي مكتب مناسب. افتحه من لوحة الإدارة لإعادة توزيعه بعد إضافة مكتب مناسب.",
             "A new request ({kind}) with reference {ref} found no eligible office. Open it in the admin panel to redistribute it once a suitable office is available.",
             "Eine neue Anfrage ({kind}) mit der Referenz {ref} hat kein passendes Büro gefunden. Öffnen Sie sie im Admin-Bereich, um sie zu verteilen, sobald ein passendes Büro verfügbar ist."),
+        ["msg.listing_interest"] = new(
+            "هناك اهتمام جديد بإعلانك «{title}». سيُوجَّه الطلب إلى مكاتب عقارية مناسبة في المنطقة لمتابعته، ولا تُشارَك بيانات الطالب معك.",
+            "There is new interest in your listing “{title}”. The request is passed on to suitable real-estate offices in the area to follow up; the requester's details are not shared with you.",
+            "Es gibt neues Interesse an Ihrer Anzeige „{title}“. Die Anfrage wird zur Bearbeitung an passende Immobilienbüros der Region weitergeleitet; die Daten des Anfragenden werden nicht an Sie weitergegeben."),
         ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
         ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
 
