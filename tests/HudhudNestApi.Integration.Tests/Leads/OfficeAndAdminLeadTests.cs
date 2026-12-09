@@ -65,6 +65,41 @@ namespace HudhudNestApi.Integration.Tests.Leads
         }
 
         [Fact]
+        public async Task Office_SeesWhatTheCustomerIsLookingFor_InListAndDetail()
+        {
+            var typeId = await Factory.InScopeAsync(s => s.GetRequiredService<AppDbContext>().PropertyTypes.AsNoTracking()
+                .OrderBy(t => t.Id).Select(t => t.Id).FirstAsync());
+            var longDetails = "Looking for a quiet flat. " + new string('x', 400);
+            var reference = await SubmitAsync(Lead(NewKey(), NewPhone(), "Rent", GovA, DistrictA1, extra: new
+            {
+                PropertyTypeId = typeId,
+                Details = longDetails,
+                PersonsCount = 3,
+                RentMonths = 6,
+            }));
+
+            var list = await Json(await As(_a.Owner).GetAsync("/api/office-leads"));
+            var item = list.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("referenceCode").GetString() == reference);
+            Assert.Equal(typeId, item.GetProperty("propertyTypeId").GetInt32());
+            var preview = item.GetProperty("detailsPreview").GetString()!;
+            Assert.StartsWith("Looking for a quiet flat.", preview);
+            Assert.Equal(160, preview.Length);
+
+            var assignment = await Factory.InScopeAsync(async s =>
+            {
+                var db = s.GetRequiredService<AppDbContext>();
+                return await db.LeadAssignments.AsNoTracking()
+                    .Where(a => a.AgencyId == _a.AgencyId && db.PublicLeads.Any(l => l.Id == a.LeadId && l.ReferenceCode == reference))
+                    .Select(a => a.Id).SingleAsync();
+            });
+            var detail = await Json(await As(_a.Owner).GetAsync($"/api/office-leads/{assignment}"));
+            Assert.Equal(typeId, detail.GetProperty("propertyTypeId").GetInt32());
+            Assert.Equal(longDetails, detail.GetProperty("details").GetString());
+            Assert.Equal(3, detail.GetProperty("personsCount").GetInt32());
+            Assert.Equal(6, detail.GetProperty("rentMonths").GetInt32());
+        }
+
+        [Fact]
         public async Task Office_CannotReadOrChangeAnotherOfficesLead_NorSeeItInItsList()
         {
             var idOfA = await AssignmentOf(_a);
