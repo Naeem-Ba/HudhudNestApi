@@ -27,6 +27,8 @@ public sealed class LeadOptionsValidator : IValidateOptions<LeadOptions>
         Range(nameof(o.EscalationBatchSize), o.EscalationBatchSize, 1, 500);
         Range(nameof(o.EscalationHorizonDays), o.EscalationHorizonDays, 7, 730);
         Range(nameof(o.MaxNotifyRecipientsPerOffice), o.MaxNotifyRecipientsPerOffice, 1, 100);
+        Range(nameof(o.NoticeRepairHours), o.NoticeRepairHours, 1, 24 * 7);
+        Range(nameof(o.MaxCustomerNoticeAttempts), o.MaxCustomerNoticeAttempts, 1, 10);
 
         if (o.MaxOfficesPerLeadTotal < o.MaxOfficesPerLead)
             errors.Add("Leads:MaxOfficesPerLeadTotal cannot be lower than Leads:MaxOfficesPerLead.");

@@ -341,6 +341,28 @@ public sealed class LeadReader : ILeadReader
         return new PagedResult<AdminOfficeLeadPerformanceDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
     }
 
+    public async Task<LeadChannelCounts> AdminChannelCountsAsync(int maxAttempts, DateTime nowUtc, CancellationToken ct = default)
+    {
+        var agencies = _db.Agencies.AsNoTracking();
+        var officesTotal = await agencies.CountAsync(ct);
+        var ownerOnly = await agencies.CountAsync(a => a.LeadNotifyMode == LeadNotifyMode.OwnerOnly, ct);
+        var withDevice = await agencies.CountAsync(a => _db.DeviceTokens.Any(d => d.UserId == a.OwnerUserId)
+            || _db.UserAccounts.Any(u => u.AgencyId == a.Id && !u.IsDeleted && _db.DeviceTokens.Any(d => d.UserId == u.Id)), ct);
+        var devices = await _db.DeviceTokens.AsNoTracking().CountAsync(ct);
+
+        var pending = _db.LeadAssignments.AsNoTracking().Where(a => a.NotifiedAt == null);
+        var unnotified = await pending.CountAsync(ct);
+        var stuck = await pending.CountAsync(a => a.NotifyAttempts >= maxAttempts, ct);
+        var oldest = await pending.MinAsync(a => (DateTime?)a.CreatedAt, ct);
+
+        var since = nowUtc.AddDays(-30);
+        var failedNotices = await _db.LeadLifecycleEvents.AsNoTracking()
+            .CountAsync(e => e.EventType == LeadLifecycleEventType.CustomerNoticeFailed && e.CreatedAt >= since, ct);
+
+        return new LeadChannelCounts(
+            officesTotal, ownerOnly, officesTotal - ownerOnly, withDevice, devices, unnotified, stuck, oldest, failedNotices);
+    }
+
     private static string EscapeLike(string value)
         => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
 }

@@ -173,3 +173,11 @@ public sealed record CoverageAreaDto(Guid Id, int GovernorateId, int? DistrictId
 public sealed record OfficeLeadSettingsDto(
     bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage,
     LeadNotifyMode NotifyMode = LeadNotifyMode.AllAuthorizedMembers, int NotifyRecipientCount = 0, bool NotifyRecipientsCapped = false);
+
+
+/// <summary>Admin view of how request notices reach people. Booleans and counts only: no key, address, token or name.</summary>
+public sealed record LeadChannelStatusDto(
+    bool PushConfigured, string EmailProvider, bool CustomerEmailEnabled, bool FrontendUrlIsHttps, bool TrackingKeyConfigured,
+    bool EscalationJobEnabled, int OfficesTotal, int OfficesOwnerOnly, int OfficesAllMembers, int OfficesWithPushDevice,
+    int RegisteredDevices, int UnnotifiedAssignments, int StuckAssignments, int? OldestUnnotifiedMinutes,
+    int CustomerNoticesFailed30Days, int MaxNotifyAttempts, IReadOnlyList<string> Warnings, DateTime GeneratedAt);

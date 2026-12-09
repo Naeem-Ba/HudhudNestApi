@@ -141,6 +141,23 @@ public sealed class LeadRepository : ILeadRepository
     public async Task AddLifecycleEventAsync(LeadLifecycleEvent lifecycleEvent, CancellationToken ct = default)
         => await _db.LeadLifecycleEvents.AddAsync(lifecycleEvent, ct);
 
+    public async Task<IReadOnlyList<Guid>> GetRecentLifecycleLeadIdsAsync(DateTime since, int take, CancellationToken ct = default)
+        => await _db.PublicLeads.AsNoTracking()
+            .Where(l => l.PersonalDataErasedAt == null && ((l.CompletionReportedAt != null && l.CompletionReportedAt >= since) || (l.ClosedAt != null && l.ClosedAt >= since)))
+            .OrderByDescending(l => l.UpdatedAt).Select(l => l.Id).Take(take).ToListAsync(ct);
+
+    public async Task<LeadCustomerNoticeStats> GetCustomerNoticeStatsAsync(Guid leadId, string kind, CancellationToken ct = default)
+    {
+        var rows = await _db.LeadLifecycleEvents.AsNoTracking()
+            .Where(e => e.LeadId == leadId && e.Reason == kind
+                        && (e.EventType == LeadLifecycleEventType.CustomerNoticeSent || e.EventType == LeadLifecycleEventType.CustomerNoticeFailed))
+            .Select(e => new { e.EventType, e.CreatedAt }).ToListAsync(ct);
+        var failed = rows.Where(r => r.EventType == LeadLifecycleEventType.CustomerNoticeFailed).ToList();
+        return new LeadCustomerNoticeStats(
+            rows.Count(r => r.EventType == LeadLifecycleEventType.CustomerNoticeSent), failed.Count,
+            failed.Count == 0 ? null : failed.Max(r => r.CreatedAt));
+    }
+
     public Task<bool> HasRecentLifecycleEventAsync(Guid leadId, LeadLifecycleEventType type, DateTime since, CancellationToken ct = default)
         => _db.LeadLifecycleEvents.AsNoTracking().AnyAsync(e => e.LeadId == leadId && e.EventType == type && e.CreatedAt >= since, ct);
 

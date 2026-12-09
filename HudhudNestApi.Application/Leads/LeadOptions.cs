@@ -86,6 +86,12 @@ public sealed class LeadOptions
     /// <summary>The version in <see cref="TrackingKeys"/> used for new codes.</summary>
     public int ActiveTrackingKeyVersion { get; set; } = 1;
 
+    /// <summary>How long after a completion or a closure the repair pass re-sends office and customer notices that did not go out (hours).</summary>
+    public int NoticeRepairHours { get; set; } = 6;
+
+    /// <summary>How many times a failed customer notice is retried before the repair pass gives up (the failure stays visible to administrators).</summary>
+    public int MaxCustomerNoticeAttempts { get; set; } = 3;
+
     /// <summary>Cloudflare Turnstile. Empty = no challenge: only the hard caps apply. The secret comes from configuration, never code.</summary>
     public string? TurnstileSiteKey { get; set; }
 

@@ -197,6 +197,7 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<HudhudNestApi.Application.Site.ISocialLinkRepository, HudhudNestApi.Infrastructure.Site.SocialLinkRepository>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Leads.LeadNotificationSweepHostedService>();
         services.AddHostedService<HudhudNestApi.Infrastructure.Leads.LeadEscalationHostedService>();
+        services.AddSingleton<HudhudNestApi.Application.Leads.ILeadChannelProbe, HudhudNestApi.Infrastructure.Leads.LeadChannelProbe>();
         services.AddScoped<HudhudNestApi.Application.Leads.ILeadCustomerNotifier, HudhudNestApi.Infrastructure.Leads.LeadCustomerNotifier>();
         services.AddHostedService<ShortStayBookingLifecycleHostedService>();
         services.AddScoped<IServiceRequestNumberGenerator, ServiceRequestNumberGenerator>();

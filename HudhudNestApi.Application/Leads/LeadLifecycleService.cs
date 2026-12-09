@@ -130,12 +130,11 @@ public sealed class LeadLifecycleService
     private void QueueCompletionNotices(Ctx c, Guid completingAgencyId, Guid completingAssignmentId)
     {
         var lead = c.Lead;
+        var state = c.State;
         var graceDays = _options.Value.GracePeriodDays;
         c.After.Add(async () =>
         {
-            var result = await _customer.SendAsync(
-                LeadCustomerNoticeKind.ConfirmCompletion,
-                new LeadCustomerNoticeContext(lead.Id, lead.ReferenceCode, lead.UserId, lead.Email, lead.Language, graceDays));
+            var result = await SendCustomerNoticeAsync(lead, LeadCustomerNoticeKind.ConfirmCompletion, graceDays, state);
             ApplicationTelemetry.RecordPublicLeadEscalation("completion_notice", result.ToString());
         });
 
@@ -246,10 +245,10 @@ public sealed class LeadLifecycleService
                     QueueClosedNotices(c);
                     var lead = c.Lead;
                     var grace = _options.Value.GracePeriodDays;
+                    var closedState = c.State;
                     c.After.Add(async () =>
                     {
-                        var r = await _customer.SendAsync(LeadCustomerNoticeKind.ClosedUnconfirmed,
-                            new LeadCustomerNoticeContext(lead.Id, lead.ReferenceCode, lead.UserId, lead.Email, lead.Language, grace));
+                        var r = await SendCustomerNoticeAsync(lead, LeadCustomerNoticeKind.ClosedUnconfirmed, grace, closedState);
                         ApplicationTelemetry.RecordPublicLeadEscalation("closed_notice", r.ToString());
                     });
                     return true;
@@ -354,6 +353,93 @@ public sealed class LeadLifecycleService
         }
     }
 
+    /// <summary>
+    /// Sends one customer notice and records the outcome in the request's history (delivered or "no channel" = done; failed = the repair
+    /// pass may try again a few times). Never throws: a notice must not undo or block the change that caused it.
+    /// </summary>
+    private async Task<LeadCustomerNoticeResult> SendCustomerNoticeAsync(PublicLead lead, LeadCustomerNoticeKind kind, int graceDays, LeadLifecycleState state)
+    {
+        var result = LeadCustomerNoticeResult.Failed;
+        try
+        {
+            result = await _customer.SendAsync(kind, new LeadCustomerNoticeContext(lead.Id, lead.ReferenceCode, lead.UserId, lead.Email, lead.Language, graceDays));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Customer notice failed. LeadId={LeadId}, Kind={Kind}", lead.Id, kind);
+        }
+
+        try
+        {
+            var type = result == LeadCustomerNoticeResult.Failed ? LeadLifecycleEventType.CustomerNoticeFailed : LeadLifecycleEventType.CustomerNoticeSent;
+            await _leads.AddLifecycleEventAsync(
+                LeadLifecycleEvent.Create(lead.Id, type, LeadEventSource.System, null, null, state, state, kind.ToString(), Now), CancellationToken.None);
+            await _uow.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Recording the customer notice outcome failed. LeadId={LeadId}, Kind={Kind}", lead.Id, kind);
+        }
+        return result;
+    }
+
+    // ── Repair: notices that did not go out ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Re-sends what a failed post-commit notice left undone, for requests whose completion or closure is recent
+    /// (<see cref="LeadOptions.NoticeRepairHours"/>). Office and administrator notices are re-sent under the same dedupe key, so only a missing
+    /// one is created. A customer notice is retried only when it never went out, at most <see cref="LeadOptions.MaxCustomerNoticeAttempts"/> times
+    /// and not more often than every ten minutes, so nobody gets the same e-mail twice. Returns how many notices it re-sent.
+    /// </summary>
+    public async Task<int> RepairNoticesAsync(int take, CancellationToken ct)
+    {
+        var o = _options.Value;
+        var now = Now;
+        var repaired = 0;
+        foreach (var id in await _leads.GetRecentLifecycleLeadIdsAsync(now.AddHours(-o.NoticeRepairHours), take, ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var lead = await _leads.FindLeadAsync(id, ct);
+                if (lead is null || lead.PersonalDataErasedAt is not null) continue;
+                var assignments = await _leads.GetAssignmentsOfLeadForUpdateAsync(id, ct);
+
+                // Office notices: the same keys as the first attempt, so an existing notice is simply not created twice.
+                if (lead.IsClosed)
+                {
+                    foreach (var a in assignments.Where(a => a.Status == LeadAssignmentStatus.LeadClosed))
+                        await NotifyOfficeAsync(a.Id, NotificationType.LeadClosedForOffice, NotificationKeys.LeadClosedForOffice, lead.ReferenceCode, "lead-closed", ct, repair: true);
+                }
+                else if (lead.GraceEndsAt is not null)
+                {
+                    foreach (var a in assignments.Where(a => a.IsOpen))
+                        await NotifyOfficeAsync(a.Id, NotificationType.LeadMaybeCompletedElsewhere, NotificationKeys.LeadMaybeCompletedElsewhere, lead.ReferenceCode, "lead-elsewhere", ct, repair: true);
+                }
+
+                LeadCustomerNoticeKind? kind = lead.IsClosed
+                    ? (lead.ClosedReason == LeadClosedReason.GraceExpired ? LeadCustomerNoticeKind.ClosedUnconfirmed : null)
+                    : (lead.GraceEndsAt is not null ? LeadCustomerNoticeKind.ConfirmCompletion : null);
+                if (kind is null) continue;
+
+                var stats = await _leads.GetCustomerNoticeStatsAsync(id, kind.Value.ToString(), ct);
+                if (stats.Sent > 0 || stats.Failed >= o.MaxCustomerNoticeAttempts) continue;
+                if (stats.LastFailedAt is { } last && now - last < TimeSpan.FromMinutes(10)) continue;
+                if (stats.Failed == 0 && lead.UserId is null && string.IsNullOrWhiteSpace(lead.Email)) continue;   // nothing to retry on: no account, no address
+
+                var state = LeadLifecycle.Compute(lead, assignments.Any(a => a.ViewedAt is not null), assignments.Any(a => a.FirstContactedAt is not null));
+                var result = await SendCustomerNoticeAsync(lead, kind.Value, o.GracePeriodDays, state);
+                ApplicationTelemetry.RecordPublicLeadEscalation("notice_repair", result.ToString());
+                repaired++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Repairing lead notices failed. LeadId={LeadId}", id);
+            }
+        }
+        return repaired;
+    }
+
     private void QueueClosedNotices(Ctx c)
     {
         var reference = c.Lead.ReferenceCode;
@@ -364,7 +450,7 @@ public sealed class LeadLifecycleService
         }
     }
 
-    private async Task NotifyOfficeAsync(Guid assignmentId, NotificationType type, string key, string reference, string keyPrefix, CancellationToken ct)
+    private async Task NotifyOfficeAsync(Guid assignmentId, NotificationType type, string key, string reference, string keyPrefix, CancellationToken ct, bool repair = false)
     {
         var contact = await _leads.GetAssignmentContactAsync(assignmentId, ct);
         if (contact is null) return;
@@ -376,7 +462,7 @@ public sealed class LeadLifecycleService
             try
             {
                 await _notifications.NotifyLeadLifecycleAsync(userId, type, text, assignmentId, $"{keyPrefix}:{assignmentId:N}:{userId:N}", ct);
-                ApplicationTelemetry.RecordPublicLeadNotification("office_member", "sent");
+                if (!repair) ApplicationTelemetry.RecordPublicLeadNotification("office_member", "sent");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

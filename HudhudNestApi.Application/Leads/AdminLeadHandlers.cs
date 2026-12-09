@@ -275,3 +275,51 @@ public sealed class UnblockOfficeLeadsCommandHandler : IRequestHandler<UnblockOf
             JsonSerializer.Serialize(new { agencyId = agency.Id }), ct);
     }
 }
+
+
+public sealed record GetLeadChannelStatusQuery : IRequest<LeadChannelStatusDto>;
+
+/// <summary>
+/// Read-only check of the notice channels for the administrator. Warnings are codes the page translates; nothing secret is read out.
+/// </summary>
+public sealed class GetLeadChannelStatusQueryHandler : IRequestHandler<GetLeadChannelStatusQuery, LeadChannelStatusDto>
+{
+    private readonly ILeadReader _reader;
+    private readonly ILeadChannelProbe _probe;
+    private readonly Microsoft.Extensions.Options.IOptions<LeadOptions> _options;
+    private readonly TimeProvider _clock;
+
+    public GetLeadChannelStatusQueryHandler(
+        ILeadReader reader, ILeadChannelProbe probe, Microsoft.Extensions.Options.IOptions<LeadOptions> options, TimeProvider clock)
+    {
+        _reader = reader;
+        _probe = probe;
+        _options = options;
+        _clock = clock;
+    }
+
+    public async Task<LeadChannelStatusDto> Handle(GetLeadChannelStatusQuery request, CancellationToken ct)
+    {
+        var o = _options.Value;
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var config = _probe.Describe();
+        var counts = await _reader.AdminChannelCountsAsync(LeadNotificationDispatcher.MaxAttempts, now, ct);
+        var trackingKey = o.TrackingKeys.TryGetValue(o.ActiveTrackingKeyVersion, out var key) && !string.IsNullOrWhiteSpace(key);
+
+        var warnings = new List<string>();
+        if (!config.PushConfigured) warnings.Add("PUSH_NOT_CONFIGURED");
+        if (!config.CustomerEmailEnabled) warnings.Add("CUSTOMER_EMAIL_DISABLED");
+        if (!config.FrontendUrlIsHttps) warnings.Add("FRONTEND_URL_NOT_HTTPS");
+        if (!trackingKey) warnings.Add("TRACKING_KEY_MISSING");
+        if (counts.StuckAssignments > 0) warnings.Add("NOTICES_STUCK");
+        if (counts.OfficesTotal > 0 && counts.OfficesWithPushDevice == 0) warnings.Add("NO_OFFICE_HAS_DEVICE");
+        if (counts.CustomerNoticesFailed30Days > 0) warnings.Add("CUSTOMER_NOTICES_FAILED");
+
+        return new LeadChannelStatusDto(
+            config.PushConfigured, config.EmailProvider, config.CustomerEmailEnabled, config.FrontendUrlIsHttps, trackingKey,
+            o.EscalationJobEnabled, counts.OfficesTotal, counts.OfficesOwnerOnly, counts.OfficesAllMembers, counts.OfficesWithPushDevice,
+            counts.RegisteredDevices, counts.UnnotifiedAssignments, counts.StuckAssignments,
+            counts.OldestUnnotifiedAt is { } at ? (int)Math.Max(0, (now - at).TotalMinutes) : null,
+            counts.CustomerNoticesFailed30Days, LeadNotificationDispatcher.MaxAttempts, warnings, now);
+    }
+}

@@ -137,6 +137,12 @@ public enum LeadLifecycleEventType
     GraceExpiredClosed = 6,
     AdminClosed = 7,
     AdminReopened = 8,
+
+    /// <summary>A customer notice (reason = its kind) was delivered, or there was no channel to deliver it on. Never repeated.</summary>
+    CustomerNoticeSent = 9,
+
+    /// <summary>A customer notice failed (reason = its kind). The repair pass tries again a few times.</summary>
+    CustomerNoticeFailed = 10,
 }
 
 /// <summary>Who caused a lifecycle event. Stored so the history cannot be mistaken for something an office wrote.</summary>

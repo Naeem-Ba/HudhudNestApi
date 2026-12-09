@@ -39,6 +39,15 @@ public sealed class AdminLeadsController : ControllerBase
     public async Task<IActionResult> Stats([FromQuery] int days = 30, CancellationToken ct = default)
         => Ok(await _sender.Send(new GetAdminLeadStatsQuery(days), ct));
 
+    /// <summary>Read-only check of the notice channels (push, e-mail, tracking key, unsent notices). Booleans and counts only, never a secret.</summary>
+    [HttpGet("channels")]
+    [ProducesResponseType(typeof(LeadChannelStatusDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Channels(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _sender.Send(new GetLeadChannelStatusQuery(), ct));
+    }
+
     [HttpGet("offices")]
     [ProducesResponseType(typeof(PagedResult<AdminOfficeLeadPerformanceDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Offices(

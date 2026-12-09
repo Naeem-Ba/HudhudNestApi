@@ -13,7 +13,7 @@ namespace HudhudNestApi.Application.Leads;
 
 /// <summary>Counts of one pass of the escalation job; the job logs them and the tests assert them.</summary>
 public sealed record LeadEscalationRunResult(
-    int Examined, int Escalated, int FlaggedUnhandled, int FlaggedOverdue, int CustomerNotices, int Failed, int GracesClosed = 0, int GracesStarted = 0);
+    int Examined, int Escalated, int FlaggedUnhandled, int FlaggedOverdue, int CustomerNotices, int Failed, int GracesClosed = 0, int GracesStarted = 0, int NoticesRepaired = 0);
 
 /// <summary>
 /// The three stages that keep a public request from being forgotten. Every stage happens once per request and is stored on the
@@ -74,6 +74,7 @@ public sealed class LeadEscalationService
         // Closing and completion first: a request whose grace period ended is closed before anything else looks at it.
         var gracesStarted = await _lifecycle.StartMissingGracesAsync(o.EscalationBatchSize, ct);
         var gracesClosed = await _lifecycle.CloseExpiredGracesAsync(o.EscalationBatchSize, ct);
+        var noticesRepaired = await _lifecycle.RepairNoticesAsync(o.EscalationBatchSize, ct);
 
         var ids = await _leads.GetEscalationCandidateIdsAsync(
             now.AddDays(-o.EscalationHorizonDays), now - RecheckInterval, o.MaxEscalationRounds, o.EscalationBatchSize, ct);
@@ -99,7 +100,7 @@ public sealed class LeadEscalationService
         }
 
         ApplicationTelemetry.RecordPublicLeadEscalation("run", "completed");
-        return new LeadEscalationRunResult(ids.Count, escalated, unhandled, overdue, notices, failed, gracesClosed, gracesStarted);
+        return new LeadEscalationRunResult(ids.Count, escalated, unhandled, overdue, notices, failed, gracesClosed, gracesStarted, noticesRepaired);
     }
 
     private sealed record Step(bool Escalated, bool Unhandled, bool Overdue, bool CustomerNotice);

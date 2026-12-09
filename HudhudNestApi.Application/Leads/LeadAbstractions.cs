@@ -29,6 +29,8 @@ public sealed record LeadRecipients(IReadOnlyList<Guid> UserIds, int EligibleTot
 /// <summary>What a notice to one office needs: the office, its owner and notify mode. Never the customer's data.</summary>
 public sealed record LeadOfficeContact(Guid AssignmentId, Guid AgencyId, Guid OwnerUserId, LeadNotifyMode NotifyMode);
 
+public sealed record LeadCustomerNoticeStats(int Sent, int Failed, DateTime? LastFailedAt);
+
 public sealed record LeadEscalationFacts(int TotalAssignments, bool AnyViewed, bool AnyContacted, bool AnyCompleted);
 
 /// <summary>
@@ -85,6 +87,12 @@ public interface ILeadRepository
     Task<LeadEscalationFacts> GetEscalationFactsAsync(Guid leadId, CancellationToken ct = default);
 
     /// <summary>True when an event of this type was already written for the request since <paramref name="since"/> (double-click guard).</summary>
+    /// <summary>Requests whose completion or closure happened after <paramref name="since"/> (newest first, data not erased): the ones whose notices the repair pass re-checks.</summary>
+    Task<IReadOnlyList<Guid>> GetRecentLifecycleLeadIdsAsync(DateTime since, int take, CancellationToken ct = default);
+
+    /// <summary>How many times a customer notice of this kind went out (or had no channel) and failed for one request, and when it last failed.</summary>
+    Task<LeadCustomerNoticeStats> GetCustomerNoticeStatsAsync(Guid leadId, string kind, CancellationToken ct = default);
+
     Task<bool> HasRecentLifecycleEventAsync(Guid leadId, LeadLifecycleEventType type, DateTime since, CancellationToken ct = default);
 
     /// <summary>Appends one row to the request's history. History rows are never updated or removed.</summary>
@@ -184,4 +192,20 @@ public interface ILeadReader
     Task<AdminLeadDetailDto?> AdminDetailAsync(Guid leadId, CancellationToken ct = default);
     Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default);
     Task<PagedResult<AdminOfficeLeadPerformanceDto>> AdminOfficesAsync(string? search, bool blockedOnly, int page, int pageSize, CancellationToken ct = default);
+
+    /// <summary>Counts for the channel check: devices, offices, unsent notices. Numbers only, never a person or an address.</summary>
+    Task<LeadChannelCounts> AdminChannelCountsAsync(int maxAttempts, DateTime nowUtc, CancellationToken ct = default);
 }
+
+/// <summary>What the server is configured to use, as yes/no and a provider name. Never a key, address or URL value.</summary>
+public sealed record LeadChannelConfig(bool PushConfigured, string EmailProvider, bool CustomerEmailEnabled, bool FrontendUrlIsHttps);
+
+/// <summary>Reads configuration for the channel check. Implemented in Infrastructure where the options live.</summary>
+public interface ILeadChannelProbe
+{
+    LeadChannelConfig Describe();
+}
+
+public sealed record LeadChannelCounts(
+    int OfficesTotal, int OfficesOwnerOnly, int OfficesAllMembers, int OfficesWithPushDevice, int RegisteredDevices,
+    int UnnotifiedAssignments, int StuckAssignments, DateTime? OldestUnnotifiedAt, int CustomerNoticesFailed30Days);
