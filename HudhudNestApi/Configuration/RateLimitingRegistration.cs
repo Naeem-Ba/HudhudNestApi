@@ -104,6 +104,18 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Following a request with reference number and tracking code (and answering about it).
+            options.AddPolicy("public-lead-track", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(10),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             // Newsletter double opt-in request, confirmation and unsubscribe (public, token-bound). Generous enough
             // for a person clicking a link twice, tight enough that the form cannot be used to mail-bomb an address.
             options.AddPolicy("newsletter-public", httpContext =>

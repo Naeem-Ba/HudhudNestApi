@@ -357,6 +357,54 @@ public static partial class NotificationCatalog
             "طلب جديد ({kind}) برقم {ref} لم يجد أي مكتب مناسب. افتحه من لوحة الإدارة لإعادة توزيعه بعد إضافة مكتب مناسب.",
             "A new request ({kind}) with reference {ref} found no eligible office. Open it in the admin panel to redistribute it once a suitable office is available.",
             "Eine neue Anfrage ({kind}) mit der Referenz {ref} hat kein passendes Büro gefunden. Öffnen Sie sie im Admin-Bereich, um sie zu verteilen, sobald ein passendes Büro verfügbar ist."),
+        ["msg.listing_interest"] = new(
+            "هناك اهتمام جديد بإعلانك «{title}». سيُوجَّه الطلب إلى مكاتب عقارية مناسبة في المنطقة لمتابعته، ولا تُشارَك بيانات الطالب معك.",
+            "There is new interest in your listing “{title}”. The request is passed on to suitable real-estate offices in the area to follow up; the requester's details are not shared with you.",
+            "Es gibt neues Interesse an Ihrer Anzeige „{title}“. Die Anfrage wird zur Bearbeitung an passende Immobilienbüros der Region weitergeleitet; die Daten des Anfragenden werden nicht an Sie weitergegeben."),
+        ["msg.lead_escalated_added"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، فأُضيفت مكاتب مؤهلة جديدة له. تابعه من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours, so new qualified offices were added. Follow it in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet; es wurden neue passende Büros hinzugefügt. Verfolgen Sie sie im Admin-Bereich."),
+        ["msg.lead_escalated_none"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، ولم يوجد مكتب مؤهل آخر في منطقته. بقي مفتوحًا؛ أضف مكتبًا مناسبًا أو وزّعه يدويًا من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours and no further eligible office exists in its area. It stays open; add a suitable office or distribute it manually in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet, und in ihrer Region gibt es kein weiteres passendes Büro. Sie bleibt offen; fügen Sie im Admin-Bereich ein passendes Büro hinzu oder verteilen Sie sie manuell."),
+        ["msg.lead_escalated_limit"] = new(
+            "الطلب ({kind}) {ref} لم يفتحه أي مكتب خلال {hours} ساعة، وقد بلغ أقصى عدد مكاتب مسموح له. راجعه من لوحة الإدارة.",
+            "Request ({kind}) {ref} was not opened by any office within {hours} hours and has reached the most offices allowed. Review it in the admin panel.",
+            "Die Anfrage ({kind}) {ref} wurde innerhalb von {hours} Stunden von keinem Büro geöffnet und hat die zulässige Höchstzahl an Büros erreicht. Prüfen Sie sie im Admin-Bereich."),
+        ["msg.lead_unhandled"] = new(
+            "الطلب ({kind}) {ref} لم يسجّل أي مكتب تواصلًا مع صاحبه منذ {days} أيام عمل. افتحه من لوحة الإدارة وراجع المكاتب المرتبطة به.",
+            "No office has reported contact with the requester of ({kind}) {ref} for {days} working days. Open it in the admin panel and review the offices on it.",
+            "Seit {days} Arbeitstagen hat kein Büro einen Kontakt zur anfragenden Person ({kind}) {ref} gemeldet. Öffnen Sie sie im Admin-Bereich und prüfen Sie die zugeordneten Büros."),
+        ["msg.lead_response_overdue"] = new(
+            "تجاوز الطلب ({kind}) {ref} الموعد المستهدف للرد ({days} أيام عمل) دون تواصل مسجّل. يحتاج تدخلًا من الإدارة؛ لن يُغلق تلقائيًا.",
+            "Request ({kind}) {ref} passed its response target ({days} working days) with no contact recorded. It needs the administrator's attention; it will not close by itself.",
+            "Die Anfrage ({kind}) {ref} hat ihr Antwortziel ({days} Arbeitstage) ohne erfassten Kontakt überschritten. Sie braucht die Aufmerksamkeit der Administration; sie wird nicht automatisch geschlossen."),
+        ["msg.lead_still_following"] = new(
+            "ما زلنا نتابع طلبك ({ref})، ونسعى إلى مساعدتك في الحصول على رد في أقرب وقت ممكن.",
+            "We are still following your request ({ref}) and are working to help you get a reply as soon as possible.",
+            "Wir verfolgen Ihre Anfrage ({ref}) weiterhin und bemühen uns, Ihnen so bald wie möglich zu einer Antwort zu verhelfen."),
+        ["msg.lead_confirm_completion"] = new(
+            "أبلغنا أحد المكاتب بأنه أنجز طلبك ({ref}). هل تؤكد ذلك؟ افتح طلبك وأخبرنا إن كنت اتفقت فعلًا أو ما زلت تبحث. إن لم نسمع منك خلال {days} أيام نغلق الطلب بناءً على إفادة المكتب دون تأكيد منك.",
+            "An office told us it completed your request ({ref}). Can you confirm? Open your request and tell us whether you agreed or are still searching. If we do not hear from you within {days} days we will close it on the office's word, without your confirmation.",
+            "Ein Büro hat uns mitgeteilt, dass es Ihre Anfrage ({ref}) erledigt hat. Können Sie das bestätigen? Öffnen Sie Ihre Anfrage und sagen Sie uns, ob Sie sich geeinigt haben oder weiter suchen. Hören wir innerhalb von {days} Tagen nichts von Ihnen, schließen wir sie auf Aussage des Büros ohne Ihre Bestätigung."),
+        ["msg.lead_closed_unconfirmed"] = new(
+            "أُغلق طلبك ({ref}) بناءً على إفادة المكتب، دون تأكيد منك. إن كنت ما زلت تبحث فتواصل معنا أو أرسل طلبًا جديدًا.",
+            "Your request ({ref}) was closed on the office's word, without your confirmation. If you are still searching, contact us or send a new request.",
+            "Ihre Anfrage ({ref}) wurde auf Aussage des Büros ohne Ihre Bestätigung geschlossen. Wenn Sie weiter suchen, kontaktieren Sie uns oder senden Sie eine neue Anfrage."),
+        ["msg.lead_maybe_completed_elsewhere"] = new(
+            "قد يكون الطلب ({ref}) قد أُنجز من خلال مكتب آخر. تأكد من حالته قبل متابعة التواصل مع العميل.",
+            "Request ({ref}) may have been completed through another office. Check its status before contacting the customer again.",
+            "Die Anfrage ({ref}) wurde möglicherweise über ein anderes Büro erledigt. Prüfen Sie den Status, bevor Sie die Kundschaft erneut kontaktieren."),
+        ["msg.lead_closed_for_office"] = new(
+            "أُغلق الطلب ({ref}). لا يلزم أي إجراء إضافي.",
+            "Request ({ref}) was closed. No further action is needed.",
+            "Die Anfrage ({ref}) wurde geschlossen. Es ist nichts weiter zu tun."),
+        ["msg.lead_customer_feedback"] = new(
+            "أبلغ صاحب الطلب ({ref}) بأن التواصل الذي وصله لم يناسبه. التفاصيل في سجل الطلب لدى الإدارة.",
+            "The requester of ({ref}) said the contact they received was not suitable. Details are in the request's history in the admin panel.",
+            "Die anfragende Person von ({ref}) hat gemeldet, dass der erhaltene Kontakt nicht passend war. Einzelheiten stehen im Verlauf der Anfrage im Admin-Bereich."),
         ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
         ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
 

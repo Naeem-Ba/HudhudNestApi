@@ -122,6 +122,19 @@ public static class NotificationKindCatalog
         [NotificationType.FoundingOfficeRevoked] = new(Agency, NotificationPriority.High, "agency", true),
         // A new request for the office: operational, so not switchable. Opens the office's lead page.
         [NotificationType.LeadReceived] = new(Agency, NotificationPriority.High, "office-lead", true),
+        // A private owner's listing drew a request: generic, switchable, opens the listing.
+        [NotificationType.ListingInterest] = new(Listings, NotificationPriority.Normal, "property", false),
+        // Lead lifecycle: three admin-only notices that open the admin lead page, and one customer notice for the request page.
+        [NotificationType.LeadEscalated] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadUnhandled] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadResponseOverdue] = new(Account, NotificationPriority.High, "admin-lead", true),
+        [NotificationType.LeadStillFollowing] = new(Account, NotificationPriority.Normal, "my-requests", true),
+        // Lead closure and completion: the customer's two notices, two office notices (which open the office's own assignment), one admin notice.
+        [NotificationType.LeadConfirmCompletion] = new(Account, NotificationPriority.High, "my-requests", true),
+        [NotificationType.LeadClosedUnconfirmed] = new(Account, NotificationPriority.Normal, "my-requests", true),
+        [NotificationType.LeadMaybeCompletedElsewhere] = new(Agency, NotificationPriority.Normal, "office-lead", true),
+        [NotificationType.LeadClosedForOffice] = new(Agency, NotificationPriority.Low, "office-lead", true),
+        [NotificationType.LeadCustomerFeedback] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only: a request that found no office. Opens the admin lead page.
         [NotificationType.LeadUnassigned] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only, like the two notices above.

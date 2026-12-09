@@ -39,6 +39,24 @@ public sealed class AdminLeadsController : ControllerBase
     public async Task<IActionResult> Stats([FromQuery] int days = 30, CancellationToken ct = default)
         => Ok(await _sender.Send(new GetAdminLeadStatsQuery(days), ct));
 
+    /// <summary>Lifecycle metrics by kind, governorate and office for the last <c>days</c> days (1 to 365). Aggregates only.</summary>
+    [HttpGet("metrics")]
+    [ProducesResponseType(typeof(AdminLeadMetricsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Metrics([FromQuery] int days = 30, CancellationToken ct = default)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _sender.Send(new GetAdminLeadMetricsQuery(days), ct));
+    }
+
+    /// <summary>Read-only check of the notice channels (push, e-mail, tracking key, unsent notices). Booleans and counts only, never a secret.</summary>
+    [HttpGet("channels")]
+    [ProducesResponseType(typeof(LeadChannelStatusDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Channels(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _sender.Send(new GetLeadChannelStatusQuery(), ct));
+    }
+
     [HttpGet("offices")]
     [ProducesResponseType(typeof(PagedResult<AdminOfficeLeadPerformanceDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Offices(
@@ -56,6 +74,24 @@ public sealed class AdminLeadsController : ControllerBase
     [ProducesResponseType(typeof(RedistributeLeadResultDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Redistribute(Guid leadId, [FromBody] RedistributeLeadRequest? body, CancellationToken ct)
         => Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
+
+    /// <summary>Closes a request on behalf of the customer or after an investigation. A reason of 10 to 500 characters is mandatory and kept in the history.</summary>
+    [HttpPost("{leadId:guid}/close")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Close(Guid leadId, [FromBody] AdminLeadReasonRequest? body, CancellationToken ct)
+        => Ok(await _sender.Send(new CloseLeadByAdminCommand(leadId, body?.Reason, AdminId(), Ip()), ct));
+
+    /// <summary>Reopens a closed request without creating a second assignment. A reason is mandatory.</summary>
+    [HttpPost("{leadId:guid}/reopen")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Reopen(Guid leadId, [FromBody] AdminLeadReasonRequest? body, CancellationToken ct)
+        => Ok(await _sender.Send(new ReopenLeadByAdminCommand(leadId, body?.Reason, AdminId(), Ip()), ct));
 
     /// <summary>Withdraws the optional marketing consent of one request; the request itself stays. 204 even when there was nothing to withdraw.</summary>
     [HttpPost("{leadId:guid}/withdraw-marketing")]

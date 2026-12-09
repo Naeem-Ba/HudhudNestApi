@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Leads;
 using HudhudNestApi.Domain.Users.Entities;
 
 namespace HudhudNestApi.Infrastructure.Persistence.Configurations;
@@ -50,6 +51,7 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         // Public leads: which request kinds the office accepts, and the administrator's stop switch.
         builder.Property(a => a.AcceptsBuyLeads).IsRequired().HasDefaultValue(true);
         builder.Property(a => a.AcceptsRentLeads).IsRequired().HasDefaultValue(true);
+        builder.Property(a => a.LeadNotifyMode).IsRequired().HasDefaultValue(LeadNotifyMode.AllAuthorizedMembers);
         builder.Property(a => a.LeadsBlockedReason).HasMaxLength(500);
         builder.HasOne<UserAccount>().WithMany().HasForeignKey(a => a.LeadsBlockedByUserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(a => a.LeadsBlockedByUserId).HasDatabaseName("IX_Agencies_LeadsBlockedByUserId");

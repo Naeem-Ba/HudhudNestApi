@@ -61,13 +61,13 @@ public sealed class OfficeLeadsController : ControllerBase
     public async Task<IActionResult> Settings(CancellationToken ct)
         => Ok(await _sender.Send(new GetOfficeLeadSettingsQuery(UserId()), ct));
 
-    public sealed record PreferencesBody(bool AcceptsBuy, bool AcceptsRent);
+    public sealed record PreferencesBody(bool AcceptsBuy, bool AcceptsRent, HudhudNestApi.Domain.Leads.LeadNotifyMode? NotifyMode = null);
 
     [HttpPut("settings")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(OfficeLeadSettingsDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdatePreferences([FromBody] PreferencesBody body, CancellationToken ct)
-        => Ok(await _sender.Send(new UpdateOfficeLeadPreferencesCommand(UserId(), body.AcceptsBuy, body.AcceptsRent), ct));
+        => Ok(await _sender.Send(new UpdateOfficeLeadPreferencesCommand(UserId(), body.AcceptsBuy, body.AcceptsRent, body.NotifyMode), ct));
 
     [HttpPost("coverage")]
     [EnableRateLimiting("user-write")]

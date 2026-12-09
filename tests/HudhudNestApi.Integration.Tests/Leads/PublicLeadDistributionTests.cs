@@ -42,7 +42,10 @@ public sealed class PublicLeadDistributionTests : LeadTestBase
         var response = await Anonymous.PostAsJsonAsync("/api/public-leads", Lead(NewKey(), NewPhone(), "Rent", GovA));
         var json = await Json(response, HttpStatusCode.Created);
 
-        Assert.Equal(["duplicate", "referenceCode"], json.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        // The reference, the duplicate flag and (since tracking exists) the one-time tracking code. Nothing about the request or the offices.
+        // This host has no tracking key, so the code is null; LeadTrackingTests covers the issued code.
+        Assert.Equal(["duplicate", "referenceCode", "trackingCode"], json.EnumerateObject().Select(p => p.Name).Order().ToArray());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("trackingCode").ValueKind);
     }
 
     [Fact]

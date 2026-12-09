@@ -48,9 +48,35 @@ public sealed class SubmitPublicLeadRequest
 
     /// <summary>Challenge token (Cloudflare Turnstile), only needed after a 428 response.</summary>
     public string? ChallengeToken { get; set; }
+
+    /// <summary>Also e-mail the tracking code to <see cref="Email"/> (only sent when a real mail provider is configured).</summary>
+    public bool EmailTrackingCode { get; set; }
 }
 
-public sealed record PublicLeadResultDto(string ReferenceCode, bool Duplicate);
+/// <summary>
+/// What a visitor gets back after sending a request. <paramref name="TrackingCode"/> is the secret for following it without an
+/// account: it appears here once, on the first successful submit, and nowhere else (null for a repeat of the same form, when tracking
+/// is not configured, and for requests from signed-in users, who follow them under "my requests").
+/// </summary>
+public sealed record PublicLeadResultDto(string ReferenceCode, bool Duplicate, string? TrackingCode = null);
+
+/// <summary>
+/// One request as its owner sees it. The state is the same derived value administrators see. No office is named and nothing here
+/// says which office did what. <paramref name="AllowedActions"/> are the answers the customer may give right now.
+/// </summary>
+public sealed record PublicLeadTrackingDto(
+    string ReferenceCode, LeadKind Kind, DateTime CreatedAt, LeadLifecycleState State, DateTime? GraceEndsAt, DateTime? ClosedAt,
+    IReadOnlyList<LeadCustomerOutcome> AllowedActions, bool StillFollowing);
+
+public sealed record MyPublicLeadDto(
+    Guid LeadId, string ReferenceCode, LeadKind Kind, DateTime CreatedAt, LeadLifecycleState State, DateTime? GraceEndsAt, DateTime? ClosedAt,
+    IReadOnlyList<LeadCustomerOutcome> AllowedActions, bool StillFollowing);
+
+public sealed record TrackPublicLeadRequest(string? ReferenceCode, string? TrackingCode);
+
+public sealed record TrackPublicLeadActionRequest(string? ReferenceCode, string? TrackingCode, LeadCustomerOutcome Action, string? Note);
+
+public sealed record MyPublicLeadActionRequest(LeadCustomerOutcome Action, string? Note);
 
 public sealed record OfficeLeadFilter(
     LeadAssignmentStatus? Status, LeadKind? Kind, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
@@ -80,7 +106,8 @@ public sealed record OfficeLeadDetailDto(
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadAssignmentStatus Status, LeadContactOutcome LastOutcome, DateTime ReceivedAt, DateTime? ViewedAt, DateTime? FirstContactedAt,
     LeadPropertyRefDto? Property, int OtherOfficesCount, bool IsAccountRequest,
-    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History, bool PersonalDataErased = false);
+    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History, bool PersonalDataErased = false,
+    bool LeadClosed = false, bool MaybeCompletedElsewhere = false, bool AwaitingCustomerConfirmation = false);
 
 public sealed record AdminLeadFilter(
     string? Reference, LeadKind? Kind, LeadStatus? Status, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
@@ -89,7 +116,9 @@ public sealed record AdminLeadFilter(
 public sealed record AdminLeadListItemDto(
     Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, int? GovernorateId, int? DistrictId,
     int? NeighborhoodId, LeadStatus Status, bool IsAccountRequest, DateTime CreatedAt, int OfficesCount, int ViewedCount,
-    int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false);
+    int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false,
+    bool ResponseOverdue = false, DateTime? ResponseTargetAt = null, int EscalationRounds = 0, LeadEscalationOutcome? LastEscalationOutcome = null,
+    LeadLifecycleState LifecycleState = LeadLifecycleState.NotViewed);
 
 public sealed record AdminLeadOfficeDto(
     Guid AssignmentId, Guid AgencyId, string AgencyName, LeadAssignmentStatus Status, LeadMatchLevel MatchLevel, int Rank, int Round,
@@ -101,7 +130,23 @@ public sealed record AdminLeadDetailDto(
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadStatus Status, bool IsAccountRequest, bool MarketingConsent, DateTime CreatedAt, DateTime? DistributedAt, int Rounds,
     LeadPropertyRefDto? Property, IReadOnlyList<AdminLeadOfficeDto> Offices, bool PersonalDataErased = false,
-    string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null);
+    string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null,
+    DateTime? UnhandledSince = null, DateTime? ResponseTargetAt = null, DateTime? ResponseTargetBreachedAt = null,
+    int EscalationRounds = 0, DateTime? LastEscalatedAt = null, LeadEscalationOutcome? LastEscalationOutcome = null,
+    DateTime? CustomerFollowUpNoticeAt = null,
+    LeadLifecycleState LifecycleState = LeadLifecycleState.NotViewed, DateTime? ClosedAt = null, LeadClosedReason? ClosedReason = null,
+    LeadCustomerOutcome? CustomerOutcome = null, DateTime? GraceEndsAt = null, DateTime? CompletionReportedAt = null,
+    DateTime? CustomerConfirmedContactAt = null, DateTime? CustomerConfirmedCompletionAt = null, DateTime? CompletionDisputedAt = null,
+    int ReopenCount = 0, IReadOnlyList<AdminLeadEventDto>? Events = null);
+
+/// <summary>One line of the append-only history of a request. The actor is an internal user id, never shown to offices.</summary>
+public sealed record AdminLeadEventDto(
+    LeadLifecycleEventType Type, LeadEventSource Source, Guid? ActorUserId, Guid? AgencyId,
+    LeadLifecycleState FromState, LeadLifecycleState ToState, string? Reason, DateTime At);
+
+public sealed record AdminLeadReasonRequest(string? Reason);
+
+public sealed record AdminLeadStateResultDto(Guid LeadId, LeadLifecycleState State);
 
 public sealed record AdminLeadCountByPlaceDto(int? GovernorateId, int Count);
 
@@ -112,7 +157,8 @@ public sealed record AdminLeadStatsDto(
 
 public sealed record AdminOfficeLeadPerformanceDto(
     Guid AgencyId, string AgencyName, int? GovernorateId, int Assigned, int Viewed, int Contacted, int Completed, double ContactRate,
-    double? AvgFirstContactMinutes, bool Blocked, string? BlockedReason, DateTime? BlockedAt, bool AcceptsBuy, bool AcceptsRent);
+    double? AvgFirstContactMinutes, bool Blocked, string? BlockedReason, DateTime? BlockedAt, bool AcceptsBuy, bool AcceptsRent,
+    LeadNotifyMode NotifyMode = LeadNotifyMode.AllAuthorizedMembers, int NotifyEligibleCount = 0, bool NotifyRecipientsCapped = false);
 
 public sealed record RedistributeLeadRequest(IReadOnlyList<Guid>? AgencyIds, int? ExtraCount);
 
@@ -120,4 +166,36 @@ public sealed record RedistributeLeadResultDto(Guid LeadId, int Added, LeadStatu
 
 public sealed record CoverageAreaDto(Guid Id, int GovernorateId, int? DistrictId);
 
-public sealed record OfficeLeadSettingsDto(bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage);
+/// <summary>
+/// The office's lead settings. <paramref name="NotifyRecipientCount"/> is how many people qualify for a notice right now
+/// (before the cap), <paramref name="NotifyRecipientsCapped"/> that more qualify than the cap lets through.
+/// </summary>
+public sealed record OfficeLeadSettingsDto(
+    bool AcceptsBuy, bool AcceptsRent, bool Blocked, IReadOnlyList<CoverageAreaDto> Coverage,
+    LeadNotifyMode NotifyMode = LeadNotifyMode.AllAuthorizedMembers, int NotifyRecipientCount = 0, bool NotifyRecipientsCapped = false);
+
+
+/// <summary>Admin view of how request notices reach people. Booleans and counts only: no key, address, token or name.</summary>
+public sealed record LeadChannelStatusDto(
+    bool PushConfigured, string EmailProvider, bool CustomerEmailEnabled, bool FrontendUrlIsHttps, bool TrackingKeyConfigured,
+    bool EscalationJobEnabled, int OfficesTotal, int OfficesOwnerOnly, int OfficesAllMembers, int OfficesWithPushDevice,
+    int RegisteredDevices, int UnnotifiedAssignments, int StuckAssignments, int? OldestUnnotifiedMinutes,
+    int CustomerNoticesFailed30Days, int MaxNotifyAttempts, IReadOnlyList<string> Warnings, DateTime GeneratedAt);
+
+
+/// <summary>
+/// One row of the administrator's lifecycle metrics. A request counts once per row, an assignment (an office's copy) once per office.
+/// "Confirmed" means the customer said so; "completed by office" is only what an office reported and is never added to confirmed.
+/// </summary>
+public sealed record AdminLeadMetricsRowDto(
+    string Key, int? GovernorateId, Guid? AgencyId, string? Label, int Leads, int Contacted, int OverTarget, int Unhandled,
+    int Escalated, int CompletedByOffice, int ConfirmedByCustomer, int CompletedUnconfirmed, int NoLongerNeeded, int ClosedByAdmin,
+    int Disputed, int Reopened, int StillOpen, double? AvgFirstViewMinutes, double? AvgFirstContactMinutes);
+
+/// <summary>Governorates where visitors asked and no eligible office existed, newest demand first.</summary>
+public sealed record AdminLeadDemandGapDto(int? GovernorateId, int Leads);
+
+public sealed record AdminLeadMetricsDto(
+    int Days, DateTime GeneratedAt, AdminLeadMetricsRowDto Overall, IReadOnlyList<AdminLeadMetricsRowDto> ByKind,
+    IReadOnlyList<AdminLeadMetricsRowDto> ByGovernorate, IReadOnlyList<AdminLeadMetricsRowDto> ByOffice,
+    IReadOnlyList<AdminLeadDemandGapDto> NoOfficeDemand, int ResponseTargetWorkingDays, int UnhandledAfterWorkingDays);

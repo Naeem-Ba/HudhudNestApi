@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -89,7 +91,8 @@ public sealed class OpenOfficeLeadCommandHandler : IRequestHandler<OpenOfficeLea
             ?? throw new NotFoundException("الطلب غير موجود.");
 
         var now = DateTime.UtcNow;
-        if (assignment.MarkViewed(request.UserId, now))
+        // A request the customer or an administrator closed is read-only: opening it records nothing.
+        if (assignment.Status != LeadAssignmentStatus.LeadClosed && assignment.MarkViewed(request.UserId, now))
         {
             await _leads.AddStatusEventAsync(
                 LeadStatusEvent.Create(assignment.Id, LeadAssignmentStatus.New, LeadAssignmentStatus.Viewed, LeadContactOutcome.None, request.UserId, now), ct);
@@ -124,15 +127,22 @@ public sealed class ChangeOfficeLeadStatusCommandHandler : IRequestHandler<Chang
     private readonly ILeadRepository _leads;
     private readonly ILeadReader _reader;
     private readonly IUnitOfWork _uow;
+    private readonly LeadLifecycleService _lifecycle;
+    private readonly ILogger<ChangeOfficeLeadStatusCommandHandler> _logger;
 
-    public ChangeOfficeLeadStatusCommandHandler(LeadOfficeResolver office, ILeadRepository leads, ILeadReader reader, IUnitOfWork uow)
-    { _office = office; _leads = leads; _reader = reader; _uow = uow; }
+    public ChangeOfficeLeadStatusCommandHandler(
+        LeadOfficeResolver office, ILeadRepository leads, ILeadReader reader, IUnitOfWork uow, LeadLifecycleService lifecycle,
+        ILogger<ChangeOfficeLeadStatusCommandHandler> logger)
+    { _office = office; _leads = leads; _reader = reader; _uow = uow; _lifecycle = lifecycle; _logger = logger; }
 
     public async Task<OfficeLeadDetailDto> Handle(ChangeOfficeLeadStatusCommand request, CancellationToken ct)
     {
         var agencyId = await _office.RequireAgencyIdAsync(request.UserId, ct);
         var assignment = await _leads.GetAssignmentOfAgencyForUpdateAsync(request.AssignmentId, agencyId, ct)
             ?? throw new NotFoundException("الطلب غير موجود.");
+
+        if (assignment.Status == LeadAssignmentStatus.LeadClosed)
+            throw new ConflictException("أُغلق الطلب ولا يمكن تغيير حالته.", "LEAD_CLOSED");
 
         var now = DateTime.UtcNow;
         var previous = assignment.ChangeStatus(request.Status, request.Outcome, request.UserId, now);
@@ -141,6 +151,13 @@ public sealed class ChangeOfficeLeadStatusCommandHandler : IRequestHandler<Chang
             await _leads.AddStatusEventAsync(
                 LeadStatusEvent.Create(assignment.Id, previous, request.Status, request.Outcome, request.UserId, now), ct);
             await _uow.SaveChangesAsync(ct);
+            // "Completed" never closes the request: it starts the grace period and asks the customer. The status change above is
+            // already saved, so a failure here must not hide it from the office; the escalation job starts a missing grace later.
+            try { await _lifecycle.OnOfficeStatusChangedAsync(assignment.Id, agencyId, assignment.LeadId, previous, request.Status, request.UserId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Starting the completion grace failed; the lifecycle sweep will repair it. AssignmentId={AssignmentId}", assignment.Id);
+            }
         }
 
         return await _reader.OfficeDetailAsync(agencyId, request.AssignmentId, ct)
@@ -183,6 +200,9 @@ public sealed class AddOfficeLeadNoteCommandHandler : IRequestHandler<AddOfficeL
         var assignment = await _leads.GetAssignmentOfAgencyForUpdateAsync(request.AssignmentId, agencyId, ct)
             ?? throw new NotFoundException("الطلب غير موجود.");
 
+        if (assignment.Status == LeadAssignmentStatus.LeadClosed)
+            throw new ConflictException("أُغلق الطلب ولا يمكن إضافة ملاحظات عليه.", "LEAD_CLOSED");
+
         var now = DateTime.UtcNow;
         await _leads.AddNoteAsync(LeadAssignmentNote.Create(assignment.Id, request.UserId, request.Text!, request.Outcome, now), ct);
 
@@ -203,6 +223,20 @@ public sealed class AddOfficeLeadNoteCommandHandler : IRequestHandler<AddOfficeL
 
 // ── Office settings: accepted kinds and extra coverage areas ─────────────
 
+/// <summary>Builds the settings answer for one office; shared by the read and the update so both always say the same thing.</summary>
+internal static class OfficeLeadSettingsFactory
+{
+    public static async Task<OfficeLeadSettingsDto> BuildAsync(Agency agency, ILeadRepository leads, int cap, CancellationToken ct)
+    {
+        var areas = await leads.GetCoverageAreasAsync(agency.Id, ct);
+        var recipients = await leads.GetNotificationRecipientsAsync(agency.Id, agency.OwnerUserId, agency.LeadNotifyMode, Math.Max(1, cap), ct);
+        return new OfficeLeadSettingsDto(
+            agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
+            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList(),
+            agency.LeadNotifyMode, recipients.EligibleTotal, recipients.EligibleTotal > Math.Max(1, cap));
+    }
+}
+
 public sealed record GetOfficeLeadSettingsQuery(Guid UserId) : IRequest<OfficeLeadSettingsDto>;
 
 public sealed class GetOfficeLeadSettingsQueryHandler : IRequestHandler<GetOfficeLeadSettingsQuery, OfficeLeadSettingsDto>
@@ -210,22 +244,22 @@ public sealed class GetOfficeLeadSettingsQueryHandler : IRequestHandler<GetOffic
     private readonly LeadOfficeResolver _office;
     private readonly IAgencyRepository _agencies;
     private readonly ILeadRepository _leads;
+    private readonly IOptions<LeadOptions> _options;
 
-    public GetOfficeLeadSettingsQueryHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads)
-    { _office = office; _agencies = agencies; _leads = leads; }
+    public GetOfficeLeadSettingsQueryHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IOptions<LeadOptions> options)
+    { _office = office; _agencies = agencies; _leads = leads; _options = options; }
 
     public async Task<OfficeLeadSettingsDto> Handle(GetOfficeLeadSettingsQuery request, CancellationToken ct)
     {
         var agencyId = await _office.RequireAgencyIdAsync(request.UserId, ct);
         var agency = await _agencies.GetByIdAsync(agencyId, ct) ?? throw new NotFoundException("المكتب غير موجود.");
-        var areas = await _leads.GetCoverageAreasAsync(agencyId, ct);
-        return new OfficeLeadSettingsDto(
-            agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
-            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList());
+        return await OfficeLeadSettingsFactory.BuildAsync(agency, _leads, _options.Value.MaxNotifyRecipientsPerOffice, ct);
     }
 }
 
-public sealed record UpdateOfficeLeadPreferencesCommand(Guid UserId, bool AcceptsBuy, bool AcceptsRent) : IRequest<OfficeLeadSettingsDto>;
+/// <param name="NotifyMode">Who in the office is told about a new lead; null leaves it unchanged (older clients do not send it).</param>
+public sealed record UpdateOfficeLeadPreferencesCommand(Guid UserId, bool AcceptsBuy, bool AcceptsRent, LeadNotifyMode? NotifyMode = null)
+    : IRequest<OfficeLeadSettingsDto>;
 
 public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<UpdateOfficeLeadPreferencesCommand, OfficeLeadSettingsDto>
 {
@@ -233,9 +267,11 @@ public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<
     private readonly IAgencyRepository _agencies;
     private readonly ILeadRepository _leads;
     private readonly IUnitOfWork _uow;
+    private readonly IOptions<LeadOptions> _options;
 
-    public UpdateOfficeLeadPreferencesCommandHandler(LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IUnitOfWork uow)
-    { _office = office; _agencies = agencies; _leads = leads; _uow = uow; }
+    public UpdateOfficeLeadPreferencesCommandHandler(
+        LeadOfficeResolver office, IAgencyRepository agencies, ILeadRepository leads, IUnitOfWork uow, IOptions<LeadOptions> options)
+    { _office = office; _agencies = agencies; _leads = leads; _uow = uow; _options = options; }
 
     public async Task<OfficeLeadSettingsDto> Handle(UpdateOfficeLeadPreferencesCommand request, CancellationToken ct)
     {
@@ -244,12 +280,12 @@ public sealed class UpdateOfficeLeadPreferencesCommandHandler : IRequestHandler<
         if (agency.OwnerUserId != request.UserId)
             throw new ForbiddenException("تعديل إعدادات الطلبات لمالك المكتب فقط.");
 
-        agency.SetLeadPreferences(request.AcceptsBuy, request.AcceptsRent, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        agency.SetLeadPreferences(request.AcceptsBuy, request.AcceptsRent, now);
+        if (request.NotifyMode is { } mode) agency.SetLeadNotifyMode(mode, now);
         await _uow.SaveChangesAsync(ct);
 
-        var areas = await _leads.GetCoverageAreasAsync(agencyId, ct);
-        return new OfficeLeadSettingsDto(agency.AcceptsBuyLeads, agency.AcceptsRentLeads, agency.LeadsBlocked,
-            areas.Select(a => new CoverageAreaDto(a.Id, a.GovernorateId, a.DistrictId)).ToList());
+        return await OfficeLeadSettingsFactory.BuildAsync(agency, _leads, _options.Value.MaxNotifyRecipientsPerOffice, ct);
     }
 }
 

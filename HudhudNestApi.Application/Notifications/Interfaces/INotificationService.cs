@@ -259,6 +259,30 @@ public interface INotificationService
         CancellationToken ct = default);
 
     /// <summary>
+    /// One notice of the lead lifecycle (escalation, unhandled, overdue, "still following", completion and closure notices).
+    /// <paramref name="type"/> must be one of the lifecycle types; <paramref name="relatedEntityId"/> is the PublicLead for admin
+    /// and customer notices and the office's own LeadAssignment for office notices; the dedupe key makes a retry a no-op. The text never carries the visitor's data, and never promises an answer.
+    /// </summary>
+    Task NotifyLeadLifecycleAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid relatedEntityId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Someone sent a buy/rent request about a private owner's listing: tells the owner, in generic words (no data of the
+    /// requester, no count). <paramref name="dedupeKey"/> limits it to one notice per listing per day.
+    /// </summary>
+    Task NotifyListingInterestAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid propertyId,
+        string dedupeKey,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// A public lead found no eligible office: tells one administrator. <paramref name="leadId"/> is the lead (the notice
     /// opens its admin page); <paramref name="dedupeKey"/> makes a retry a no-op. The text carries no personal data.
     /// </summary>

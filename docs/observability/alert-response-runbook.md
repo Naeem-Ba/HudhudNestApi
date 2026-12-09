@@ -98,6 +98,24 @@ office for the place). Each one is saved and shows in the admin lead list with t
 got one notice per request. Open the admin lead page, add or unblock an office for that place (an office can declare
 coverage areas), then redistribute from the same page. A cluster for one governorate means a coverage gap, not a fault.
 
+## HudhudNestLeadEscalationFailing
+
+Severity ticket. The background job that escalates public requests (`LeadEscalationHostedService`) failed for at least one
+request in the last hour (`hudhudnest_public_lead_escalation_total{outcome="failed"}`). Each request is handled on its own, so
+the others were not affected and the failed one is retried at the next pass (every few minutes). Read the log line `Lead
+escalation failed for one request` (it carries the request id only, never contact data) and its exception. A database timeout
+or a notification outage clears by itself; a repeated failure for the same id means that request is in an unexpected state:
+open it in the admin lead page and redistribute or contact an office by hand. Switching the job off for a while:
+`Leads__EscalationJobEnabled=false` (nothing is lost; requests are caught up when it is switched back on).
+
+## HudhudNestLeadsOverdue
+
+Severity ticket. More than three requests passed their response target (five working days, Sunday to Thursday, Damascus time)
+in 24 hours without any office reporting contact. They are marked on the admin lead list (`responseOverdue`) and each one
+produced an admin notice. Nothing is closed automatically. Open each request, look at which offices got it and whether they
+viewed it, redistribute to other offices or call an office, and write down what the customer was told. A cluster for one
+governorate or one office points to a coverage or responsiveness problem, not to a fault in the system.
+
 ## HudhudNestClientErrorsElevated
 
 Severity ticket. More than ten unhandled errors were reported by the web or mobile app in 30 minutes

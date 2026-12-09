@@ -55,6 +55,18 @@ public static class NotificationKeys
     public const string FoundingOfficeRevoked = "msg.founding_office_revoked";
     public const string LeadReceived = "msg.lead_received";
     public const string LeadUnassigned = "msg.lead_unassigned";
+    public const string ListingInterest = "msg.listing_interest";
+    public const string LeadEscalatedAdded = "msg.lead_escalated_added";
+    public const string LeadEscalatedNone = "msg.lead_escalated_none";
+    public const string LeadEscalatedLimit = "msg.lead_escalated_limit";
+    public const string LeadUnhandled = "msg.lead_unhandled";
+    public const string LeadResponseOverdue = "msg.lead_response_overdue";
+    public const string LeadStillFollowing = "msg.lead_still_following";
+    public const string LeadConfirmCompletion = "msg.lead_confirm_completion";
+    public const string LeadClosedUnconfirmed = "msg.lead_closed_unconfirmed";
+    public const string LeadMaybeCompletedElsewhere = "msg.lead_maybe_completed_elsewhere";
+    public const string LeadClosedForOffice = "msg.lead_closed_for_office";
+    public const string LeadCustomerFeedback = "msg.lead_customer_feedback";
     public const string LeadKindBuy = "msg.lead_kind_buy";
     public const string LeadKindRent = "msg.lead_kind_rent";
 

@@ -350,7 +350,7 @@ internal static class AuthInfrastructureRegistration
             .Build(Guid.Empty, "startup-validation");
     }
 
-    private static string ResolveEmailProvider(
+    internal static string ResolveEmailProvider(
         IConfiguration configuration,
         IHostEnvironment environment)
     {

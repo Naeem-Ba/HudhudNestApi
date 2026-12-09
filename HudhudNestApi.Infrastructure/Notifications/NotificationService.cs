@@ -484,6 +484,64 @@ public sealed class NotificationService : INotificationService
             recipientId, assignmentId);
     }
 
+    private static readonly HashSet<NotificationType> LeadLifecycleTypes =
+    [
+        NotificationType.LeadEscalated, NotificationType.LeadUnhandled, NotificationType.LeadResponseOverdue,
+        NotificationType.LeadStillFollowing, NotificationType.LeadConfirmCompletion, NotificationType.LeadClosedUnconfirmed,
+        NotificationType.LeadMaybeCompletedElsewhere, NotificationType.LeadClosedForOffice, NotificationType.LeadCustomerFeedback,
+    ];
+
+    public async Task NotifyLeadLifecycleAsync(
+        Guid recipientId,
+        NotificationType type,
+        NotificationText message,
+        Guid relatedEntityId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(relatedEntityId, "Related entity id is required.", nameof(relatedEntityId));
+        if (!LeadLifecycleTypes.Contains(type))
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Not a lead lifecycle notification type.");
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, type,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                relatedEntityId: relatedEntityId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Lead lifecycle notification created. RecipientId={RecipientId}, Type={Type}, RelatedEntityId={RelatedEntityId}",
+            recipientId, type, relatedEntityId);
+    }
+
+    public async Task NotifyListingInterestAsync(
+        Guid recipientId,
+        NotificationText message,
+        Guid propertyId,
+        string dedupeKey,
+        CancellationToken ct = default)
+    {
+        RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
+        RequireId(propertyId, "Property id is required.", nameof(propertyId));
+
+        var lang = await LanguageOfAsync(recipientId, ct);
+
+        await PersistAndPushAsync(
+            New(recipientId, NotificationType.ListingInterest,
+                NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
+                propertyId: propertyId,
+                dedupeKey: dedupeKey),
+            ct);
+
+        _logger.LogInformation(
+            "Listing interest notification created. RecipientId={RecipientId}, PropertyId={PropertyId}",
+            recipientId, propertyId);
+    }
+
     public async Task NotifyLeadUnassignedAsync(
         Guid recipientId,
         NotificationText message,

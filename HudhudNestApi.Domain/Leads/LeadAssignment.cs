@@ -31,6 +31,9 @@ public sealed class LeadAssignment : AuditableEntity
 
     public DateTime? ClosedAt { get; private set; }
 
+    /// <summary>First time the office reported the request as completed. Set once; an office cannot move or clear it afterwards.</summary>
+    public DateTime? CompletionReportedAt { get; private set; }
+
     public LeadContactOutcome LastOutcome { get; private set; }
 
     /// <summary>When the office was told. Null until the notification was stored; a sweep retries those.</summary>
@@ -87,9 +90,42 @@ public sealed class LeadAssignment : AuditableEntity
         if (target is LeadAssignmentStatus.Contacted or LeadAssignmentStatus.InProgress or LeadAssignmentStatus.Completed)
             FirstContactedAt ??= utcNow;
 
+        if (target == LeadAssignmentStatus.Completed) CompletionReportedAt ??= utcNow;
+
         ClosedAt = target is LeadAssignmentStatus.Completed or LeadAssignmentStatus.ClosedNoResult ? utcNow : null;
         UpdatedBy(actorUserId, utcNow);
         return previous;
+    }
+
+    /// <summary>True when the office can still change this assignment (the request is open and the office did not already finish).</summary>
+    public bool IsOpen => Status is LeadAssignmentStatus.New or LeadAssignmentStatus.Viewed
+        or LeadAssignmentStatus.Contacted or LeadAssignmentStatus.InProgress;
+
+    /// <summary>
+    /// The whole request was closed. Only an assignment the office still had open moves to <see cref="LeadAssignmentStatus.LeadClosed"/>;
+    /// one the office already completed or closed keeps its own status. Returns the previous status, or null when nothing changed.
+    /// The first-view and first-contact dates are never touched.
+    /// </summary>
+    public LeadAssignmentStatus? CloseWithLead(DateTime utcNow)
+    {
+        if (!IsOpen) return null;
+        var previous = Status;
+        Status = LeadAssignmentStatus.LeadClosed;
+        ClosedAt = utcNow;
+        UpdatedAt = utcNow;
+        return previous;
+    }
+
+    /// <summary>An administrator reopened the request: the assignment returns to the furthest state its own dates show.</summary>
+    public LeadAssignmentStatus? ReopenWithLead(DateTime utcNow)
+    {
+        if (Status != LeadAssignmentStatus.LeadClosed) return null;
+        Status = FirstContactedAt is not null ? LeadAssignmentStatus.Contacted
+            : ViewedAt is not null ? LeadAssignmentStatus.Viewed
+            : LeadAssignmentStatus.New;
+        ClosedAt = null;
+        UpdatedAt = utcNow;
+        return LeadAssignmentStatus.LeadClosed;
     }
 
     public void MarkNotified(DateTime utcNow)

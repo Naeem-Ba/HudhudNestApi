@@ -327,4 +327,39 @@ public enum NotificationType
     /// PublicLead id; the text carries only the kind and the reference, never the visitor's data.
     /// </summary>
     LeadUnassigned = 88,
+
+    /// <summary>
+    /// Someone asked for a buy/rent request on a private owner's listing. Sent to that owner, at most once per listing per day.
+    /// RelatedEntityId is the property; the text carries no data of the visitor and no number of requests.
+    /// </summary>
+    ListingInterest = 89,
+
+    // ── Lead lifecycle (2026-12-09). RelatedEntityId is always the PublicLead id; no text carries visitor data. ──
+
+    /// <summary>Administrators: nobody viewed the request within the escalation window; offices were added or none was available.</summary>
+    LeadEscalated = 90,
+
+    /// <summary>Administrators: no office reported contact within the unhandled threshold (working days).</summary>
+    LeadUnhandled = 91,
+
+    /// <summary>Administrators: the response target passed with no contact reported. The request is never closed because of it.</summary>
+    LeadResponseOverdue = 92,
+
+    /// <summary>The signed-in customer: we are still following the request. Wording never promises an answer.</summary>
+    LeadStillFollowing = 93,
+
+    /// <summary>The signed-in customer: an office reported the request as completed; please confirm. RelatedEntityId is the PublicLead id.</summary>
+    LeadConfirmCompletion = 94,
+
+    /// <summary>The signed-in customer: the request was closed on the office's word after the grace period, without their confirmation.</summary>
+    LeadClosedUnconfirmed = 95,
+
+    /// <summary>An office: another office may have completed the request. RelatedEntityId is that office's own LeadAssignment id. Names no office.</summary>
+    LeadMaybeCompletedElsewhere = 96,
+
+    /// <summary>An office: the request was closed. RelatedEntityId is that office's own LeadAssignment id. Names no office and gives no reason.</summary>
+    LeadClosedForOffice = 97,
+
+    /// <summary>Administrators: the customer said the contact was not suitable (details are in the request's history). RelatedEntityId is the PublicLead id.</summary>
+    LeadCustomerFeedback = 98,
 }

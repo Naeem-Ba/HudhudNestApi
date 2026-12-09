@@ -104,8 +104,10 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
             // only hand out an empty request.
             if (lead.PersonalDataErasedAt is not null)
                 throw new ConflictException("بيانات صاحب الطلب أُزيلت وفق سياسة الاحتفاظ، فلا يمكن إعادة توزيعه.", "LEAD_DATA_ERASED");
+            if (lead.IsClosed)
+                throw new ConflictException("الطلب مغلق. أعد فتحه أولًا إن أردت إرساله إلى مكاتب أخرى.", "LEAD_CLOSED");
             // One redistribution per lead at a time, so two admins cannot add the same office twice.
-            await _uow.AcquireAdvisoryLockAsync(BitConverter.ToInt64(lead.Id.ToByteArray(), 0) ^ 0x4C45_4144, ct);
+            await _uow.AcquireAdvisoryLockAsync(LeadEscalationService.LeadLockKey(lead.Id), ct);
 
             var assigned = (await _leads.GetAssignedAgencyIdsAsync(lead.Id, ct)).ToHashSet();
 
@@ -144,6 +146,52 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
         await _notifier.DispatchForLeadAsync(lead.Id, ct);
         return new RedistributeLeadResultDto(lead.Id, added, lead.Status);
     }
+}
+
+// ── Close / reopen by an administrator ───────────────────────────────────
+
+/// <summary>Both actions need a written reason of 10 to 500 characters; it is stored in the append-only history of the request.</summary>
+internal static class AdminLeadReasonRules
+{
+    public const int MinLength = 10;
+
+    public static IRuleBuilderOptions<T, string?> Reason<T>(this IRuleBuilder<T, string?> rule)
+        => rule.Must(r => !string.IsNullOrWhiteSpace(r) && r.Trim().Length >= MinLength)
+                .WithMessage("سبب الإجراء مطلوب (10 أحرف على الأقل).").WithErrorCode("LEAD_REASON_REQUIRED")
+            .Must(r => r is null || r.Trim().Length <= LeadLifecycleEvent.ReasonMaxLength)
+                .WithMessage("سبب الإجراء طويل جدًا.").WithErrorCode("LEAD_REASON_TOO_LONG");
+}
+
+public sealed record CloseLeadByAdminCommand(Guid LeadId, string? Reason, Guid AdminUserId, string? IpAddress) : IRequest<AdminLeadStateResultDto>;
+
+public sealed class CloseLeadByAdminCommandValidator : AbstractValidator<CloseLeadByAdminCommand>
+{
+    public CloseLeadByAdminCommandValidator() => RuleFor(x => x.Reason).Reason();
+}
+
+public sealed class CloseLeadByAdminCommandHandler : IRequestHandler<CloseLeadByAdminCommand, AdminLeadStateResultDto>
+{
+    private readonly LeadLifecycleService _lifecycle;
+    public CloseLeadByAdminCommandHandler(LeadLifecycleService lifecycle) => _lifecycle = lifecycle;
+
+    public async Task<AdminLeadStateResultDto> Handle(CloseLeadByAdminCommand request, CancellationToken ct)
+        => new(request.LeadId, await _lifecycle.AdminCloseAsync(request.LeadId, request.AdminUserId, request.Reason!.Trim(), request.IpAddress, ct));
+}
+
+public sealed record ReopenLeadByAdminCommand(Guid LeadId, string? Reason, Guid AdminUserId, string? IpAddress) : IRequest<AdminLeadStateResultDto>;
+
+public sealed class ReopenLeadByAdminCommandValidator : AbstractValidator<ReopenLeadByAdminCommand>
+{
+    public ReopenLeadByAdminCommandValidator() => RuleFor(x => x.Reason).Reason();
+}
+
+public sealed class ReopenLeadByAdminCommandHandler : IRequestHandler<ReopenLeadByAdminCommand, AdminLeadStateResultDto>
+{
+    private readonly LeadLifecycleService _lifecycle;
+    public ReopenLeadByAdminCommandHandler(LeadLifecycleService lifecycle) => _lifecycle = lifecycle;
+
+    public async Task<AdminLeadStateResultDto> Handle(ReopenLeadByAdminCommand request, CancellationToken ct)
+        => new(request.LeadId, await _lifecycle.AdminReopenAsync(request.LeadId, request.AdminUserId, request.Reason!.Trim(), request.IpAddress, ct));
 }
 
 /// <summary>
@@ -226,4 +274,70 @@ public sealed class UnblockOfficeLeadsCommandHandler : IRequestHandler<UnblockOf
         await _audit.LogAsync(request.AdminUserId, AuditActions.LeadOfficeUnblockedByAdmin, request.IpAddress, null,
             JsonSerializer.Serialize(new { agencyId = agency.Id }), ct);
     }
+}
+
+
+public sealed record GetLeadChannelStatusQuery : IRequest<LeadChannelStatusDto>;
+
+/// <summary>
+/// Read-only check of the notice channels for the administrator. Warnings are codes the page translates; nothing secret is read out.
+/// </summary>
+public sealed class GetLeadChannelStatusQueryHandler : IRequestHandler<GetLeadChannelStatusQuery, LeadChannelStatusDto>
+{
+    private readonly ILeadReader _reader;
+    private readonly ILeadChannelProbe _probe;
+    private readonly Microsoft.Extensions.Options.IOptions<LeadOptions> _options;
+    private readonly TimeProvider _clock;
+
+    public GetLeadChannelStatusQueryHandler(
+        ILeadReader reader, ILeadChannelProbe probe, Microsoft.Extensions.Options.IOptions<LeadOptions> options, TimeProvider clock)
+    {
+        _reader = reader;
+        _probe = probe;
+        _options = options;
+        _clock = clock;
+    }
+
+    public async Task<LeadChannelStatusDto> Handle(GetLeadChannelStatusQuery request, CancellationToken ct)
+    {
+        var o = _options.Value;
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var config = _probe.Describe();
+        var counts = await _reader.AdminChannelCountsAsync(LeadNotificationDispatcher.MaxAttempts, now, ct);
+        var trackingKey = o.TrackingKeys.TryGetValue(o.ActiveTrackingKeyVersion, out var key) && !string.IsNullOrWhiteSpace(key);
+
+        var warnings = new List<string>();
+        if (!config.PushConfigured) warnings.Add("PUSH_NOT_CONFIGURED");
+        if (!config.CustomerEmailEnabled) warnings.Add("CUSTOMER_EMAIL_DISABLED");
+        if (!config.FrontendUrlIsHttps) warnings.Add("FRONTEND_URL_NOT_HTTPS");
+        if (!trackingKey) warnings.Add("TRACKING_KEY_MISSING");
+        if (counts.StuckAssignments > 0) warnings.Add("NOTICES_STUCK");
+        if (counts.OfficesTotal > 0 && counts.OfficesWithPushDevice == 0) warnings.Add("NO_OFFICE_HAS_DEVICE");
+        if (counts.CustomerNoticesFailed30Days > 0) warnings.Add("CUSTOMER_NOTICES_FAILED");
+
+        return new LeadChannelStatusDto(
+            config.PushConfigured, config.EmailProvider, config.CustomerEmailEnabled, config.FrontendUrlIsHttps, trackingKey,
+            o.EscalationJobEnabled, counts.OfficesTotal, counts.OfficesOwnerOnly, counts.OfficesAllMembers, counts.OfficesWithPushDevice,
+            counts.RegisteredDevices, counts.UnnotifiedAssignments, counts.StuckAssignments,
+            counts.OldestUnnotifiedAt is { } at ? (int)Math.Max(0, (now - at).TotalMinutes) : null,
+            counts.CustomerNoticesFailed30Days, LeadNotificationDispatcher.MaxAttempts, warnings, now);
+    }
+}
+
+
+public sealed record GetAdminLeadMetricsQuery(int Days) : IRequest<AdminLeadMetricsDto>;
+
+public sealed class GetAdminLeadMetricsQueryHandler : IRequestHandler<GetAdminLeadMetricsQuery, AdminLeadMetricsDto>
+{
+    private readonly ILeadReader _reader;
+    private readonly TimeProvider _clock;
+
+    public GetAdminLeadMetricsQueryHandler(ILeadReader reader, TimeProvider clock)
+    {
+        _reader = reader;
+        _clock = clock;
+    }
+
+    public Task<AdminLeadMetricsDto> Handle(GetAdminLeadMetricsQuery request, CancellationToken ct)
+        => _reader.AdminMetricsAsync(Math.Clamp(request.Days, 1, 365), _clock.GetUtcNow().UtcDateTime, ct);
 }

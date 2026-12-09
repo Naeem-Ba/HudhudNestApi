@@ -39,7 +39,15 @@ public sealed class PublicLeadConfiguration : IEntityTypeConfiguration<PublicLea
         builder.Property(l => l.PrivacyPolicyVersion).HasMaxLength(64);
         builder.Property(l => l.IdempotencyKey).HasMaxLength(64).IsRequired();
         builder.Property(l => l.ClientKeyHash).HasMaxLength(64).IsRequired();
+        builder.Property(l => l.TrackingCodeHash).HasMaxLength(64);
         builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(l => l.LastEscalationOutcome).HasConversion<string>().HasMaxLength(20);
+        builder.Property(l => l.EscalationRounds).IsRequired().HasDefaultValue(0);
+        builder.Property(l => l.ClosedReason).HasConversion<string>().HasMaxLength(20);
+        builder.Property(l => l.CustomerOutcome).HasConversion<string>().HasMaxLength(24);
+        builder.Property(l => l.ReopenCount).IsRequired().HasDefaultValue(0);
+        // Open requests the grace-period job must close, and the open work list.
+        builder.HasIndex(l => l.GraceEndsAt).HasFilter("\"GraceEndsAt\" IS NOT NULL AND \"ClosedAt\" IS NULL").HasDatabaseName("IX_PublicLeads_GraceEndsAt_Open");
 
         builder.HasOne<Governorate>().WithMany().HasForeignKey(l => l.GovernorateId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<District>().WithMany().HasForeignKey(l => l.DistrictId).OnDelete(DeleteBehavior.Restrict);
@@ -124,6 +132,26 @@ public sealed class LeadStatusEventConfiguration : IEntityTypeConfiguration<Lead
 
         builder.HasIndex(e => new { e.AssignmentId, e.CreatedAt }).HasDatabaseName("IX_LeadStatusEvents_Assignment_CreatedAt");
         builder.HasIndex(e => e.ActorUserId).HasDatabaseName("IX_LeadStatusEvents_ActorUserId");
+    }
+}
+
+public sealed class LeadLifecycleEventConfiguration : IEntityTypeConfiguration<LeadLifecycleEvent>
+{
+    public void Configure(EntityTypeBuilder<LeadLifecycleEvent> builder)
+    {
+        builder.ToTable("LeadLifecycleEvents");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.EventType).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(e => e.Source).HasConversion<string>().HasMaxLength(12).IsRequired();
+        builder.Property(e => e.FromState).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(e => e.ToState).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(e => e.Reason).HasMaxLength(LeadLifecycleEvent.ReasonMaxLength);
+
+        builder.HasOne<PublicLead>().WithMany().HasForeignKey(e => e.LeadId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<UserAccount>().WithMany().HasForeignKey(e => e.ActorUserId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(e => new { e.LeadId, e.CreatedAt }).HasDatabaseName("IX_LeadLifecycleEvents_Lead_CreatedAt");
+        builder.HasIndex(e => e.ActorUserId).HasDatabaseName("IX_LeadLifecycleEvents_ActorUserId");
     }
 }
 

@@ -18,6 +18,9 @@ internal static class RedisRateLimitingDefaults
             // Buy/rent request from a visitor without an account (POST /api/public-leads). The handler adds per-client and
             // per-phone caps and a human check on repeats; this is the outer per-address bound.
             ["public-lead-submit"] = Policy(10, TimeSpan.FromHours(1)),
+            // Following a request by reference number and tracking code, and answering about it. The code has 80 bits, so this limit
+            // protects load and makes guessing pointless rather than carrying the security alone.
+            ["public-lead-track"] = Policy(30, TimeSpan.FromMinutes(10)),
             // Newsletter double opt-in, confirmation and unsubscribe.
             ["newsletter-public"] = Policy(10, TimeSpan.FromHours(1)),
             // Landing-page willingness-to-pay survey — same cadence as "leads-submit".

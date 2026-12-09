@@ -4,6 +4,7 @@ using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Agencies.Profile;
 using HudhudNestApi.Domain.Common.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
+using HudhudNestApi.Domain.Leads;
 using HudhudNestApi.Domain.Lookups.Entities;
 
 namespace HudhudNestApi.Domain.Agencies.Entities;
@@ -141,6 +142,16 @@ public sealed class Agency : AuditableEntity
     public Guid? LeadsBlockedByUserId { get; private set; }
 
     public bool LeadsBlocked => LeadsBlockedAt is not null;
+
+    /// <summary>Who is told about a new lead. Changed by the owner only (checked in the handler); see <see cref="LeadNotifyMode"/>.</summary>
+    public LeadNotifyMode LeadNotifyMode { get; private set; } = LeadNotifyMode.AllAuthorizedMembers;
+
+    public void SetLeadNotifyMode(LeadNotifyMode mode, DateTime utcNow)
+    {
+        if (!Enum.IsDefined(mode)) throw new DomainException("وضع إشعارات الطلبات غير صالح.");
+        LeadNotifyMode = mode;
+        UpdatedAt = utcNow;
+    }
 
     public void SetLeadPreferences(bool acceptsBuy, bool acceptsRent, DateTime utcNow)
     {
