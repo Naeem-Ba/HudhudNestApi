@@ -65,6 +65,10 @@ public sealed class PublicEndpointPolicyTests
             // Public buy/rent requests without an account: rate limited ("public-lead-submit"), honeypot + minimum fill
             // time + per-client and per-phone limits, optional Turnstile challenge, idempotency key, no PII in responses.
             "PublicLeadsController.Submit",
+            // Following one's own request by reference number + tracking code (80-bit random secret stored only as an HMAC): body
+            // only, rate limited ("public-lead-track"), one uniform 404 for every wrong pair, no office names, no-store.
+            "PublicLeadsController.Track",
+            "PublicLeadsController.TrackAction",
             // Footer social links: only active, admin-entered, normalised https links; nothing personal.
             "SiteSocialLinksController.GetPublic",
             // Browser CSP violation reports (QA phase 17, P17-D05): the browser sends them without credentials. Rate
@@ -319,6 +323,19 @@ public sealed class PublicEndpointPolicyTests
         Assert.NotNull(limit);
         // A few KB is enough for the form; anything near the 30 MB default would let an anonymous caller tie up the server.
         Assert.InRange(((Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata)limit!).MaxRequestBodySize ?? long.MaxValue, 1, 64 * 1024);
+    }
+
+    [Theory]
+    [InlineData(nameof(HudhudNestApi.Controllers.PublicLeadsController.Track))]
+    [InlineData(nameof(HudhudNestApi.Controllers.PublicLeadsController.TrackAction))]
+    public void The_anonymous_tracking_endpoints_have_a_tiny_body_limit_and_their_own_rate_limit(string action)
+    {
+        var method = typeof(HudhudNestApi.Controllers.PublicLeadsController).GetMethod(action)!;
+        var limit = method.GetCustomAttribute<RequestSizeLimitAttribute>();
+
+        Assert.NotNull(limit);
+        Assert.InRange(((Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata)limit!).MaxRequestBodySize ?? long.MaxValue, 1, 8 * 1024);
+        Assert.Equal("public-lead-track", method.GetCustomAttribute<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName);
     }
 
     private static IEnumerable<MethodInfo> Endpoints()

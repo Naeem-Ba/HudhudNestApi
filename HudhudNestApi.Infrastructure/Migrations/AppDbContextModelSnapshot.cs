@@ -2354,6 +2354,16 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("TrackingCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("TrackingCodeIssuedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int?>("TrackingKeyVersion")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UnhandledSince")
                         .HasColumnType("timestamp without time zone");
 

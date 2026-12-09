@@ -278,6 +278,7 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
                     .SetProperty(l => l.Email, (string?)null)
                     .SetProperty(l => l.Details, (string?)null)
                     .SetProperty(l => l.ClientKeyHash, string.Empty)
+                    .SetProperty(l => l.TrackingCodeHash, (string?)null)
                     .SetProperty(l => l.MarketingConsent, false)
                     .SetProperty(l => l.PersonalDataErasedAt, now)
                     .SetProperty(l => l.UpdatedAt, now), ct);

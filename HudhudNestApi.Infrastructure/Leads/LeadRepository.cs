@@ -39,6 +39,12 @@ public sealed class LeadRepository : ILeadRepository
                   where role.Name == RoleNames.Admin && !account.IsDeleted
                   select user.Id).ToListAsync(ct);
 
+    public Task<PublicLead?> GetByReferenceAsync(string referenceCode, CancellationToken ct = default)
+        => _db.PublicLeads.AsNoTracking().FirstOrDefaultAsync(l => l.ReferenceCode == referenceCode, ct);
+
+    public Task<PublicLead?> FindLeadAsync(Guid leadId, CancellationToken ct = default)
+        => _db.PublicLeads.AsNoTracking().FirstOrDefaultAsync(l => l.Id == leadId, ct);
+
     public Task<bool> ReferenceExistsAsync(string referenceCode, CancellationToken ct = default)
         => _db.PublicLeads.AsNoTracking().AnyAsync(l => l.ReferenceCode == referenceCode, ct);
 

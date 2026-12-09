@@ -39,6 +39,7 @@ public sealed class PublicLeadConfiguration : IEntityTypeConfiguration<PublicLea
         builder.Property(l => l.PrivacyPolicyVersion).HasMaxLength(64);
         builder.Property(l => l.IdempotencyKey).HasMaxLength(64).IsRequired();
         builder.Property(l => l.ClientKeyHash).HasMaxLength(64).IsRequired();
+        builder.Property(l => l.TrackingCodeHash).HasMaxLength(64);
         builder.Property(l => l.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(l => l.LastEscalationOutcome).HasConversion<string>().HasMaxLength(20);
         builder.Property(l => l.EscalationRounds).IsRequired().HasDefaultValue(0);

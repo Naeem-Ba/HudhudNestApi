@@ -88,6 +88,25 @@ public sealed class PublicLead : AuditableEntity
     /// </summary>
     public DateTime? PersonalDataErasedAt { get; private set; }
 
+    /// <summary>
+    /// HMAC-SHA256 (hex) of the tracking code the visitor was shown once. The code itself is never stored. Null when no tracking key
+    /// was configured at submit time, for requests older than the feature, and after the personal data was erased.
+    /// </summary>
+    public string? TrackingCodeHash { get; private set; }
+
+    /// <summary>Which key produced <see cref="TrackingCodeHash"/>, so a key can be rotated without breaking existing codes.</summary>
+    public int? TrackingKeyVersion { get; private set; }
+
+    public DateTime? TrackingCodeIssuedAt { get; private set; }
+
+    public void SetTrackingCode(string hash, int keyVersion, DateTime utcNow)
+    {
+        if (string.IsNullOrWhiteSpace(hash)) throw new DomainException("بصمة رمز التتبع مطلوبة.");
+        TrackingCodeHash = hash;
+        TrackingKeyVersion = keyVersion;
+        TrackingCodeIssuedAt = utcNow;
+    }
+
     public const string ErasedName = "—";
     public const string ErasedPhone = "erased";
 
@@ -399,6 +418,7 @@ public sealed class PublicLead : AuditableEntity
         Email = null;
         Details = null;
         ClientKeyHash = string.Empty;
+        TrackingCodeHash = null;
         MarketingConsent = false;
         PersonalDataErasedAt = utcNow;
         UpdatedAt = utcNow;

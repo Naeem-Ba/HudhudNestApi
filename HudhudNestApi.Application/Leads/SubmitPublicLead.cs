@@ -92,14 +92,19 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
     private readonly IAuditLogService _audit;
     private readonly IOptions<LeadOptions> _options;
     private readonly LeadWorkingCalendar _calendar;
+    private readonly LeadTrackingCodes _codes;
+    private readonly ILeadCustomerNotifier _customer;
     private readonly ILogger<SubmitPublicLeadCommandHandler> _logger;
 
     public SubmitPublicLeadCommandHandler(
         ILeadRepository leads, LeadDistributionService distribution, LeadNotificationDispatcher notifier,
         IPhoneNumberNormalizer phones, ILeadClientKey clientKey, ILeadChallengeVerifier challenge, IUnitOfWork uow,
-        IAuditLogService audit, IOptions<LeadOptions> options, LeadWorkingCalendar calendar, ILogger<SubmitPublicLeadCommandHandler> logger)
+        IAuditLogService audit, IOptions<LeadOptions> options, LeadWorkingCalendar calendar, LeadTrackingCodes codes,
+        ILeadCustomerNotifier customer, ILogger<SubmitPublicLeadCommandHandler> logger)
     {
         _calendar = calendar;
+        _codes = codes;
+        _customer = customer;
         _leads = leads;
         _distribution = distribution;
         _notifier = notifier;
@@ -143,6 +148,7 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
         await EnforceAbuseLimitsAsync(r, command, phoneE164, clientHash, opts, now, ct);
 
         PublicLead lead;
+        LeadTrackingCodes.Issued? tracking = null;
         var duplicateOf = default(PublicLead);
 
         await _uow.BeginTransactionAsync(ct);
@@ -176,6 +182,12 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
                 command.UserId, NormalizeLanguage(r.Language), r.MarketingConsent, r.IdempotencyKey!, clientHash, now, r.PolicyVersion);
 
             lead.SetResponseTarget(_calendar.AddWorkingDays(now, opts.ResponseTargetWorkingDays));
+            // A visitor without an account gets a tracking code (shown once below). A signed-in user follows the request under "my requests".
+            if (command.UserId is null && _codes.Issue(reference) is { } issued)
+            {
+                tracking = issued;
+                lead.SetTrackingCode(issued.Hash, issued.KeyVersion, now);
+            }
             await _leads.AddLeadAsync(lead, ct);
             await _uow.SaveChangesAsync(ct);
 
@@ -203,7 +215,21 @@ public sealed class SubmitPublicLeadCommandHandler : IRequestHandler<SubmitPubli
             await _notifier.NotifyPrivateListingOwnerAsync(listingId, now, ct);
         if (lead.Status == LeadStatus.NoEligibleOffice)
             await _notifier.NotifyAdminsUnassignedAsync(lead.Id, lead.Kind, lead.ReferenceCode, ct);
-        return new PublicLeadResultDto(lead.ReferenceCode, false);
+
+        if (tracking is not null && r.EmailTrackingCode && !string.IsNullOrWhiteSpace(lead.Email))
+        {
+            try
+            {
+                await _customer.SendTrackingCodeAsync(new LeadTrackingCodeMail(lead.Id, lead.ReferenceCode, lead.Email, lead.Language, tracking.Code), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The visitor still sees the code on the success page; the message never includes the code.
+                _logger.LogError(ex, "Tracking code e-mail failed. LeadId={LeadId}", lead.Id);
+            }
+        }
+
+        return new PublicLeadResultDto(lead.ReferenceCode, false, tracking?.Code);
     }
 
     private async Task<(int? Gov, int? District, int? Neighborhood, int? Type, string? Currency)> ResolvePlaceAsync(

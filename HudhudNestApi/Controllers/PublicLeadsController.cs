@@ -46,4 +46,43 @@ public sealed class PublicLeadsController : ControllerBase
         // 200 for a repeat of an earlier submit (same form retried), 201 for a new request.
         return result.Duplicate ? Ok(result) : StatusCode(StatusCodes.Status201Created, result);
     }
+
+    /// <summary>4 KB: two short strings and a short note.</summary>
+    public const long MaxTrackBodyBytes = 4 * 1024;
+
+    /// <summary>
+    /// The status of one's own request, by reference number and tracking code in the body (never in the URL, so neither lands in a
+    /// log, a referrer or the browser history). Anything wrong with the pair is the same 404.
+    /// </summary>
+    [HttpPost("track")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-lead-track")]
+    [RequestSizeLimit(MaxTrackBodyBytes)]
+    [ProducesResponseType(typeof(PublicLeadTrackingDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Track([FromBody] TrackPublicLeadRequest? request, CancellationToken ct)
+    {
+        if (request is null) return BadRequest(new { message = "Request body is required." });
+        NoStore();
+        return Ok(await _sender.Send(new TrackPublicLeadQuery(request.ReferenceCode, request.TrackingCode), ct));
+    }
+
+    /// <summary>The customer's answer: agreed with an office, no longer needed, still searching, or not satisfied with the contact.</summary>
+    [HttpPost("track/action")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-lead-track")]
+    [RequestSizeLimit(MaxTrackBodyBytes)]
+    [ProducesResponseType(typeof(PublicLeadTrackingDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> TrackAction([FromBody] TrackPublicLeadActionRequest? request, CancellationToken ct)
+    {
+        if (request is null) return BadRequest(new { message = "Request body is required." });
+        NoStore();
+        return Ok(await _sender.Send(new TrackPublicLeadActionCommand(request.ReferenceCode, request.TrackingCode, request.Action, request.Note), ct));
+    }
+
+    private void NoStore() => Response.Headers.CacheControl = "no-store";
 }

@@ -48,9 +48,35 @@ public sealed class SubmitPublicLeadRequest
 
     /// <summary>Challenge token (Cloudflare Turnstile), only needed after a 428 response.</summary>
     public string? ChallengeToken { get; set; }
+
+    /// <summary>Also e-mail the tracking code to <see cref="Email"/> (only sent when a real mail provider is configured).</summary>
+    public bool EmailTrackingCode { get; set; }
 }
 
-public sealed record PublicLeadResultDto(string ReferenceCode, bool Duplicate);
+/// <summary>
+/// What a visitor gets back after sending a request. <paramref name="TrackingCode"/> is the secret for following it without an
+/// account: it appears here once, on the first successful submit, and nowhere else (null for a repeat of the same form, when tracking
+/// is not configured, and for requests from signed-in users, who follow them under "my requests").
+/// </summary>
+public sealed record PublicLeadResultDto(string ReferenceCode, bool Duplicate, string? TrackingCode = null);
+
+/// <summary>
+/// One request as its owner sees it. The state is the same derived value administrators see. No office is named and nothing here
+/// says which office did what. <paramref name="AllowedActions"/> are the answers the customer may give right now.
+/// </summary>
+public sealed record PublicLeadTrackingDto(
+    string ReferenceCode, LeadKind Kind, DateTime CreatedAt, LeadLifecycleState State, DateTime? GraceEndsAt, DateTime? ClosedAt,
+    IReadOnlyList<LeadCustomerOutcome> AllowedActions, bool StillFollowing);
+
+public sealed record MyPublicLeadDto(
+    Guid LeadId, string ReferenceCode, LeadKind Kind, DateTime CreatedAt, LeadLifecycleState State, DateTime? GraceEndsAt, DateTime? ClosedAt,
+    IReadOnlyList<LeadCustomerOutcome> AllowedActions, bool StillFollowing);
+
+public sealed record TrackPublicLeadRequest(string? ReferenceCode, string? TrackingCode);
+
+public sealed record TrackPublicLeadActionRequest(string? ReferenceCode, string? TrackingCode, LeadCustomerOutcome Action, string? Note);
+
+public sealed record MyPublicLeadActionRequest(LeadCustomerOutcome Action, string? Note);
 
 public sealed record OfficeLeadFilter(
     LeadAssignmentStatus? Status, LeadKind? Kind, int? GovernorateId, int? DistrictId, int? NeighborhoodId,

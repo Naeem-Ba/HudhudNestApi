@@ -25,6 +25,7 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
     private readonly INotificationService _notifications;
     private readonly IApplicationEmailSender _email;
     private readonly bool _realMailProvider;
+    private readonly string? _trackingUrl;
     private readonly ILogger<LeadCustomerNotifier> _logger;
 
     public LeadCustomerNotifier(
@@ -34,6 +35,8 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
         _notifications = notifications;
         _email = email;
         _realMailProvider = AuthInfrastructureRegistration.ResolveEmailProvider(configuration, environment) is "Smtp" or "Resend";
+        var baseUrl = configuration["Frontend:BaseUrl"]?.Trim().TrimEnd('/');
+        _trackingUrl = Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? $"{baseUrl}/request/track" : null;
         _logger = logger;
     }
 
@@ -70,7 +73,9 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
             try
             {
                 var (subject, body) = Compose(kind, context.Language, context.ReferenceCode, context.GraceDays);
-                await _email.SendEmailAsync(new EmailMessage(context.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body)}</p>", body), ct);
+                // The link is the tracking page itself: it asks for the reference and the code, so it carries neither.
+                if (_trackingUrl is not null) body += $"\n\n{_trackingUrl}";
+                await _email.SendEmailAsync(new EmailMessage(context.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body).Replace("\n", "<br />")}</p>", body), ct);
                 return LeadCustomerNoticeResult.Delivered;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -81,6 +86,40 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
         }
 
         return result;
+    }
+
+    public async Task<LeadCustomerNoticeResult> SendTrackingCodeAsync(LeadTrackingCodeMail mail, CancellationToken ct = default)
+    {
+        if (!_realMailProvider || !IsValidAddress(mail.Email)) return LeadCustomerNoticeResult.NoChannel;
+        try
+        {
+            var (subject, body) = ComposeTrackingCode(mail.Language, mail.ReferenceCode, mail.Code);
+            if (_trackingUrl is not null) body += $"\n\n{_trackingUrl}";
+            await _email.SendEmailAsync(new EmailMessage(mail.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body).Replace("\n", "<br />")}</p>", body), ct);
+            return LeadCustomerNoticeResult.Delivered;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Never log the message or the code: only that it failed and for which request.
+            _logger.LogError(ex, "Tracking code e-mail failed. LeadId={LeadId}", mail.LeadId);
+            return LeadCustomerNoticeResult.Failed;
+        }
+    }
+
+    internal static (string Subject, string Body) ComposeTrackingCode(string language, string reference, string code)
+    {
+        var lang = (language ?? "ar").ToLowerInvariant();
+        return lang switch
+        {
+            "en" => ($"Your tracking code for request {reference}",
+                $"Request number: {reference}\nTracking code: {code}\n\nKeep this code: with the request number it is the only way to follow your request without an account. HudhudNest will never ask you for it by phone or message."),
+            "de" => ($"Ihr Tracking-Code für Anfrage {reference}",
+                $"Anfragenummer: {reference}\nTracking-Code: {code}\n\nBewahren Sie diesen Code auf: Zusammen mit der Anfragenummer ist er die einzige Möglichkeit, Ihre Anfrage ohne Konto zu verfolgen. HudhudNest fragt Sie nie telefonisch oder per Nachricht danach."),
+            "tr" => ($"{reference} numaralı talebinizin takip kodu",
+                $"Talep numarası: {reference}\nTakip kodu: {code}\n\nBu kodu saklayın: talep numarasıyla birlikte, hesap olmadan talebinizi takip etmenin tek yoludur. HudhudNest bunu sizden telefonla veya mesajla asla istemez."),
+            _ => ($"رمز تتبع طلبك {reference}",
+                $"رقم الطلب: {reference}\nرمز التتبع: {code}\n\nاحتفظ بهذا الرمز: هو مع رقم الطلب الطريقة الوحيدة لمتابعة طلبك دون حساب. لن يطلبه منك هدهد نست هاتفيًا أو برسالة أبدًا."),
+        };
     }
 
     private static bool IsValidAddress(string value)

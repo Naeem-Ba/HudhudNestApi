@@ -63,6 +63,7 @@ public static class DependencyInjection
         services.AddScoped<Leads.LeadEscalationService>();
         services.AddScoped<Leads.LeadLifecycleService>();
         services.AddSingleton<Leads.LeadWorkingCalendar>();
+        services.AddSingleton<Leads.LeadTrackingCodes>();
         services.AddScoped<Leads.LeadOfficeResolver>();
         services.AddScoped<Investments.Services.InvestmentWatcherNotifier>();
         services.AddScoped<Contact.Services.ContactMessageNotifier>();

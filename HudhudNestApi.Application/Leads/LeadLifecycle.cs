@@ -36,6 +36,19 @@ public static class LeadLifecycle
         return LeadLifecycleState.NotViewed;
     }
 
+    /// <summary>
+    /// The answers a customer may give right now. Nothing once the request is closed or its data was erased. "Still searching" only makes
+    /// sense while a completion report waits for them; "not satisfied" only after somebody reported contact or completion.
+    /// </summary>
+    public static IReadOnlyList<LeadCustomerOutcome> AllowedCustomerActions(PublicLead lead, bool anyContacted, bool anyCompleted)
+    {
+        if (lead.IsClosed || lead.PersonalDataErasedAt is not null) return [];
+        var actions = new List<LeadCustomerOutcome> { LeadCustomerOutcome.AgreedWithOffice, LeadCustomerOutcome.NoLongerNeeded };
+        if (lead.GraceEndsAt is not null) actions.Add(LeadCustomerOutcome.StillSearching);
+        if (anyContacted || anyCompleted) actions.Add(LeadCustomerOutcome.NotSatisfiedWithContact);
+        return actions;
+    }
+
     /// <summary>True for the states that count as a success the customer stood behind (used for fair evaluation of offices).</summary>
     public static bool IsConfirmedSuccess(LeadLifecycleState state) => state == LeadLifecycleState.CompletedConfirmedByCustomer;
 }

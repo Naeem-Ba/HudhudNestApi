@@ -37,6 +37,18 @@ public sealed class LeadOptionsValidator : IValidateOptions<LeadOptions>
         if (string.IsNullOrWhiteSpace(o.TimeZoneId))
             errors.Add("Leads:TimeZoneId is required.");
 
+        if (o.TrackingKeys is { Count: > 0 })
+        {
+            foreach (var (version, key) in o.TrackingKeys)
+            {
+                if (version < 1) errors.Add("Leads:TrackingKeys versions start at 1.");
+                if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+                    errors.Add($"Leads:TrackingKeys:{version} must be at least 32 characters.");
+            }
+            if (!o.TrackingKeys.ContainsKey(o.ActiveTrackingKeyVersion))
+                errors.Add("Leads:ActiveTrackingKeyVersion must name one of Leads:TrackingKeys.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

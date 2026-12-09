@@ -76,6 +76,16 @@ public sealed class LeadOptions
     /// <summary>Requests older than this many days are no longer touched by the job (they stay visible to the administrator).</summary>
     public int EscalationHorizonDays { get; set; } = 60;
 
+    /// <summary>
+    /// Secret keys (version number to key, at least 32 characters each) for the tracking code HMAC. A code is stored only as an HMAC,
+    /// so the key never belongs in Git: set it as <c>Leads__TrackingKeys__1</c> in the environment. Empty = tracking is off (no code is
+    /// issued and the tracking endpoints answer 404). Keep an old version here after a rotation so existing codes keep working.
+    /// </summary>
+    public Dictionary<int, string> TrackingKeys { get; set; } = [];
+
+    /// <summary>The version in <see cref="TrackingKeys"/> used for new codes.</summary>
+    public int ActiveTrackingKeyVersion { get; set; } = 1;
+
     /// <summary>Cloudflare Turnstile. Empty = no challenge: only the hard caps apply. The secret comes from configuration, never code.</summary>
     public string? TurnstileSiteKey { get; set; }
 

@@ -62,8 +62,14 @@ public enum LeadCustomerNoticeKind
 /// <summary>The few facts a customer notice needs. The tracking code is never one of them.</summary>
 public sealed record LeadCustomerNoticeContext(Guid LeadId, string ReferenceCode, Guid? UserId, string? Email, string Language, int GraceDays = 0);
 
+/// <summary>E-mail that carries the tracking code. The code lives only in this object and the message; it is never logged or stored.</summary>
+public sealed record LeadTrackingCodeMail(Guid LeadId, string ReferenceCode, string Email, string Language, string Code);
+
 public interface ILeadCustomerNotifier
 {
+    /// <summary>Sends the tracking code by e-mail, and only by e-mail (never as an in-app notice, which is stored). NoChannel without a real mail provider.</summary>
+    Task<LeadCustomerNoticeResult> SendTrackingCodeAsync(LeadTrackingCodeMail mail, CancellationToken ct = default);
+
     Task<LeadCustomerNoticeResult> SendAsync(LeadCustomerNoticeKind kind, LeadCustomerNoticeContext context, CancellationToken ct = default);
 }
 
@@ -96,6 +102,8 @@ public interface ILeadRepository
     /// <summary>The office behind an assignment, with what is needed to find the people to tell (see <see cref="GetNotificationRecipientsAsync"/>).</summary>
     Task<LeadOfficeContact?> GetAssignmentContactAsync(Guid assignmentId, CancellationToken ct = default);
 
+    Task<PublicLead?> GetByReferenceAsync(string referenceCode, CancellationToken ct = default);
+    Task<PublicLead?> FindLeadAsync(Guid leadId, CancellationToken ct = default);
     Task<PublicLead?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     Task<PublicLead?> FindRecentDuplicateAsync(string phoneE164, LeadKind kind, Guid? propertyId, int? governorateId, DateTime since, CancellationToken ct = default);
     Task<int> CountByClientSinceAsync(string clientKeyHash, DateTime since, CancellationToken ct = default);
@@ -166,6 +174,9 @@ public interface ILeadReader
     // Office side. Every method takes the agency of the signed-in member, resolved on the server.
     Task<PagedResult<OfficeLeadListItemDto>> ListForOfficeAsync(Guid agencyId, OfficeLeadFilter filter, CancellationToken ct = default);
     Task<OfficeLeadStatsDto> OfficeStatsAsync(Guid agencyId, CancellationToken ct = default);
+    /// <summary>The signed-in customer's own requests, newest first. Only rows with <c>UserId == userId</c>.</summary>
+    Task<PagedResult<MyPublicLeadDto>> MyLeadsAsync(Guid userId, int page, int pageSize, CancellationToken ct = default);
+
     Task<OfficeLeadDetailDto?> OfficeDetailAsync(Guid agencyId, Guid assignmentId, CancellationToken ct = default);
 
     // Admin side.

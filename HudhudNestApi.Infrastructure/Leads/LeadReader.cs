@@ -84,6 +84,29 @@ public sealed class LeadReader : ILeadReader
             : new OfficeLeadStatsDto(rows.Total, rows.New, rows.Viewed, rows.Contacted, rows.InProgress, rows.Completed, rows.Closed);
     }
 
+    public async Task<PagedResult<MyPublicLeadDto>> MyLeadsAsync(Guid userId, int page, int pageSize, CancellationToken ct = default)
+    {
+        // The only filter that decides ownership is the user id taken from the token by the caller.
+        var q = _db.PublicLeads.AsNoTracking().Where(l => l.UserId == userId);
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(l => l.CreatedAt).ThenBy(l => l.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(l => new
+            {
+                Lead = l,
+                Viewed = _db.LeadAssignments.Any(a => a.LeadId == l.Id && a.ViewedAt != null),
+                Contacted = _db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null),
+                Completed = _db.LeadAssignments.Any(a => a.LeadId == l.Id && a.Status == LeadAssignmentStatus.Completed),
+            })
+            .ToListAsync(ct);
+
+        var items = rows.Select(r => new MyPublicLeadDto(
+            r.Lead.Id, r.Lead.ReferenceCode, r.Lead.Kind, r.Lead.CreatedAt, LeadLifecycle.Compute(r.Lead, r.Viewed, r.Contacted),
+            r.Lead.GraceEndsAt, r.Lead.ClosedAt, LeadLifecycle.AllowedCustomerActions(r.Lead, r.Contacted, r.Completed),
+            r.Lead.CustomerFollowUpNoticeAt != null)).ToList();
+        return new PagedResult<MyPublicLeadDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+    }
+
     public async Task<OfficeLeadDetailDto?> OfficeDetailAsync(Guid agencyId, Guid assignmentId, CancellationToken ct = default)
     {
         var row = await (from a in _db.LeadAssignments.AsNoTracking()
