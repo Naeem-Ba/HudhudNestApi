@@ -323,3 +323,21 @@ public sealed class GetLeadChannelStatusQueryHandler : IRequestHandler<GetLeadCh
             counts.CustomerNoticesFailed30Days, LeadNotificationDispatcher.MaxAttempts, warnings, now);
     }
 }
+
+
+public sealed record GetAdminLeadMetricsQuery(int Days) : IRequest<AdminLeadMetricsDto>;
+
+public sealed class GetAdminLeadMetricsQueryHandler : IRequestHandler<GetAdminLeadMetricsQuery, AdminLeadMetricsDto>
+{
+    private readonly ILeadReader _reader;
+    private readonly TimeProvider _clock;
+
+    public GetAdminLeadMetricsQueryHandler(ILeadReader reader, TimeProvider clock)
+    {
+        _reader = reader;
+        _clock = clock;
+    }
+
+    public Task<AdminLeadMetricsDto> Handle(GetAdminLeadMetricsQuery request, CancellationToken ct)
+        => _reader.AdminMetricsAsync(Math.Clamp(request.Days, 1, 365), _clock.GetUtcNow().UtcDateTime, ct);
+}

@@ -193,6 +193,9 @@ public interface ILeadReader
     Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default);
     Task<PagedResult<AdminOfficeLeadPerformanceDto>> AdminOfficesAsync(string? search, bool blockedOnly, int page, int pageSize, CancellationToken ct = default);
 
+    /// <summary>Lifecycle metrics for a period, by kind, governorate and office. Aggregates only; no names or contact details of customers.</summary>
+    Task<AdminLeadMetricsDto> AdminMetricsAsync(int days, DateTime nowUtc, CancellationToken ct = default);
+
     /// <summary>Counts for the channel check: devices, offices, unsent notices. Numbers only, never a person or an address.</summary>
     Task<LeadChannelCounts> AdminChannelCountsAsync(int maxAttempts, DateTime nowUtc, CancellationToken ct = default);
 }

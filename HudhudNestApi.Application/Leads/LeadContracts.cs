@@ -181,3 +181,21 @@ public sealed record LeadChannelStatusDto(
     bool EscalationJobEnabled, int OfficesTotal, int OfficesOwnerOnly, int OfficesAllMembers, int OfficesWithPushDevice,
     int RegisteredDevices, int UnnotifiedAssignments, int StuckAssignments, int? OldestUnnotifiedMinutes,
     int CustomerNoticesFailed30Days, int MaxNotifyAttempts, IReadOnlyList<string> Warnings, DateTime GeneratedAt);
+
+
+/// <summary>
+/// One row of the administrator's lifecycle metrics. A request counts once per row, an assignment (an office's copy) once per office.
+/// "Confirmed" means the customer said so; "completed by office" is only what an office reported and is never added to confirmed.
+/// </summary>
+public sealed record AdminLeadMetricsRowDto(
+    string Key, int? GovernorateId, Guid? AgencyId, string? Label, int Leads, int Contacted, int OverTarget, int Unhandled,
+    int Escalated, int CompletedByOffice, int ConfirmedByCustomer, int CompletedUnconfirmed, int NoLongerNeeded, int ClosedByAdmin,
+    int Disputed, int Reopened, int StillOpen, double? AvgFirstViewMinutes, double? AvgFirstContactMinutes);
+
+/// <summary>Governorates where visitors asked and no eligible office existed, newest demand first.</summary>
+public sealed record AdminLeadDemandGapDto(int? GovernorateId, int Leads);
+
+public sealed record AdminLeadMetricsDto(
+    int Days, DateTime GeneratedAt, AdminLeadMetricsRowDto Overall, IReadOnlyList<AdminLeadMetricsRowDto> ByKind,
+    IReadOnlyList<AdminLeadMetricsRowDto> ByGovernorate, IReadOnlyList<AdminLeadMetricsRowDto> ByOffice,
+    IReadOnlyList<AdminLeadDemandGapDto> NoOfficeDemand, int ResponseTargetWorkingDays, int UnhandledAfterWorkingDays);

@@ -363,6 +363,103 @@ public sealed class LeadReader : ILeadReader
             officesTotal, ownerOnly, officesTotal - ownerOnly, withDevice, devices, unnotified, stuck, oldest, failedNotices);
     }
 
+    /// <summary>The most requests one metrics call reads. A period with more is cut at the newest ones and the page says so by its count.</summary>
+    private const int MetricsLeadCap = 20000;
+
+    private sealed record MetricLead(
+        Guid Id, DateTime CreatedAt, LeadKind Kind, int? GovernorateId, LeadStatus Status, DateTime? UnhandledSince,
+        DateTime? ResponseTargetBreachedAt, int EscalationRounds, DateTime? ClosedAt, LeadClosedReason? ClosedReason,
+        LeadCustomerOutcome? CustomerOutcome, DateTime? CompletionReportedAt, DateTime? CompletionDisputedAt, int ReopenCount);
+
+    private sealed record MetricAssignment(Guid LeadId, Guid AgencyId, DateTime? ViewedAt, DateTime? FirstContactedAt, LeadAssignmentStatus Status);
+
+    public async Task<AdminLeadMetricsDto> AdminMetricsAsync(int days, DateTime nowUtc, CancellationToken ct = default)
+    {
+        var since = nowUtc.AddDays(-days);
+
+        // Only the columns the numbers need: no name, phone, e-mail, details or tracking data ever leaves the database here.
+        var leads = await _db.PublicLeads.AsNoTracking().Where(l => l.CreatedAt >= since)
+            .OrderByDescending(l => l.CreatedAt).Take(MetricsLeadCap)
+            .Select(l => new MetricLead(
+                l.Id, l.CreatedAt, l.Kind, l.GovernorateId, l.Status, l.UnhandledSince, l.ResponseTargetBreachedAt, l.EscalationRounds,
+                l.ClosedAt, l.ClosedReason, l.CustomerOutcome, l.CompletionReportedAt, l.CompletionDisputedAt, l.ReopenCount))
+            .ToListAsync(ct);
+
+        var ids = leads.Select(l => l.Id).ToList();
+        var assignments = ids.Count == 0
+            ? []
+            : await _db.LeadAssignments.AsNoTracking().Where(a => ids.Contains(a.LeadId))
+                .Select(a => new MetricAssignment(a.LeadId, a.AgencyId, a.ViewedAt, a.FirstContactedAt, a.Status))
+                .ToListAsync(ct);
+        var byLead = assignments.ToLookup(a => a.LeadId);
+        var leadById = leads.ToDictionary(l => l.Id);
+
+        static double? Avg(IEnumerable<double> values) { var list = values.ToList(); return list.Count == 0 ? null : Math.Round(list.Average(), 1); }
+
+        AdminLeadMetricsRowDto LeadRow(string key, int? gov, IReadOnlyCollection<MetricLead> rows)
+        {
+            int Count(Func<MetricLead, bool> f) => rows.Count(f);
+            bool Contacted(MetricLead l) => byLead[l.Id].Any(a => a.FirstContactedAt != null);
+            return new AdminLeadMetricsRowDto(
+                key, gov, null, null, rows.Count, Count(Contacted), Count(l => l.ResponseTargetBreachedAt != null),
+                Count(l => l.UnhandledSince != null && !Contacted(l)), Count(l => l.EscalationRounds > 0),
+                Count(l => l.CompletionReportedAt != null),
+                Count(l => l.CustomerOutcome == LeadCustomerOutcome.AgreedWithOffice && l.CompletionReportedAt != null),
+                Count(l => l.ClosedReason == LeadClosedReason.GraceExpired), Count(l => l.CustomerOutcome == LeadCustomerOutcome.NoLongerNeeded),
+                Count(l => l.ClosedReason == LeadClosedReason.Admin), Count(l => l.CompletionDisputedAt != null), Count(l => l.ReopenCount > 0),
+                Count(l => l.ClosedAt == null),
+                null, null);
+        }
+
+        // Averages are per request: minutes from the request to the earliest view / first contact by any office.
+        double? AvgView(IEnumerable<MetricLead> rows) => Avg(rows.Select(l => (l, t: byLead[l.Id].Where(a => a.ViewedAt != null).Select(a => a.ViewedAt!.Value).DefaultIfEmpty().Min()))
+            .Where(x => x.t != default).Select(x => Math.Max(0, (x.t - x.l.CreatedAt).TotalMinutes)));
+        double? AvgContact(IEnumerable<MetricLead> rows) => Avg(rows.Select(l => (l, t: byLead[l.Id].Where(a => a.FirstContactedAt != null).Select(a => a.FirstContactedAt!.Value).DefaultIfEmpty().Min()))
+            .Where(x => x.t != default).Select(x => Math.Max(0, (x.t - x.l.CreatedAt).TotalMinutes)));
+
+        AdminLeadMetricsRowDto WithAverages(AdminLeadMetricsRowDto row, IReadOnlyCollection<MetricLead> rows)
+            => row with { AvgFirstViewMinutes = AvgView(rows), AvgFirstContactMinutes = AvgContact(rows) };
+
+        AdminLeadMetricsRowDto Build(string key, int? gov, IReadOnlyCollection<MetricLead> rows) => WithAverages(LeadRow(key, gov, rows), rows);
+
+        var overall = Build("all", null, leads);
+        var byKind = leads.GroupBy(l => l.Kind).OrderBy(g => g.Key).Select(g => Build(g.Key.ToString(), null, g.ToList())).ToList();
+        var byGov = leads.GroupBy(l => l.GovernorateId).OrderByDescending(g => g.Count()).Take(30)
+            .Select(g => Build(g.Key?.ToString() ?? "none", g.Key, g.ToList())).ToList();
+
+        // Office rows: contact facts belong to the office's own copy; request facts belong to the request it held. When two offices
+        // both reported completion the customer's "agreed" cannot be assigned to one of them, so it is counted for neither.
+        var officeGroups = assignments.GroupBy(a => a.AgencyId).OrderByDescending(g => g.Count()).Take(50).ToList();
+        var names = await _db.Agencies.AsNoTracking().Where(a => officeGroups.Select(g => g.Key).Contains(a.Id))
+            .Select(a => new { a.Id, a.Name, a.GovernorateId }).ToDictionaryAsync(a => a.Id, ct);
+        var byOffice = officeGroups.Select(g =>
+        {
+            var rows = g.ToList();
+            MetricLead L(MetricAssignment a) => leadById[a.LeadId];
+            int Count(Func<MetricAssignment, bool> f) => rows.Count(f);
+            bool Sole(MetricAssignment a) => a.Status == LeadAssignmentStatus.Completed
+                && byLead[a.LeadId].Count(x => x.Status == LeadAssignmentStatus.Completed) == 1;
+            names.TryGetValue(g.Key, out var info);
+            double? AvgOf(Func<MetricAssignment, DateTime?> at) => Avg(rows.Where(a => at(a) != null).Select(a => Math.Max(0, (at(a)!.Value - L(a).CreatedAt).TotalMinutes)));
+            return new AdminLeadMetricsRowDto(
+                g.Key.ToString(), info?.GovernorateId, g.Key, info?.Name, rows.Count, Count(a => a.FirstContactedAt != null),
+                Count(a => L(a).ResponseTargetBreachedAt != null && a.FirstContactedAt == null),
+                Count(a => L(a).UnhandledSince != null && a.FirstContactedAt == null), Count(a => L(a).EscalationRounds > 0),
+                Count(a => a.Status == LeadAssignmentStatus.Completed),
+                Count(a => Sole(a) && L(a).CustomerOutcome == LeadCustomerOutcome.AgreedWithOffice),
+                Count(a => Sole(a) && L(a).ClosedReason == LeadClosedReason.GraceExpired),
+                Count(a => L(a).CustomerOutcome == LeadCustomerOutcome.NoLongerNeeded), Count(a => L(a).ClosedReason == LeadClosedReason.Admin),
+                Count(a => a.Status == LeadAssignmentStatus.Completed && L(a).CompletionDisputedAt != null), Count(a => L(a).ReopenCount > 0),
+                Count(a => L(a).ClosedAt == null), AvgOf(a => a.ViewedAt), AvgOf(a => a.FirstContactedAt));
+        }).ToList();
+
+        var gaps = leads.Where(l => l.Status == LeadStatus.NoEligibleOffice).GroupBy(l => l.GovernorateId)
+            .OrderByDescending(g => g.Count()).Take(20).Select(g => new AdminLeadDemandGapDto(g.Key, g.Count())).ToList();
+
+        var o = _options.Value;
+        return new AdminLeadMetricsDto(days, nowUtc, overall, byKind, byGov, byOffice, gaps, o.ResponseTargetWorkingDays, o.UnhandledAfterWorkingDays);
+    }
+
     private static string EscapeLike(string value)
         => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
 }
