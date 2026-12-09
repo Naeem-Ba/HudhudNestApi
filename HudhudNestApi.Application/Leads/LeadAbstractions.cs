@@ -26,6 +26,9 @@ public sealed record LeadNotificationTarget(
 public sealed record LeadRecipients(IReadOnlyList<Guid> UserIds, int EligibleTotal);
 
 /// <summary>What the escalation job needs to know about a request's assignments, in one small query.</summary>
+/// <summary>What a notice to one office needs: the office, its owner and notify mode. Never the customer's data.</summary>
+public sealed record LeadOfficeContact(Guid AssignmentId, Guid AgencyId, Guid OwnerUserId, LeadNotifyMode NotifyMode);
+
 public sealed record LeadEscalationFacts(int TotalAssignments, bool AnyViewed, bool AnyContacted, bool AnyCompleted);
 
 /// <summary>
@@ -44,10 +47,24 @@ public enum LeadCustomerNoticeResult
     Failed = 3,
 }
 
+/// <summary>The notices the customer can get about their own request. Same words in every channel; none promises an answer.</summary>
+public enum LeadCustomerNoticeKind
+{
+    StillFollowing = 1,
+
+    /// <summary>An office reported completion: asks the customer to confirm, and says what happens if they do not.</summary>
+    ConfirmCompletion = 2,
+
+    /// <summary>Closed after the grace period on the office's word, without the customer's confirmation.</summary>
+    ClosedUnconfirmed = 3,
+}
+
+/// <summary>The few facts a customer notice needs. The tracking code is never one of them.</summary>
+public sealed record LeadCustomerNoticeContext(Guid LeadId, string ReferenceCode, Guid? UserId, string? Email, string Language, int GraceDays = 0);
+
 public interface ILeadCustomerNotifier
 {
-    /// <summary>The text is the same everywhere and promises no answer.</summary>
-    Task<LeadCustomerNoticeResult> SendStillFollowingAsync(Guid leadId, string referenceCode, Guid? userId, string? email, string language, CancellationToken ct = default);
+    Task<LeadCustomerNoticeResult> SendAsync(LeadCustomerNoticeKind kind, LeadCustomerNoticeContext context, CancellationToken ct = default);
 }
 
 public interface ILeadRepository
@@ -60,6 +77,24 @@ public interface ILeadRepository
     Task<IReadOnlyList<Guid>> GetEscalationCandidateIdsAsync(DateTime createdAfter, DateTime checkedBefore, int maxRounds, int take, CancellationToken ct = default);
 
     Task<LeadEscalationFacts> GetEscalationFactsAsync(Guid leadId, CancellationToken ct = default);
+
+    /// <summary>True when an event of this type was already written for the request since <paramref name="since"/> (double-click guard).</summary>
+    Task<bool> HasRecentLifecycleEventAsync(Guid leadId, LeadLifecycleEventType type, DateTime since, CancellationToken ct = default);
+
+    /// <summary>Appends one row to the request's history. History rows are never updated or removed.</summary>
+    Task AddLifecycleEventAsync(LeadLifecycleEvent lifecycleEvent, CancellationToken ct = default);
+
+    /// <summary>Every assignment of the request, tracked, so a closure or reopening changes them in the same transaction.</summary>
+    Task<IReadOnlyList<LeadAssignment>> GetAssignmentsOfLeadForUpdateAsync(Guid leadId, CancellationToken ct = default);
+
+    /// <summary>Open requests whose grace period ended (the customer did not answer).</summary>
+    Task<IReadOnlyList<Guid>> GetGraceExpiredLeadIdsAsync(DateTime utcNow, int take, CancellationToken ct = default);
+
+    /// <summary>Open requests where an office reported completion but no grace period was started (a crash between the two writes).</summary>
+    Task<IReadOnlyList<Guid>> GetCompletedWithoutGraceLeadIdsAsync(int take, CancellationToken ct = default);
+
+    /// <summary>The office behind an assignment, with what is needed to find the people to tell (see <see cref="GetNotificationRecipientsAsync"/>).</summary>
+    Task<LeadOfficeContact?> GetAssignmentContactAsync(Guid assignmentId, CancellationToken ct = default);
 
     Task<PublicLead?> GetByIdempotencyKeyAsync(string key, CancellationToken ct = default);
     Task<PublicLead?> FindRecentDuplicateAsync(string phoneE164, LeadKind kind, Guid? propertyId, int? governorateId, DateTime since, CancellationToken ct = default);

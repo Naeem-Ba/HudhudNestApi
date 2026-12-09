@@ -80,7 +80,8 @@ public sealed record OfficeLeadDetailDto(
     decimal? BudgetMin, decimal? BudgetMax, string? CurrencyCode, string? Details, int? PersonsCount, int? RentMonths,
     LeadAssignmentStatus Status, LeadContactOutcome LastOutcome, DateTime ReceivedAt, DateTime? ViewedAt, DateTime? FirstContactedAt,
     LeadPropertyRefDto? Property, int OtherOfficesCount, bool IsAccountRequest,
-    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History, bool PersonalDataErased = false);
+    IReadOnlyList<OfficeLeadNoteDto> Notes, IReadOnlyList<OfficeLeadHistoryDto> History, bool PersonalDataErased = false,
+    bool LeadClosed = false, bool MaybeCompletedElsewhere = false, bool AwaitingCustomerConfirmation = false);
 
 public sealed record AdminLeadFilter(
     string? Reference, LeadKind? Kind, LeadStatus? Status, int? GovernorateId, int? DistrictId, int? NeighborhoodId,
@@ -90,7 +91,8 @@ public sealed record AdminLeadListItemDto(
     Guid LeadId, string ReferenceCode, LeadKind Kind, string CustomerName, string Phone, int? GovernorateId, int? DistrictId,
     int? NeighborhoodId, LeadStatus Status, bool IsAccountRequest, DateTime CreatedAt, int OfficesCount, int ViewedCount,
     int ContactedCount, int Rounds, bool IsUnhandled, bool PersonalDataErased = false,
-    bool ResponseOverdue = false, DateTime? ResponseTargetAt = null, int EscalationRounds = 0, LeadEscalationOutcome? LastEscalationOutcome = null);
+    bool ResponseOverdue = false, DateTime? ResponseTargetAt = null, int EscalationRounds = 0, LeadEscalationOutcome? LastEscalationOutcome = null,
+    LeadLifecycleState LifecycleState = LeadLifecycleState.NotViewed);
 
 public sealed record AdminLeadOfficeDto(
     Guid AssignmentId, Guid AgencyId, string AgencyName, LeadAssignmentStatus Status, LeadMatchLevel MatchLevel, int Rank, int Round,
@@ -105,7 +107,20 @@ public sealed record AdminLeadDetailDto(
     string? PrivacyPolicyVersion = null, DateTime? MarketingConsentWithdrawnAt = null,
     DateTime? UnhandledSince = null, DateTime? ResponseTargetAt = null, DateTime? ResponseTargetBreachedAt = null,
     int EscalationRounds = 0, DateTime? LastEscalatedAt = null, LeadEscalationOutcome? LastEscalationOutcome = null,
-    DateTime? CustomerFollowUpNoticeAt = null);
+    DateTime? CustomerFollowUpNoticeAt = null,
+    LeadLifecycleState LifecycleState = LeadLifecycleState.NotViewed, DateTime? ClosedAt = null, LeadClosedReason? ClosedReason = null,
+    LeadCustomerOutcome? CustomerOutcome = null, DateTime? GraceEndsAt = null, DateTime? CompletionReportedAt = null,
+    DateTime? CustomerConfirmedContactAt = null, DateTime? CustomerConfirmedCompletionAt = null, DateTime? CompletionDisputedAt = null,
+    int ReopenCount = 0, IReadOnlyList<AdminLeadEventDto>? Events = null);
+
+/// <summary>One line of the append-only history of a request. The actor is an internal user id, never shown to offices.</summary>
+public sealed record AdminLeadEventDto(
+    LeadLifecycleEventType Type, LeadEventSource Source, Guid? ActorUserId, Guid? AgencyId,
+    LeadLifecycleState FromState, LeadLifecycleState ToState, string? Reason, DateTime At);
+
+public sealed record AdminLeadReasonRequest(string? Reason);
+
+public sealed record AdminLeadStateResultDto(Guid LeadId, LeadLifecycleState State);
 
 public sealed record AdminLeadCountByPlaceDto(int? GovernorateId, int Count);
 

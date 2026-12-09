@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
@@ -90,7 +91,8 @@ public sealed class OpenOfficeLeadCommandHandler : IRequestHandler<OpenOfficeLea
             ?? throw new NotFoundException("الطلب غير موجود.");
 
         var now = DateTime.UtcNow;
-        if (assignment.MarkViewed(request.UserId, now))
+        // A request the customer or an administrator closed is read-only: opening it records nothing.
+        if (assignment.Status != LeadAssignmentStatus.LeadClosed && assignment.MarkViewed(request.UserId, now))
         {
             await _leads.AddStatusEventAsync(
                 LeadStatusEvent.Create(assignment.Id, LeadAssignmentStatus.New, LeadAssignmentStatus.Viewed, LeadContactOutcome.None, request.UserId, now), ct);
@@ -125,15 +127,22 @@ public sealed class ChangeOfficeLeadStatusCommandHandler : IRequestHandler<Chang
     private readonly ILeadRepository _leads;
     private readonly ILeadReader _reader;
     private readonly IUnitOfWork _uow;
+    private readonly LeadLifecycleService _lifecycle;
+    private readonly ILogger<ChangeOfficeLeadStatusCommandHandler> _logger;
 
-    public ChangeOfficeLeadStatusCommandHandler(LeadOfficeResolver office, ILeadRepository leads, ILeadReader reader, IUnitOfWork uow)
-    { _office = office; _leads = leads; _reader = reader; _uow = uow; }
+    public ChangeOfficeLeadStatusCommandHandler(
+        LeadOfficeResolver office, ILeadRepository leads, ILeadReader reader, IUnitOfWork uow, LeadLifecycleService lifecycle,
+        ILogger<ChangeOfficeLeadStatusCommandHandler> logger)
+    { _office = office; _leads = leads; _reader = reader; _uow = uow; _lifecycle = lifecycle; _logger = logger; }
 
     public async Task<OfficeLeadDetailDto> Handle(ChangeOfficeLeadStatusCommand request, CancellationToken ct)
     {
         var agencyId = await _office.RequireAgencyIdAsync(request.UserId, ct);
         var assignment = await _leads.GetAssignmentOfAgencyForUpdateAsync(request.AssignmentId, agencyId, ct)
             ?? throw new NotFoundException("الطلب غير موجود.");
+
+        if (assignment.Status == LeadAssignmentStatus.LeadClosed)
+            throw new ConflictException("أُغلق الطلب ولا يمكن تغيير حالته.", "LEAD_CLOSED");
 
         var now = DateTime.UtcNow;
         var previous = assignment.ChangeStatus(request.Status, request.Outcome, request.UserId, now);
@@ -142,6 +151,13 @@ public sealed class ChangeOfficeLeadStatusCommandHandler : IRequestHandler<Chang
             await _leads.AddStatusEventAsync(
                 LeadStatusEvent.Create(assignment.Id, previous, request.Status, request.Outcome, request.UserId, now), ct);
             await _uow.SaveChangesAsync(ct);
+            // "Completed" never closes the request: it starts the grace period and asks the customer. The status change above is
+            // already saved, so a failure here must not hide it from the office; the escalation job starts a missing grace later.
+            try { await _lifecycle.OnOfficeStatusChangedAsync(assignment.Id, agencyId, assignment.LeadId, previous, request.Status, request.UserId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Starting the completion grace failed; the lifecycle sweep will repair it. AssignmentId={AssignmentId}", assignment.Id);
+            }
         }
 
         return await _reader.OfficeDetailAsync(agencyId, request.AssignmentId, ct)
@@ -183,6 +199,9 @@ public sealed class AddOfficeLeadNoteCommandHandler : IRequestHandler<AddOfficeL
         var agencyId = await _office.RequireAgencyIdAsync(request.UserId, ct);
         var assignment = await _leads.GetAssignmentOfAgencyForUpdateAsync(request.AssignmentId, agencyId, ct)
             ?? throw new NotFoundException("الطلب غير موجود.");
+
+        if (assignment.Status == LeadAssignmentStatus.LeadClosed)
+            throw new ConflictException("أُغلق الطلب ولا يمكن إضافة ملاحظات عليه.", "LEAD_CLOSED");
 
         var now = DateTime.UtcNow;
         await _leads.AddNoteAsync(LeadAssignmentNote.Create(assignment.Id, request.UserId, request.Text!, request.Outcome, now), ct);

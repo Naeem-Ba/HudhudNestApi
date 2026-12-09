@@ -167,6 +167,129 @@ public sealed class PublicLead : AuditableEntity
 
     public void MarkEscalationChecked(DateTime utcNow) => EscalationCheckedAt = utcNow;
 
+    // ── Closure and completion (2026-12-09) ──
+    //
+    // A request is closed by the customer, by the grace period after an office reported completion, or by an administrator. An
+    // office reporting "completed" never closes it: it only starts the grace period and asks the customer to confirm.
+
+    /// <summary>When the request was closed (null while open).</summary>
+    public DateTime? ClosedAt { get; private set; }
+
+    public LeadClosedReason? ClosedReason { get; private set; }
+
+    /// <summary>When the customer closed it, and what they said. Both null unless the customer closed it.</summary>
+    public DateTime? CustomerClosedAt { get; private set; }
+
+    public LeadCustomerOutcome? CustomerOutcome { get; private set; }
+
+    /// <summary>First time any office reported completion.</summary>
+    public DateTime? CompletionReportedAt { get; private set; }
+
+    /// <summary>While set (and the request open) the request waits for the customer; at this moment it closes as completed, unconfirmed.</summary>
+    public DateTime? GraceEndsAt { get; private set; }
+
+    public DateTime? CustomerConfirmedContactAt { get; private set; }
+
+    /// <summary>The customer confirmed what an office reported. The only way a completion counts as a confirmed success.</summary>
+    public DateTime? CustomerConfirmedCompletionAt { get; private set; }
+
+    /// <summary>The customer said they are still searching, or not satisfied, after an office reported completion.</summary>
+    public DateTime? CompletionDisputedAt { get; private set; }
+
+    public int ReopenCount { get; private set; }
+
+    public DateTime? ReopenedAt { get; private set; }
+
+    public bool IsClosed => ClosedAt is not null;
+
+    /// <summary>An office reported completion: starts the grace period unless one is already running or the request is closed. Returns true when it started.</summary>
+    public bool StartCompletionGrace(DateTime utcNow, int graceDays)
+    {
+        if (IsClosed) return false;
+        CompletionReportedAt ??= utcNow;
+        if (GraceEndsAt is not null) return false;
+        GraceEndsAt = utcNow.AddDays(graceDays);
+        CompletionDisputedAt = null;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    /// <summary>The grace period no longer applies (the reporting office withdrew, or the customer disagreed). Returns true when one was running.</summary>
+    public bool CancelCompletionGrace(DateTime utcNow, bool disputedByCustomer)
+    {
+        if (IsClosed || GraceEndsAt is null) return false;
+        GraceEndsAt = null;
+        if (disputedByCustomer) CompletionDisputedAt = utcNow;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    public void ConfirmContact(DateTime utcNow)
+    {
+        if (CustomerConfirmedContactAt is not null) return;
+        CustomerConfirmedContactAt = utcNow;
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>The customer closes the request. Only <see cref="LeadCustomerOutcome.AgreedWithOffice"/> and <see cref="LeadCustomerOutcome.NoLongerNeeded"/> close it.</summary>
+    public void CloseByCustomer(LeadCustomerOutcome outcome, DateTime utcNow)
+    {
+        if (outcome is not (LeadCustomerOutcome.AgreedWithOffice or LeadCustomerOutcome.NoLongerNeeded))
+            throw new DomainException("هذا الخيار لا يُغلق الطلب.");
+        if (IsClosed) throw new DomainException("الطلب مغلق أصلًا.");
+
+        CustomerOutcome = outcome;
+        CustomerClosedAt = utcNow;
+        ClosedAt = utcNow;
+        ClosedReason = LeadClosedReason.Customer;
+        GraceEndsAt = null;
+        if (outcome == LeadCustomerOutcome.AgreedWithOffice)
+        {
+            ConfirmContact(utcNow);
+            // Only when an office had reported completion does the customer's "agreed" confirm that completion.
+            if (CompletionReportedAt is not null) CustomerConfirmedCompletionAt = utcNow;
+        }
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>The grace period ended without an answer: closed on the office's word alone, never as a confirmed success.</summary>
+    public bool CloseAfterGrace(DateTime utcNow)
+    {
+        if (IsClosed || GraceEndsAt is null || GraceEndsAt > utcNow) return false;
+        ClosedAt = utcNow;
+        ClosedReason = LeadClosedReason.GraceExpired;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    public bool CloseByAdmin(DateTime utcNow)
+    {
+        if (IsClosed) return false;
+        ClosedAt = utcNow;
+        ClosedReason = LeadClosedReason.Admin;
+        GraceEndsAt = null;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
+    /// <summary>Reopens a closed request. Escalation counters and the history are kept; the customer's earlier answer is cleared.</summary>
+    public bool Reopen(DateTime utcNow)
+    {
+        if (!IsClosed) return false;
+        ClosedAt = null;
+        ClosedReason = null;
+        CustomerClosedAt = null;
+        CustomerOutcome = null;
+        GraceEndsAt = null;
+        CustomerConfirmedCompletionAt = null;
+        CompletionDisputedAt = null;
+        ReopenCount++;
+        ReopenedAt = utcNow;
+        EscalationCheckedAt = null;
+        UpdatedAt = utcNow;
+        return true;
+    }
+
     public static PublicLead Create(
         string referenceCode,
         LeadKind kind,
@@ -289,5 +412,53 @@ public sealed class PublicLead : AuditableEntity
         for (var i = 0; i < ReferenceLength; i++)
             chars[i] = ReferenceAlphabet[random[i] % ReferenceAlphabet.Length];
         return "HN-" + new string(chars);
+    }
+}
+
+/// <summary>
+/// Append-only history of what happened to a request as a whole (completion reports, customer answers, closures, reopenings).
+/// Rows are only ever added: no code path updates or deletes one, and no office-facing endpoint reads them. Each row says who
+/// caused it (<see cref="LeadEventSource"/>), the state before and after, and an optional short reason.
+/// </summary>
+public sealed class LeadLifecycleEvent : BaseEntity
+{
+    public const int ReasonMaxLength = 500;
+
+    private LeadLifecycleEvent() { }
+
+    public Guid LeadId { get; private set; }
+    public LeadLifecycleEventType EventType { get; private set; }
+    public LeadEventSource Source { get; private set; }
+    public Guid? ActorUserId { get; private set; }
+
+    /// <summary>The office involved, when an office caused it.</summary>
+    public Guid? AgencyId { get; private set; }
+
+    public LeadLifecycleState FromState { get; private set; }
+    public LeadLifecycleState ToState { get; private set; }
+    public string? Reason { get; private set; }
+
+    public static LeadLifecycleEvent Create(
+        Guid leadId, LeadLifecycleEventType type, LeadEventSource source, Guid? actorUserId, Guid? agencyId,
+        LeadLifecycleState from, LeadLifecycleState to, string? reason, DateTime utcNow)
+        => new()
+        {
+            LeadId = leadId,
+            EventType = type,
+            Source = source,
+            ActorUserId = actorUserId,
+            AgencyId = agencyId,
+            FromState = from,
+            ToState = to,
+            Reason = Clean(reason),
+            CreatedAt = utcNow,
+            UpdatedAt = utcNow,
+        };
+
+    private static string? Clean(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return null;
+        var trimmed = reason.Trim();
+        return trimmed.Length > ReasonMaxLength ? trimmed[..ReasonMaxLength] : trimmed;
     }
 }

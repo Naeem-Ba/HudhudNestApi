@@ -104,6 +104,8 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
             // only hand out an empty request.
             if (lead.PersonalDataErasedAt is not null)
                 throw new ConflictException("بيانات صاحب الطلب أُزيلت وفق سياسة الاحتفاظ، فلا يمكن إعادة توزيعه.", "LEAD_DATA_ERASED");
+            if (lead.IsClosed)
+                throw new ConflictException("الطلب مغلق. أعد فتحه أولًا إن أردت إرساله إلى مكاتب أخرى.", "LEAD_CLOSED");
             // One redistribution per lead at a time, so two admins cannot add the same office twice.
             await _uow.AcquireAdvisoryLockAsync(LeadEscalationService.LeadLockKey(lead.Id), ct);
 
@@ -144,6 +146,52 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
         await _notifier.DispatchForLeadAsync(lead.Id, ct);
         return new RedistributeLeadResultDto(lead.Id, added, lead.Status);
     }
+}
+
+// ── Close / reopen by an administrator ───────────────────────────────────
+
+/// <summary>Both actions need a written reason of 10 to 500 characters; it is stored in the append-only history of the request.</summary>
+internal static class AdminLeadReasonRules
+{
+    public const int MinLength = 10;
+
+    public static IRuleBuilderOptions<T, string?> Reason<T>(this IRuleBuilder<T, string?> rule)
+        => rule.Must(r => !string.IsNullOrWhiteSpace(r) && r.Trim().Length >= MinLength)
+                .WithMessage("سبب الإجراء مطلوب (10 أحرف على الأقل).").WithErrorCode("LEAD_REASON_REQUIRED")
+            .Must(r => r is null || r.Trim().Length <= LeadLifecycleEvent.ReasonMaxLength)
+                .WithMessage("سبب الإجراء طويل جدًا.").WithErrorCode("LEAD_REASON_TOO_LONG");
+}
+
+public sealed record CloseLeadByAdminCommand(Guid LeadId, string? Reason, Guid AdminUserId, string? IpAddress) : IRequest<AdminLeadStateResultDto>;
+
+public sealed class CloseLeadByAdminCommandValidator : AbstractValidator<CloseLeadByAdminCommand>
+{
+    public CloseLeadByAdminCommandValidator() => RuleFor(x => x.Reason).Reason();
+}
+
+public sealed class CloseLeadByAdminCommandHandler : IRequestHandler<CloseLeadByAdminCommand, AdminLeadStateResultDto>
+{
+    private readonly LeadLifecycleService _lifecycle;
+    public CloseLeadByAdminCommandHandler(LeadLifecycleService lifecycle) => _lifecycle = lifecycle;
+
+    public async Task<AdminLeadStateResultDto> Handle(CloseLeadByAdminCommand request, CancellationToken ct)
+        => new(request.LeadId, await _lifecycle.AdminCloseAsync(request.LeadId, request.AdminUserId, request.Reason!.Trim(), request.IpAddress, ct));
+}
+
+public sealed record ReopenLeadByAdminCommand(Guid LeadId, string? Reason, Guid AdminUserId, string? IpAddress) : IRequest<AdminLeadStateResultDto>;
+
+public sealed class ReopenLeadByAdminCommandValidator : AbstractValidator<ReopenLeadByAdminCommand>
+{
+    public ReopenLeadByAdminCommandValidator() => RuleFor(x => x.Reason).Reason();
+}
+
+public sealed class ReopenLeadByAdminCommandHandler : IRequestHandler<ReopenLeadByAdminCommand, AdminLeadStateResultDto>
+{
+    private readonly LeadLifecycleService _lifecycle;
+    public ReopenLeadByAdminCommandHandler(LeadLifecycleService lifecycle) => _lifecycle = lifecycle;
+
+    public async Task<AdminLeadStateResultDto> Handle(ReopenLeadByAdminCommand request, CancellationToken ct)
+        => new(request.LeadId, await _lifecycle.AdminReopenAsync(request.LeadId, request.AdminUserId, request.Reason!.Trim(), request.IpAddress, ct));
 }
 
 /// <summary>

@@ -1907,6 +1907,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<DateTime?>("ClosedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<DateTime?>("CompletionReportedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -2041,6 +2044,68 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("LeadAssignmentNotes", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Leads.LeadLifecycleEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("FromState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LeadId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("ToState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("IX_LeadLifecycleEvents_ActorUserId");
+
+                    b.HasIndex("LeadId", "CreatedAt")
+                        .HasDatabaseName("IX_LeadLifecycleEvents_Lead_CreatedAt");
+
+                    b.ToTable("LeadLifecycleEvents", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Leads.LeadStatusEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2110,6 +2175,19 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ClosedReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("CompletionDisputedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("CompletionReportedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<string>("ContactTime")
                         .IsRequired()
                         .HasMaxLength(12)
@@ -2125,8 +2203,21 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
 
+                    b.Property<DateTime?>("CustomerClosedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("CustomerConfirmedCompletionAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("CustomerConfirmedContactAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<DateTime?>("CustomerFollowUpNoticeAt")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CustomerOutcome")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
 
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp without time zone");
@@ -2166,6 +2257,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.Property<int?>("GovernorateId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("GraceEndsAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
@@ -2241,6 +2335,14 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int?>("RentMonths")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ReopenCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("ReopenedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<DateTime?>("ResponseTargetAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -2268,6 +2370,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.HasIndex("DistrictId")
                         .HasDatabaseName("IX_PublicLeads_DistrictId");
+
+                    b.HasIndex("GraceEndsAt")
+                        .HasDatabaseName("IX_PublicLeads_GraceEndsAt_Open")
+                        .HasFilter("\"GraceEndsAt\" IS NOT NULL AND \"ClosedAt\" IS NULL");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique()
@@ -10379,6 +10485,20 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Leads.LeadLifecycleEvent", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Leads.PublicLead", null)
+                        .WithMany()
+                        .HasForeignKey("LeadId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

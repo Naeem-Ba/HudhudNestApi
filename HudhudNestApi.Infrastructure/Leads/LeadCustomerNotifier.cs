@@ -37,39 +37,45 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
         _logger = logger;
     }
 
-    public async Task<LeadCustomerNoticeResult> SendStillFollowingAsync(
-        Guid leadId, string referenceCode, Guid? userId, string? email, string language, CancellationToken ct = default)
+    public async Task<LeadCustomerNoticeResult> SendAsync(
+        LeadCustomerNoticeKind kind, LeadCustomerNoticeContext context, CancellationToken ct = default)
     {
         var result = LeadCustomerNoticeResult.NoChannel;
+        var (type, key, dedupe) = kind switch
+        {
+            LeadCustomerNoticeKind.ConfirmCompletion => (NotificationType.LeadConfirmCompletion, NotificationKeys.LeadConfirmCompletion, $"lead-confirm:{context.LeadId:N}"),
+            LeadCustomerNoticeKind.ClosedUnconfirmed => (NotificationType.LeadClosedUnconfirmed, NotificationKeys.LeadClosedUnconfirmed, $"lead-closed-unconfirmed:{context.LeadId:N}"),
+            _ => (NotificationType.LeadStillFollowing, NotificationKeys.LeadStillFollowing, $"lead-following:{context.LeadId:N}"),
+        };
 
-        if (userId is { } id)
+        if (context.UserId is { } id)
         {
             try
             {
                 await _notifications.NotifyLeadLifecycleAsync(
-                    id, NotificationType.LeadStillFollowing,
-                    NotificationText.Of(NotificationKeys.LeadStillFollowing, ("ref", NotificationText.FromLiteral(referenceCode))),
-                    leadId, $"lead-following:{leadId:N}", ct);
+                    id, type,
+                    NotificationText.Of(key, ("ref", NotificationText.FromLiteral(context.ReferenceCode)), ("days", context.GraceDays)),
+                    context.LeadId, dedupe, ct);
                 return LeadCustomerNoticeResult.Delivered;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "In-app follow-up notice failed. LeadId={LeadId}", leadId);
+                _logger.LogError(ex, "In-app customer notice failed. LeadId={LeadId}, Kind={Kind}", context.LeadId, kind);
                 result = LeadCustomerNoticeResult.Failed;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(email) && _realMailProvider && IsValidAddress(email))
+        if (!string.IsNullOrWhiteSpace(context.Email) && _realMailProvider && IsValidAddress(context.Email))
         {
             try
             {
-                var (subject, body) = Compose(language, referenceCode);
-                await _email.SendEmailAsync(new EmailMessage(email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body)}</p>", body), ct);
+                var (subject, body) = Compose(kind, context.Language, context.ReferenceCode, context.GraceDays);
+                await _email.SendEmailAsync(new EmailMessage(context.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body)}</p>", body), ct);
                 return LeadCustomerNoticeResult.Delivered;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "E-mail follow-up notice failed. LeadId={LeadId}", leadId);
+                _logger.LogError(ex, "E-mail customer notice failed. LeadId={LeadId}, Kind={Kind}", context.LeadId, kind);
                 result = LeadCustomerNoticeResult.Failed;
             }
         }
@@ -80,15 +86,44 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
     private static bool IsValidAddress(string value)
         => MailAddress.TryCreate(value.Trim(), out var address) && address.Address.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static (string Subject, string Body) Compose(string language, string reference) => (language ?? "ar").ToLowerInvariant() switch
+    internal static (string Subject, string Body) Compose(LeadCustomerNoticeKind kind, string language, string reference, int days)
     {
-        "en" => ($"Your request {reference} is still being followed",
-            $"We are still following your request ({reference}) and are working to help you get a reply as soon as possible."),
-        "de" => ($"Ihre Anfrage {reference} wird weiter verfolgt",
-            $"Wir verfolgen Ihre Anfrage ({reference}) weiterhin und bemühen uns, Ihnen so bald wie möglich zu einer Antwort zu verhelfen."),
-        "tr" => ($"{reference} numaralı talebiniz takip ediliyor",
-            $"Talebinizi ({reference}) takip etmeyi sürdürüyoruz ve en kısa sürede bir yanıt almanıza yardımcı olmaya çalışıyoruz."),
-        _ => ($"طلبك {reference} ما زال قيد المتابعة",
-            $"ما زلنا نتابع طلبك ({reference})، ونسعى إلى مساعدتك في الحصول على رد في أقرب وقت ممكن."),
-    };
+        var lang = (language ?? "ar").ToLowerInvariant();
+        return kind switch
+        {
+            LeadCustomerNoticeKind.ConfirmCompletion => lang switch
+            {
+                "en" => ($"Please confirm your request {reference}",
+                    $"An office told us it completed your request ({reference}). Can you confirm? Open your request and tell us whether you agreed or are still searching. If we do not hear from you within {days} days we will close it on the office's word, without your confirmation."),
+                "de" => ($"Bitte bestätigen Sie Ihre Anfrage {reference}",
+                    $"Ein Büro hat uns mitgeteilt, dass es Ihre Anfrage ({reference}) erledigt hat. Können Sie das bestätigen? Öffnen Sie Ihre Anfrage und sagen Sie uns, ob Sie sich geeinigt haben oder weiter suchen. Hören wir innerhalb von {days} Tagen nichts von Ihnen, schließen wir sie auf Aussage des Büros ohne Ihre Bestätigung."),
+                "tr" => ($"{reference} numaralı talebinizi onaylayın",
+                    $"Bir ofis talebinizi ({reference}) tamamladığını bildirdi. Onaylıyor musunuz? Talebinizi açıp anlaşıp anlaşmadığınızı veya aramaya devam edip etmediğinizi bildirin. {days} gün içinde sizden haber alamazsak talebi ofisin beyanına dayanarak, onayınız olmadan kapatırız."),
+                _ => ($"يرجى تأكيد طلبك {reference}",
+                    $"أبلغنا أحد المكاتب بأنه أنجز طلبك ({reference}). هل تؤكد ذلك؟ افتح طلبك وأخبرنا إن كنت اتفقت فعلًا أو ما زلت تبحث. إن لم نسمع منك خلال {days} أيام نغلق الطلب بناءً على إفادة المكتب دون تأكيد منك."),
+            },
+            LeadCustomerNoticeKind.ClosedUnconfirmed => lang switch
+            {
+                "en" => ($"Your request {reference} was closed",
+                    $"Your request ({reference}) was closed on the office's word, without your confirmation. If you are still searching, contact us or send a new request."),
+                "de" => ($"Ihre Anfrage {reference} wurde geschlossen",
+                    $"Ihre Anfrage ({reference}) wurde auf Aussage des Büros ohne Ihre Bestätigung geschlossen. Wenn Sie weiter suchen, kontaktieren Sie uns oder senden Sie eine neue Anfrage."),
+                "tr" => ($"{reference} numaralı talebiniz kapatıldı",
+                    $"Talebiniz ({reference}) ofisin beyanına dayanarak, onayınız olmadan kapatıldı. Hâlâ arıyorsanız bizimle iletişime geçin veya yeni bir talep gönderin."),
+                _ => ($"أُغلق طلبك {reference}",
+                    $"أُغلق طلبك ({reference}) بناءً على إفادة المكتب، دون تأكيد منك. إن كنت ما زلت تبحث فتواصل معنا أو أرسل طلبًا جديدًا."),
+            },
+            _ => lang switch
+            {
+                "en" => ($"Your request {reference} is still being followed",
+                    $"We are still following your request ({reference}) and are working to help you get a reply as soon as possible."),
+                "de" => ($"Ihre Anfrage {reference} wird weiter verfolgt",
+                    $"Wir verfolgen Ihre Anfrage ({reference}) weiterhin und bemühen uns, Ihnen so bald wie möglich zu einer Antwort zu verhelfen."),
+                "tr" => ($"{reference} numaralı talebiniz takip ediliyor",
+                    $"Talebinizi ({reference}) takip etmeyi sürdürüyoruz ve en kısa sürede bir yanıt almanıza yardımcı olmaya çalışıyoruz."),
+                _ => ($"طلبك {reference} ما زال قيد المتابعة",
+                    $"ما زلنا نتابع طلبك ({reference})، ونسعى إلى مساعدتك في الحصول على رد في أقرب وقت ممكن."),
+            },
+        };
+    }
 }

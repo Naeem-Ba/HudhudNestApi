@@ -129,6 +129,12 @@ public static class NotificationKindCatalog
         [NotificationType.LeadUnhandled] = new(Account, NotificationPriority.High, "admin-lead", true),
         [NotificationType.LeadResponseOverdue] = new(Account, NotificationPriority.High, "admin-lead", true),
         [NotificationType.LeadStillFollowing] = new(Account, NotificationPriority.Normal, "my-requests", true),
+        // Lead closure and completion: the customer's two notices, two office notices (which open the office's own assignment), one admin notice.
+        [NotificationType.LeadConfirmCompletion] = new(Account, NotificationPriority.High, "my-requests", true),
+        [NotificationType.LeadClosedUnconfirmed] = new(Account, NotificationPriority.Normal, "my-requests", true),
+        [NotificationType.LeadMaybeCompletedElsewhere] = new(Agency, NotificationPriority.Normal, "office-lead", true),
+        [NotificationType.LeadClosedForOffice] = new(Agency, NotificationPriority.Low, "office-lead", true),
+        [NotificationType.LeadCustomerFeedback] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only: a request that found no office. Opens the admin lead page.
         [NotificationType.LeadUnassigned] = new(Account, NotificationPriority.High, "admin-lead", true),
         // Admin-only, like the two notices above.

@@ -347,4 +347,19 @@ public enum NotificationType
 
     /// <summary>The signed-in customer: we are still following the request. Wording never promises an answer.</summary>
     LeadStillFollowing = 93,
+
+    /// <summary>The signed-in customer: an office reported the request as completed; please confirm. RelatedEntityId is the PublicLead id.</summary>
+    LeadConfirmCompletion = 94,
+
+    /// <summary>The signed-in customer: the request was closed on the office's word after the grace period, without their confirmation.</summary>
+    LeadClosedUnconfirmed = 95,
+
+    /// <summary>An office: another office may have completed the request. RelatedEntityId is that office's own LeadAssignment id. Names no office.</summary>
+    LeadMaybeCompletedElsewhere = 96,
+
+    /// <summary>An office: the request was closed. RelatedEntityId is that office's own LeadAssignment id. Names no office and gives no reason.</summary>
+    LeadClosedForOffice = 97,
+
+    /// <summary>Administrators: the customer said the contact was not suitable (details are in the request's history). RelatedEntityId is the PublicLead id.</summary>
+    LeadCustomerFeedback = 98,
 }

@@ -12,7 +12,8 @@ using HudhudNestApi.Domain.Notifications.Enums;
 namespace HudhudNestApi.Application.Leads;
 
 /// <summary>Counts of one pass of the escalation job; the job logs them and the tests assert them.</summary>
-public sealed record LeadEscalationRunResult(int Examined, int Escalated, int FlaggedUnhandled, int FlaggedOverdue, int CustomerNotices, int Failed);
+public sealed record LeadEscalationRunResult(
+    int Examined, int Escalated, int FlaggedUnhandled, int FlaggedOverdue, int CustomerNotices, int Failed, int GracesClosed = 0, int GracesStarted = 0);
 
 /// <summary>
 /// The three stages that keep a public request from being forgotten. Every stage happens once per request and is stored on the
@@ -42,6 +43,7 @@ public sealed class LeadEscalationService
     private readonly LeadDistributionService _distribution;
     private readonly LeadNotificationDispatcher _dispatcher;
     private readonly LeadWorkingCalendar _calendar;
+    private readonly LeadLifecycleService _lifecycle;
     private readonly ILeadCustomerNotifier _customer;
     private readonly INotificationService _notifications;
     private readonly IAuditLogService _audit;
@@ -52,15 +54,15 @@ public sealed class LeadEscalationService
 
     public LeadEscalationService(
         ILeadRepository leads, LeadDistributionService distribution, LeadNotificationDispatcher dispatcher, LeadWorkingCalendar calendar,
-        ILeadCustomerNotifier customer, INotificationService notifications, IAuditLogService audit, IUnitOfWork uow,
+        LeadLifecycleService lifecycle, ILeadCustomerNotifier customer, INotificationService notifications, IAuditLogService audit, IUnitOfWork uow,
         IOptions<LeadOptions> options, TimeProvider time, ILogger<LeadEscalationService> logger)
     {
-        _leads = leads; _distribution = distribution; _dispatcher = dispatcher; _calendar = calendar; _customer = customer;
+        _leads = leads; _distribution = distribution; _dispatcher = dispatcher; _calendar = calendar; _lifecycle = lifecycle; _customer = customer;
         _notifications = notifications; _audit = audit; _uow = uow; _options = options; _time = time; _logger = logger;
     }
 
-    /// <summary>The per-request lock key shared with the manual redistribution.</summary>
-    public static long LeadLockKey(Guid leadId) => BitConverter.ToInt64(leadId.ToByteArray(), 0) ^ 0x4C45_4144;
+    /// <summary>The per-request lock key shared with the manual redistribution and every lifecycle change.</summary>
+    public static long LeadLockKey(Guid leadId) => LeadLocks.ForLead(leadId);
 
     public async Task<LeadEscalationRunResult> RunBatchAsync(CancellationToken ct)
     {
@@ -68,6 +70,11 @@ public sealed class LeadEscalationService
         if (!o.EscalationEnabled) return new LeadEscalationRunResult(0, 0, 0, 0, 0, 0);
 
         var now = _time.GetUtcNow().UtcDateTime;
+
+        // Closing and completion first: a request whose grace period ended is closed before anything else looks at it.
+        var gracesStarted = await _lifecycle.StartMissingGracesAsync(o.EscalationBatchSize, ct);
+        var gracesClosed = await _lifecycle.CloseExpiredGracesAsync(o.EscalationBatchSize, ct);
+
         var ids = await _leads.GetEscalationCandidateIdsAsync(
             now.AddDays(-o.EscalationHorizonDays), now - RecheckInterval, o.MaxEscalationRounds, o.EscalationBatchSize, ct);
 
@@ -92,7 +99,7 @@ public sealed class LeadEscalationService
         }
 
         ApplicationTelemetry.RecordPublicLeadEscalation("run", "completed");
-        return new LeadEscalationRunResult(ids.Count, escalated, unhandled, overdue, notices, failed);
+        return new LeadEscalationRunResult(ids.Count, escalated, unhandled, overdue, notices, failed, gracesClosed, gracesStarted);
     }
 
     private sealed record Step(bool Escalated, bool Unhandled, bool Overdue, bool CustomerNotice);
@@ -115,7 +122,7 @@ public sealed class LeadEscalationService
             lead.MarkEscalationChecked(now);
 
             var facts = await _leads.GetEscalationFactsAsync(leadId, ct);
-            if (lead.PersonalDataErasedAt is null && !facts.AnyContacted && !facts.AnyCompleted)
+            if (lead.PersonalDataErasedAt is null && !lead.IsClosed && !facts.AnyContacted && !facts.AnyCompleted)
             {
                 // Stage 1: nobody has even looked at it.
                 var since = lead.LastEscalatedAt is { } last && last > lead.CreatedAt ? last : lead.CreatedAt;
@@ -238,7 +245,9 @@ public sealed class LeadEscalationService
     {
         try
         {
-            var result = await _customer.SendStillFollowingAsync(lead.Id, lead.ReferenceCode, lead.UserId, lead.Email, lead.Language, ct);
+            var result = await _customer.SendAsync(
+                LeadCustomerNoticeKind.StillFollowing,
+                new LeadCustomerNoticeContext(lead.Id, lead.ReferenceCode, lead.UserId, lead.Email, lead.Language), ct);
             ApplicationTelemetry.RecordPublicLeadEscalation("customer_notice", result.ToString());
             if (result == LeadCustomerNoticeResult.Failed) return false;
 

@@ -108,6 +108,7 @@ public sealed class AppDbContext
     public DbSet<HudhudNestApi.Domain.Leads.PublicLead> PublicLeads => Set<HudhudNestApi.Domain.Leads.PublicLead>();
     public DbSet<HudhudNestApi.Domain.Leads.LeadAssignment> LeadAssignments => Set<HudhudNestApi.Domain.Leads.LeadAssignment>();
     public DbSet<HudhudNestApi.Domain.Leads.LeadAssignmentNote> LeadAssignmentNotes => Set<HudhudNestApi.Domain.Leads.LeadAssignmentNote>();
+    public DbSet<HudhudNestApi.Domain.Leads.LeadLifecycleEvent> LeadLifecycleEvents => Set<HudhudNestApi.Domain.Leads.LeadLifecycleEvent>();
     public DbSet<HudhudNestApi.Domain.Leads.LeadStatusEvent> LeadStatusEvents => Set<HudhudNestApi.Domain.Leads.LeadStatusEvent>();
     public DbSet<HudhudNestApi.Domain.Leads.AgencyCoverageArea> AgencyCoverageAreas => Set<HudhudNestApi.Domain.Leads.AgencyCoverageArea>();
     public DbSet<HudhudNestApi.Domain.Site.SiteSocialLink> SiteSocialLinks => Set<HudhudNestApi.Domain.Site.SiteSocialLink>();

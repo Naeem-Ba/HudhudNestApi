@@ -116,7 +116,11 @@ public sealed class LeadReader : ILeadReader
             property, others, l2.UserId != null,
             notes.Select(n => new OfficeLeadNoteDto(n.Id, n.Text, n.Outcome, n.CreatedAt, true)).ToList(),
             history.Select(e => new OfficeLeadHistoryDto(e.FromStatus, e.ToStatus, e.Outcome, e.CreatedAt)).ToList(),
-            l2.PersonalDataErasedAt != null);
+            l2.PersonalDataErasedAt != null,
+            LeadClosed: l2.ClosedAt != null || a2.Status == LeadAssignmentStatus.LeadClosed,
+            // Another office reported completion and the customer has not answered yet. No office is named.
+            MaybeCompletedElsewhere: l2.ClosedAt == null && l2.GraceEndsAt != null && a2.Status != LeadAssignmentStatus.Completed,
+            AwaitingCustomerConfirmation: l2.ClosedAt == null && l2.GraceEndsAt != null && a2.Status == LeadAssignmentStatus.Completed);
     }
 
     // ── Admin ────────────────────────────────────────────────────────────
@@ -147,7 +151,15 @@ public sealed class LeadReader : ILeadReader
         var total = await q.CountAsync(ct);
         var items = await q.OrderByDescending(l => l.CreatedAt).ThenBy(l => l.Id)
             .Skip((f.Page - 1) * f.PageSize).Take(f.PageSize)
-            .Select(l => new AdminLeadListItemDto(
+            .Select(l => new
+            {
+                l.ClosedAt,
+                l.ClosedReason,
+                l.CustomerOutcome,
+                l.CustomerConfirmedCompletionAt,
+                l.GraceEndsAt,
+                l.CustomerConfirmedContactAt,
+                Item = new AdminLeadListItemDto(
                 l.Id, l.ReferenceCode, l.Kind, l.FullName, l.PhoneE164, l.GovernorateId, l.DistrictId, l.NeighborhoodId,
                 l.Status, l.UserId != null, l.CreatedAt,
                 _db.LeadAssignments.Count(a => a.LeadId == l.Id),
@@ -160,10 +172,19 @@ public sealed class LeadReader : ILeadReader
                 l.ResponseTargetBreachedAt != null && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.FirstContactedAt != null),
                 l.ResponseTargetAt,
                 l.EscalationRounds,
-                l.LastEscalationOutcome))
+                l.LastEscalationOutcome)
+            })
             .ToListAsync(ct);
 
-        return new PagedResult<AdminLeadListItemDto> { Items = items, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
+        // The state is derived (never stored), from the same function the customer and the office views use.
+        var mapped = items.Select(x => x.Item with
+        {
+            LifecycleState = LeadLifecycle.Compute(
+                x.ClosedAt, x.ClosedReason, x.CustomerOutcome, x.CustomerConfirmedCompletionAt, x.GraceEndsAt,
+                x.CustomerConfirmedContactAt, x.Item.ViewedCount > 0, x.Item.ContactedCount > 0)
+        }).ToList();
+
+        return new PagedResult<AdminLeadListItemDto> { Items = mapped, TotalCount = total, Page = f.Page, PageSize = f.PageSize };
     }
 
     /// <summary>The administrator sees who received the lead and how each office handled it, never the offices' private notes.</summary>
@@ -188,6 +209,12 @@ public sealed class LeadReader : ILeadReader
                 .Select(p => new LeadPropertyRefDto(p.Id, p.Title)).FirstOrDefaultAsync(ct);
         }
 
+        var events = await _db.LeadLifecycleEvents.AsNoTracking().Where(e => e.LeadId == leadId)
+            .OrderBy(e => e.CreatedAt).ThenBy(e => e.Id)
+            .Select(e => new AdminLeadEventDto(e.EventType, e.Source, e.ActorUserId, e.AgencyId, e.FromState, e.ToState, e.Reason, e.CreatedAt))
+            .Take(200).ToListAsync(ct);
+        var state = LeadLifecycle.Compute(l, offices.Any(o => o.ViewedAt != null), offices.Any(o => o.FirstContactedAt != null));
+
         return new AdminLeadDetailDto(
             l.Id, l.ReferenceCode, l.Kind, l.FullName, l.PhoneE164, l.PreferredContact, l.Email, l.ContactTime,
             l.GovernorateId, l.DistrictId, l.NeighborhoodId, l.PropertyTypeId, l.BudgetMin, l.BudgetMax, l.CurrencyCode,
@@ -195,7 +222,9 @@ public sealed class LeadReader : ILeadReader
             l.DistributedAt, l.DistributionRounds, property, offices,
             l.PersonalDataErasedAt != null, l.PrivacyPolicyVersion, l.MarketingConsentWithdrawnAt,
             l.UnhandledSince, l.ResponseTargetAt, l.ResponseTargetBreachedAt, l.EscalationRounds, l.LastEscalatedAt,
-            l.LastEscalationOutcome, l.CustomerFollowUpNoticeAt);
+            l.LastEscalationOutcome, l.CustomerFollowUpNoticeAt,
+            state, l.ClosedAt, l.ClosedReason, l.CustomerOutcome, l.GraceEndsAt, l.CompletionReportedAt,
+            l.CustomerConfirmedContactAt, l.CustomerConfirmedCompletionAt, l.CompletionDisputedAt, l.ReopenCount, events);
     }
 
     public async Task<AdminLeadStatsDto> AdminStatsAsync(int days, DateTime nowUtc, CancellationToken ct = default)

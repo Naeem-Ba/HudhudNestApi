@@ -487,19 +487,20 @@ public sealed class NotificationService : INotificationService
     private static readonly HashSet<NotificationType> LeadLifecycleTypes =
     [
         NotificationType.LeadEscalated, NotificationType.LeadUnhandled, NotificationType.LeadResponseOverdue,
-        NotificationType.LeadStillFollowing,
+        NotificationType.LeadStillFollowing, NotificationType.LeadConfirmCompletion, NotificationType.LeadClosedUnconfirmed,
+        NotificationType.LeadMaybeCompletedElsewhere, NotificationType.LeadClosedForOffice, NotificationType.LeadCustomerFeedback,
     ];
 
     public async Task NotifyLeadLifecycleAsync(
         Guid recipientId,
         NotificationType type,
         NotificationText message,
-        Guid leadId,
+        Guid relatedEntityId,
         string dedupeKey,
         CancellationToken ct = default)
     {
         RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
-        RequireId(leadId, "Lead id is required.", nameof(leadId));
+        RequireId(relatedEntityId, "Related entity id is required.", nameof(relatedEntityId));
         if (!LeadLifecycleTypes.Contains(type))
             throw new ArgumentOutOfRangeException(nameof(type), type, "Not a lead lifecycle notification type.");
 
@@ -508,13 +509,13 @@ public sealed class NotificationService : INotificationService
         await PersistAndPushAsync(
             New(recipientId, type,
                 NotificationCatalog.Render(message ?? NotificationText.Empty, lang),
-                relatedEntityId: leadId,
+                relatedEntityId: relatedEntityId,
                 dedupeKey: dedupeKey),
             ct);
 
         _logger.LogInformation(
-            "Lead lifecycle notification created. RecipientId={RecipientId}, Type={Type}, LeadId={LeadId}",
-            recipientId, type, leadId);
+            "Lead lifecycle notification created. RecipientId={RecipientId}, Type={Type}, RelatedEntityId={RelatedEntityId}",
+            recipientId, type, relatedEntityId);
     }
 
     public async Task NotifyListingInterestAsync(

@@ -57,6 +57,24 @@ public sealed class AdminLeadsController : ControllerBase
     public async Task<IActionResult> Redistribute(Guid leadId, [FromBody] RedistributeLeadRequest? body, CancellationToken ct)
         => Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
 
+    /// <summary>Closes a request on behalf of the customer or after an investigation. A reason of 10 to 500 characters is mandatory and kept in the history.</summary>
+    [HttpPost("{leadId:guid}/close")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Close(Guid leadId, [FromBody] AdminLeadReasonRequest? body, CancellationToken ct)
+        => Ok(await _sender.Send(new CloseLeadByAdminCommand(leadId, body?.Reason, AdminId(), Ip()), ct));
+
+    /// <summary>Reopens a closed request without creating a second assignment. A reason is mandatory.</summary>
+    [HttpPost("{leadId:guid}/reopen")]
+    [EnableRateLimiting("user-write")]
+    [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Reopen(Guid leadId, [FromBody] AdminLeadReasonRequest? body, CancellationToken ct)
+        => Ok(await _sender.Send(new ReopenLeadByAdminCommand(leadId, body?.Reason, AdminId(), Ip()), ct));
+
     /// <summary>Withdraws the optional marketing consent of one request; the request itself stays. 204 even when there was nothing to withdraw.</summary>
     [HttpPost("{leadId:guid}/withdraw-marketing")]
     [EnableRateLimiting("user-write")]

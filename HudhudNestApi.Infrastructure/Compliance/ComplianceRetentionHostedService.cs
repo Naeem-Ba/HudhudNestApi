@@ -265,6 +265,11 @@ public sealed class ComplianceRetentionHostedService : BackgroundService
                 .Where(n => db.LeadAssignments.Any(a => a.Id == n.AssignmentId && ids.Contains(a.LeadId)))
                 .ExecuteUpdateAsync(s => s.SetProperty(n => n.Text, string.Empty), ct);
 
+            // The customer's free-text remark on a lifecycle event is personal data too; the event itself (who, when, which state) stays.
+            await db.LeadLifecycleEvents
+                .Where(e => ids.Contains(e.LeadId) && e.Source == LeadEventSource.Customer && e.Reason != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.Reason, (string?)null), ct);
+
             var n = await db.PublicLeads
                 .Where(l => ids.Contains(l.Id) && l.PersonalDataErasedAt == null)
                 .ExecuteUpdateAsync(s => s

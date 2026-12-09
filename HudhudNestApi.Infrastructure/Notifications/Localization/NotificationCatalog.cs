@@ -385,6 +385,26 @@ public static partial class NotificationCatalog
             "ما زلنا نتابع طلبك ({ref})، ونسعى إلى مساعدتك في الحصول على رد في أقرب وقت ممكن.",
             "We are still following your request ({ref}) and are working to help you get a reply as soon as possible.",
             "Wir verfolgen Ihre Anfrage ({ref}) weiterhin und bemühen uns, Ihnen so bald wie möglich zu einer Antwort zu verhelfen."),
+        ["msg.lead_confirm_completion"] = new(
+            "أبلغنا أحد المكاتب بأنه أنجز طلبك ({ref}). هل تؤكد ذلك؟ افتح طلبك وأخبرنا إن كنت اتفقت فعلًا أو ما زلت تبحث. إن لم نسمع منك خلال {days} أيام نغلق الطلب بناءً على إفادة المكتب دون تأكيد منك.",
+            "An office told us it completed your request ({ref}). Can you confirm? Open your request and tell us whether you agreed or are still searching. If we do not hear from you within {days} days we will close it on the office's word, without your confirmation.",
+            "Ein Büro hat uns mitgeteilt, dass es Ihre Anfrage ({ref}) erledigt hat. Können Sie das bestätigen? Öffnen Sie Ihre Anfrage und sagen Sie uns, ob Sie sich geeinigt haben oder weiter suchen. Hören wir innerhalb von {days} Tagen nichts von Ihnen, schließen wir sie auf Aussage des Büros ohne Ihre Bestätigung."),
+        ["msg.lead_closed_unconfirmed"] = new(
+            "أُغلق طلبك ({ref}) بناءً على إفادة المكتب، دون تأكيد منك. إن كنت ما زلت تبحث فتواصل معنا أو أرسل طلبًا جديدًا.",
+            "Your request ({ref}) was closed on the office's word, without your confirmation. If you are still searching, contact us or send a new request.",
+            "Ihre Anfrage ({ref}) wurde auf Aussage des Büros ohne Ihre Bestätigung geschlossen. Wenn Sie weiter suchen, kontaktieren Sie uns oder senden Sie eine neue Anfrage."),
+        ["msg.lead_maybe_completed_elsewhere"] = new(
+            "قد يكون الطلب ({ref}) قد أُنجز من خلال مكتب آخر. تأكد من حالته قبل متابعة التواصل مع العميل.",
+            "Request ({ref}) may have been completed through another office. Check its status before contacting the customer again.",
+            "Die Anfrage ({ref}) wurde möglicherweise über ein anderes Büro erledigt. Prüfen Sie den Status, bevor Sie die Kundschaft erneut kontaktieren."),
+        ["msg.lead_closed_for_office"] = new(
+            "أُغلق الطلب ({ref}). لا يلزم أي إجراء إضافي.",
+            "Request ({ref}) was closed. No further action is needed.",
+            "Die Anfrage ({ref}) wurde geschlossen. Es ist nichts weiter zu tun."),
+        ["msg.lead_customer_feedback"] = new(
+            "أبلغ صاحب الطلب ({ref}) بأن التواصل الذي وصله لم يناسبه. التفاصيل في سجل الطلب لدى الإدارة.",
+            "The requester of ({ref}) said the contact they received was not suitable. Details are in the request's history in the admin panel.",
+            "Die anfragende Person von ({ref}) hat gemeldet, dass der erhaltene Kontakt nicht passend war. Einzelheiten stehen im Verlauf der Anfrage im Admin-Bereich."),
         ["msg.lead_kind_buy"] = new("شراء", "purchase", "Kauf"),
         ["msg.lead_kind_rent"] = new("إيجار", "rent", "Miete"),
 

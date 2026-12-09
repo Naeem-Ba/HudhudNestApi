@@ -120,6 +120,7 @@ public sealed class LeadRepository : ILeadRepository
         DateTime createdAfter, DateTime checkedBefore, int maxRounds, int take, CancellationToken ct = default)
         => await _db.PublicLeads.AsNoTracking()
             .Where(l => l.PersonalDataErasedAt == null && l.CreatedAt >= createdAfter
+                        && l.ClosedAt == null
                         && (l.EscalationCheckedAt == null || l.EscalationCheckedAt < checkedBefore)
                         && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && (a.FirstContactedAt != null || a.Status == LeadAssignmentStatus.Completed))
                         && ((l.EscalationRounds < maxRounds && !_db.LeadAssignments.Any(a => a.LeadId == l.Id && a.ViewedAt != null))
@@ -130,6 +131,34 @@ public sealed class LeadRepository : ILeadRepository
             .Select(l => l.Id)
             .Take(take)
             .ToListAsync(ct);
+
+    public async Task AddLifecycleEventAsync(LeadLifecycleEvent lifecycleEvent, CancellationToken ct = default)
+        => await _db.LeadLifecycleEvents.AddAsync(lifecycleEvent, ct);
+
+    public Task<bool> HasRecentLifecycleEventAsync(Guid leadId, LeadLifecycleEventType type, DateTime since, CancellationToken ct = default)
+        => _db.LeadLifecycleEvents.AsNoTracking().AnyAsync(e => e.LeadId == leadId && e.EventType == type && e.CreatedAt >= since, ct);
+
+    public async Task<IReadOnlyList<LeadAssignment>> GetAssignmentsOfLeadForUpdateAsync(Guid leadId, CancellationToken ct = default)
+        => await _db.LeadAssignments.Where(a => a.LeadId == leadId).OrderBy(a => a.Round).ThenBy(a => a.Rank).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetGraceExpiredLeadIdsAsync(DateTime utcNow, int take, CancellationToken ct = default)
+        => await _db.PublicLeads.AsNoTracking()
+            .Where(l => l.ClosedAt == null && l.GraceEndsAt != null && l.GraceEndsAt <= utcNow)
+            .OrderBy(l => l.GraceEndsAt).Select(l => l.Id).Take(take).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetCompletedWithoutGraceLeadIdsAsync(int take, CancellationToken ct = default)
+        => await _db.PublicLeads.AsNoTracking()
+            .Where(l => l.ClosedAt == null && l.GraceEndsAt == null && l.CompletionDisputedAt == null && l.CustomerConfirmedCompletionAt == null
+                        && l.PersonalDataErasedAt == null
+                        && _db.LeadAssignments.Any(a => a.LeadId == l.Id && a.Status == LeadAssignmentStatus.Completed))
+            .OrderBy(l => l.CreatedAt).Select(l => l.Id).Take(take).ToListAsync(ct);
+
+    public async Task<LeadOfficeContact?> GetAssignmentContactAsync(Guid assignmentId, CancellationToken ct = default)
+        => await (from a in _db.LeadAssignments.AsNoTracking()
+                  join g in _db.Agencies.AsNoTracking() on a.AgencyId equals g.Id
+                  where a.Id == assignmentId
+                  select new LeadOfficeContact(a.Id, g.Id, g.OwnerUserId, g.LeadNotifyMode))
+            .FirstOrDefaultAsync(ct);
 
     public async Task<LeadEscalationFacts> GetEscalationFactsAsync(Guid leadId, CancellationToken ct = default)
     {
