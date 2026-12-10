@@ -26,12 +26,14 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
     private readonly IApplicationEmailSender _email;
     private readonly bool _realMailProvider;
     private readonly string? _trackingUrl;
+    private readonly LeadTrackingCodes _codes;
     private readonly ILogger<LeadCustomerNotifier> _logger;
 
     public LeadCustomerNotifier(
         INotificationService notifications, IApplicationEmailSender email, IConfiguration configuration, IHostEnvironment environment,
-        ILogger<LeadCustomerNotifier> logger)
+        LeadTrackingCodes codes, ILogger<LeadCustomerNotifier> logger)
     {
+        _codes = codes;
         _notifications = notifications;
         _email = email;
         _realMailProvider = AuthInfrastructureRegistration.ResolveEmailProvider(configuration, environment) is "Smtp" or "Resend";
@@ -68,13 +70,18 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
             }
         }
 
+        // "Please confirm" without a way to confirm would only mislead: with tracking off there is no link, so nothing is sent.
+        var link = TrackingLink(context.ReferenceCode);
+        if (kind == LeadCustomerNoticeKind.ConfirmCompletion && link is null) return result;
+
         if (!string.IsNullOrWhiteSpace(context.Email) && _realMailProvider && IsValidAddress(context.Email))
         {
             try
             {
                 var (subject, body) = Compose(kind, context.Language, context.ReferenceCode, context.GraceDays);
-                // The link is the tracking page itself: it asks for the reference and the code, so it carries neither.
-                if (_trackingUrl is not null) body += $"\n\n{_trackingUrl}";
+                // The link opens the request directly (signed token after '#', never sent to a server). Without a tracking key there
+                // is nothing to open it with, so the message carries no link rather than one that asks for a code the visitor never got.
+                if (link is not null) body += $"\n\n{link}";
                 await _email.SendEmailAsync(new EmailMessage(context.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body).Replace("\n", "<br />")}</p>", body), ct);
                 return LeadCustomerNoticeResult.Delivered;
             }
@@ -94,7 +101,7 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
         try
         {
             var (subject, body) = ComposeTrackingCode(mail.Language, mail.ReferenceCode, mail.Code);
-            if (_trackingUrl is not null) body += $"\n\n{_trackingUrl}";
+            if (TrackingLink(mail.ReferenceCode) is { } link) body += $"\n\n{link}";
             await _email.SendEmailAsync(new EmailMessage(mail.Email.Trim(), subject, $"<p>{WebUtility.HtmlEncode(body).Replace("\n", "<br />")}</p>", body), ct);
             return LeadCustomerNoticeResult.Delivered;
         }
@@ -105,6 +112,11 @@ public sealed class LeadCustomerNotifier : ILeadCustomerNotifier
             return LeadCustomerNoticeResult.Failed;
         }
     }
+
+    private string? TrackingLink(string referenceCode)
+        => _trackingUrl is not null && _codes.IssueLink(referenceCode) is { } token
+            ? $"{_trackingUrl}?ref={Uri.EscapeDataString(referenceCode)}#k={token}"
+            : null;
 
     internal static (string Subject, string Body) ComposeTrackingCode(string language, string reference, string code)
     {

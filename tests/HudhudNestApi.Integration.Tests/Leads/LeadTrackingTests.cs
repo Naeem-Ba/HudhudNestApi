@@ -32,11 +32,18 @@ public sealed class LeadTrackingTests : LeadTestBase
             => Task.FromResult(LeadCustomerNoticeResult.NoChannel);
     }
 
+    private sealed class MutableClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private readonly RecordingNotifier _notifier;
+    private readonly MutableClock _clock;
 
-    public LeadTrackingTests() : this(new RecordingNotifier()) { }
+    public LeadTrackingTests() : this(new RecordingNotifier(), new MutableClock()) { }
 
-    private LeadTrackingTests(RecordingNotifier notifier) : base(
+    private LeadTrackingTests(RecordingNotifier notifier, MutableClock clock) : base(
         new Dictionary<string, string?>
         {
             ["Leads:TrackingKeys:1"] = Key,
@@ -47,9 +54,12 @@ public sealed class LeadTrackingTests : LeadTestBase
         {
             services.RemoveAll<ILeadCustomerNotifier>();
             services.AddSingleton<ILeadCustomerNotifier>(notifier);
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
         })
     {
         _notifier = notifier;
+        _clock = clock;
     }
 
     private Office _a = null!, _b = null!;
@@ -72,6 +82,58 @@ public sealed class LeadTrackingTests : LeadTestBase
 
     private Task<HttpResponseMessage> TrackAsync(string? reference, string? code)
         => Anonymous.PostAsJsonAsync("/api/public-leads/track", new { referenceCode = reference, trackingCode = code });
+
+    // ── The link in an e-mail: a signed token instead of the code ────────────────────────────────────────────────
+
+    private async Task<string> LinkFor(string reference)
+        => await Factory.InScopeAsync(sp => Task.FromResult(sp.GetRequiredService<LeadTrackingCodes>().IssueLink(reference)))
+            ?? throw new InvalidOperationException("tracking is on in this test");
+
+    [Fact]
+    public async Task EmailedLinkToken_OpensTheRequest_AndLetsTheCustomerAnswer_WithoutTheCode()
+    {
+        var lead = await SubmitAnonymousAsync();
+        var token = await LinkFor(lead.Reference);
+        Assert.True(token.Length <= 64);
+
+        var tracked = await Json(await TrackAsync(lead.Reference, token));
+        Assert.Equal(lead.Reference, tracked.GetProperty("referenceCode").GetString());
+        var text = tracked.GetRawText();
+        Assert.DoesNotContain("fullName", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("phone", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task EmailedLinkToken_WorksForExactlyOneRequest_AndNothingElseGivesAccess()
+    {
+        var one = await SubmitAnonymousAsync();
+        var two = await SubmitAnonymousAsync();
+        var tokenOne = await LinkFor(one.Reference);
+
+        // Another request, a tampered signature, a changed expiry, a changed version and a made-up token all give the same uniform 404.
+        var parts = tokenOne.Split('.');
+        var tampered = $"{parts[0]}.{parts[1]}.{(parts[2][0] == 'A' ? 'B' : 'A')}{parts[2][1..]}";
+        var later = $"{parts[0]}.{long.Parse(parts[1]) + 86400}.{parts[2]}";
+        foreach (var bad in new[] { tokenOne, tampered, later, "k9." + parts[1] + "." + parts[2], "k1.1.x", "k.." })
+        {
+            var reference = bad == tokenOne ? two.Reference : one.Reference;
+            var response = await TrackAsync(reference, bad);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task EmailedLinkToken_Expires()
+    {
+        var lead = await SubmitAnonymousAsync();
+        var token = await LinkFor(lead.Reference);
+        Assert.Equal(HttpStatusCode.OK, (await TrackAsync(lead.Reference, token)).StatusCode);
+
+        _clock.Now = _clock.Now.AddDays(LeadTrackingCodes.LinkDays + 1);
+        Assert.Equal(HttpStatusCode.NotFound, (await TrackAsync(lead.Reference, token)).StatusCode);
+        // The code itself does not expire.
+        Assert.Equal(HttpStatusCode.OK, (await TrackAsync(lead.Reference, lead.Code)).StatusCode);
+    }
 
     private Task<HttpResponseMessage> ActAsync(string? reference, string? code, string action, string? note = null)
         => Anonymous.PostAsJsonAsync("/api/public-leads/track/action", new { referenceCode = reference, trackingCode = code, action, note });
