@@ -16,6 +16,7 @@ public sealed class ListingTranslationConfiguration : IEntityTypeConfiguration<L
             t.HasCheckConstraint(
                 "CK_ListingTranslations_ExactlyOneListing",
                 "(\"PropertyId\" IS NOT NULL AND \"ShortStayListingId\" IS NULL) OR (\"PropertyId\" IS NULL AND \"ShortStayListingId\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_ListingTranslations_QualityStatus", "\"QualityStatus\" IS NULL OR \"QualityStatus\" IN (1, 2, 3, 4)");
             t.HasCheckConstraint("CK_ListingTranslations_SourceHash", "char_length(\"SourceHash\") = 64");
             // A successful translation is never empty; nothing else may carry text.
             t.HasCheckConstraint(
@@ -33,6 +34,12 @@ public sealed class ListingTranslationConfiguration : IEntityTypeConfiguration<L
         builder.Property(t => t.Provider).IsRequired().HasMaxLength(32);
         builder.Property(t => t.LastError).HasMaxLength(32);
         builder.Property(t => t.TranslatedText);
+        builder.Property(t => t.QualityDetails).HasColumnType("jsonb");
+
+        // Rows the guardian flagged (partial / needs review / failed), for the review queue and the dashboard. Partial index: tiny.
+        builder.HasIndex(t => t.QualityStatus)
+            .HasDatabaseName("IX_ListingTranslations_QualityStatus_Flagged")
+            .HasFilter("\"QualityStatus\" IN (2, 3, 4)");
 
         // One row per (listing, field, language): concurrent requests contend on this key, which is what
         // makes claiming atomic across instances (INSERT ... ON CONFLICT). One partial index per listing kind.

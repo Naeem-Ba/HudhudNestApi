@@ -1,4 +1,5 @@
 using HudhudNestApi.Application.Listings.Translations;
+using HudhudNestApi.Application.Listings.Translations.Quality;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,10 @@ public static class TranslationInfrastructureRegistration
             .Bind(configuration.GetSection(ListingTranslationOptions.SectionName));
 
         services.AddScoped<IListingTranslationStore, ListingTranslationStore>();
+
+        // Quality guardian (log-only in S1, off by default): options + one stateless inspector with its own bounded memo.
+        services.AddOptions<TranslationQualityOptions>().Bind(configuration.GetSection(TranslationQualityOptions.SectionName));
+        services.AddSingleton<TranslationQualityInspector>();
 
         var providerName = configuration[$"{ListingTranslationOptions.SectionName}:Provider"];
         if (string.Equals(providerName, "DeepL", StringComparison.OrdinalIgnoreCase))

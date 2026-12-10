@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using HudhudNestApi.Application.Listings.Translations.Quality;
 using HudhudNestApi.Domain.Listings.Translations;
 using HudhudNestApi.Domain.Users.Constants;
 using Microsoft.Extensions.Logging;
@@ -30,6 +31,8 @@ public sealed class ListingTranslationService : IListingTranslationService
     private readonly ITranslationProvider _provider;
     private readonly IOptionsMonitor<ListingTranslationOptions> _options;
     private readonly ILogger<ListingTranslationService> _logger;
+    private readonly IOptionsMonitor<TranslationQualityOptions>? _quality;
+    private readonly TranslationQualityInspector? _inspector;
     private readonly TimeProvider _time;
 
     public ListingTranslationService(
@@ -37,12 +40,16 @@ public sealed class ListingTranslationService : IListingTranslationService
         ITranslationProvider provider,
         IOptionsMonitor<ListingTranslationOptions> options,
         ILogger<ListingTranslationService> logger,
+        IOptionsMonitor<TranslationQualityOptions>? quality = null,
+        TranslationQualityInspector? inspector = null,
         TimeProvider? time = null)
     {
         _store = store;
         _provider = provider;
         _options = options;
         _logger = logger;
+        _quality = quality;
+        _inspector = inspector;
         _time = time ?? TimeProvider.System;
     }
 
@@ -120,6 +127,22 @@ public sealed class ListingTranslationService : IListingTranslationService
         }
 
         Summarise(dto);
+
+        // Quality guardian, LOG-ONLY (off by default): judges what the visitor is about to see. Changes nothing in the answer.
+        if (_quality?.CurrentValue.Enabled == true)
+        {
+            foreach (var (field, text, result) in new[]
+                     {
+                         (ListingTranslationField.Title, source.Title, dto.Title),
+                         (ListingTranslationField.Description, source.Description, dto.Description),
+                         (ListingTranslationField.Street, source.Street, dto.Street)
+                     })
+            {
+                var work = pendingWork.FirstOrDefault(w => w.Field == field);
+                await ObserveQualityAsync(listing, field, result, text, stored.FirstOrDefault(r => r.Field == field), work, target);
+            }
+        }
+
         return dto;
 
         void Resolve(ListingTranslationField field, string text, ListingTranslationFieldDto result)
@@ -199,6 +222,17 @@ public sealed class ListingTranslationService : IListingTranslationService
             }
         }
 
+        // Quality guardian, LOG-ONLY (off by default): judges the title the visitor is about to see. Changes nothing in the answer.
+        if (_quality?.CurrentValue.Enabled == true)
+        {
+            foreach (var r in refs)
+            {
+                if (!titles.TryGetValue(r, out var title)) continue;
+                stored.TryGetValue(r, out var row);
+                await ObserveQualityAsync(r, ListingTranslationField.Title, results[r], title, row, pendingWork.FirstOrDefault(w => w.Listing == r), target);
+            }
+        }
+
         return Finish();
 
         ListingTitleTranslationsDto Finish()
@@ -231,6 +265,49 @@ public sealed class ListingTranslationService : IListingTranslationService
                 dto.Status = "ready";
             }
             return dto;
+        }
+    }
+
+    /// <summary>
+    /// S1, log-only. Judges the text a visitor is about to see (the translation when there is one, the original otherwise) against the
+    /// language they read, counts the decision, and stores it on the translation row. It never changes the answer, never calls the
+    /// provider, and any trouble here is swallowed: the guardian can fail, a listing page cannot.
+    /// </summary>
+    private async Task ObserveQualityAsync(
+        ListingRef listing, ListingTranslationField field, ListingTranslationFieldDto result, string sourceText,
+        StoredListingTranslation? row, Work? work, string target)
+    {
+        var options = _quality?.CurrentValue;
+        if (options is not { Enabled: true } || _inspector is null) return;
+
+        try
+        {
+            if (result.State is "empty" or "pending") return;
+            var ready = result.State == "ready" && !string.IsNullOrWhiteSpace(result.Text);
+
+            // Which row (if any) holds the text shown: the one this request just created, or the stored one when no work was needed.
+            Guid? rowId = null;
+            if (ready) rowId = work is null ? row?.Id : work.Claim?.RowId;
+
+            // A stored row already inspected under the current versions: nothing to judge, nothing to count again.
+            if (ready && work is null && row is not null
+                && row.QualityVersion == options.QualityVersion && row.GlossaryVersion == options.GlossaryVersion) return;
+
+            var shown = ready ? "translation" : "original";
+            var evaluation = _inspector.Evaluate(ready ? result.Text! : sourceText, target, options.QualityVersion, options.GlossaryVersion);
+            if (evaluation.Computed)
+                TranslationQualityTelemetry.Record(
+                    listing.Kind == ListingTranslationSubject.ShortStay ? "short-stay" : "property",
+                    field.ToString().ToLowerInvariant(), target, shown, evaluation.Report, evaluation.Milliseconds);
+
+            if (rowId is { } id)
+                await _store.RecordQualityAsync(
+                    id, (int)evaluation.Report.Quality, options.QualityVersion, options.GlossaryVersion,
+                    evaluation.Report.ToDetailsJson(options.QualityVersion, shown), _time.GetUtcNow().UtcDateTime, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning("Translation quality inspection failed ({ExceptionType}); the answer is unaffected.", ex.GetType().Name);
         }
     }
 
