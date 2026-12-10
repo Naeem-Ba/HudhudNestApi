@@ -25,6 +25,23 @@ public sealed class PushNotificationDispatcher : IPushNotificationDispatcher
     {
         try
         {
+            // The recipient must still have a live sign-in somewhere. After the last session ended (sign-out, expiry,
+            // revocation, superseded) a token still bound to the account would keep ringing on a phone that left it.
+            // A device that signed out while another of the account's devices stays signed in is handled at sign-out,
+            // where the device unbinds itself.
+            var now = DateTime.UtcNow;
+            var hasLiveSession = await _db.RefreshTokens
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(t => t.UserId == recipientId && !t.IsRevoked && t.ExpiresAt > now, ct);
+            if (!hasLiveSession)
+            {
+                _logger.LogInformation(
+                    "Push skipped, recipient has no live session. RecipientId={RecipientId}, NotificationId={NotificationId}",
+                    recipientId, payload.NotificationId);
+                return;
+            }
+
             var tokens = await _db.DeviceTokens
                 .AsNoTracking()
                 .Where(t => t.UserId == recipientId)

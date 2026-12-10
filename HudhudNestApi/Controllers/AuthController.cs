@@ -360,7 +360,8 @@ public sealed class AuthController : ControllerBase
             await _sender.Send(new LogoutCommand(
                 UserId: userId,
                 RefreshToken: refreshToken,
-                IpAddress: GetClientIp()), ct);
+                IpAddress: GetClientIp(),
+                PushToken: dto?.PushToken), ct);
         }
 
         // Clear unconditionally: an already-expired/missing cookie costs nothing to clear
@@ -503,7 +504,9 @@ public sealed record AppleLoginRequest(
 // non-browser caller (internal tooling, a mobile client pending its own cookie verification)
 // can still assert an explicit token; see RefreshTokenCookie.Read.
 public sealed record RefreshRequest(
-    string? RefreshToken = null);
+    string? RefreshToken = null,
+    // Logout only: the app's push token, unbound together with the session. Ignored by refresh.
+    string? PushToken = null);
 
 public sealed record ForgotPasswordRequest(
     string Email,

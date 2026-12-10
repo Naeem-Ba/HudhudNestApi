@@ -61,9 +61,17 @@ public sealed class DeviceTokenService : IDeviceTokenService
     public async Task UnregisterAsync(Guid userId, string token, CancellationToken ct = default)
     {
         token = token.Trim();
-        await _db.DeviceTokens
+        // Only this user's row for exactly this token (a token is unique, so at most one row).
+        var rows = await _db.DeviceTokens
             .Where(t => t.UserId == userId && t.Token == token)
-            .ExecuteDeleteAsync(ct);
+            .ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        _db.DeviceTokens.RemoveRange(rows);
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task RemoveAllForUserAsync(Guid userId, CancellationToken ct = default)
