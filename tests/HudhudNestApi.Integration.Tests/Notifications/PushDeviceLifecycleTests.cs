@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using HudhudNestApi.Application.Notifications.Push;
@@ -40,11 +41,26 @@ public sealed class PushDeviceLifecycleTests : IClassFixture<PhoneAuthWebApplica
     public PushDeviceLifecycleTests(PhoneAuthWebApplicationFactory factory)
     {
         _host = factory;
-        var app = factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        var app = factory.WithWebHostBuilder(b =>
         {
-            s.RemoveAll<IPushSender>();
-            s.AddSingleton<IPushSender>(_sender);
-        }));
+            // Each test signs up its own accounts from the one TestServer IP; the per-IP auth limits (which CI
+            // enforces through Redis) are not what is under test here.
+            b.ConfigureAppConfiguration((_, config) =>
+            {
+                var limits = new Dictionary<string, string?>();
+                foreach (var policy in new[] { "send-otp", "verify-otp", "auth-login", "auth-logout", "auth-refresh", "auth-register" })
+                {
+                    limits[$"RateLimiting:Redis:Policies:{policy}:PermitLimit"] = "100000";
+                    limits[$"RateLimiting:Redis:Policies:{policy}:WindowSeconds"] = "60";
+                }
+                config.AddInMemoryCollection(limits);
+            });
+            b.ConfigureServices(s =>
+            {
+                s.RemoveAll<IPushSender>();
+                s.AddSingleton<IPushSender>(_sender);
+            });
+        });
         _factory = app;
         _anonymous = app.CreateClient();
     }
