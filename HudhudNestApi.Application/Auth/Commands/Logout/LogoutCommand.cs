@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Notifications.Push;
 
 namespace HudhudNestApi.Application.Auth.Commands.Logout;
 
@@ -11,24 +12,30 @@ namespace HudhudNestApi.Application.Auth.Commands.Logout;
 public sealed record LogoutCommand(
     Guid? UserId,
     string RefreshToken,
-    string? IpAddress = null)
+    string? IpAddress = null,
+    // The device's push (FCM) token, sent by the app so this sign-out also ends the device's notifications for the
+    // account. Optional: older apps and the web send none.
+    string? PushToken = null)
     : IRequest;
 
-public sealed class LogoutCommandHandler
+public sealed partial class LogoutCommandHandler
     : IRequestHandler<LogoutCommand>
 {
     private readonly IRefreshTokenRepository _refreshTokens;
     private readonly ILogoutIdentityService _identity;
     private readonly IUserSecurityStampCacheInvalidator
         _securityStampCacheInvalidator;
+    private readonly IDeviceTokenService _deviceTokens;
     private readonly ILogger<LogoutCommandHandler> _logger;
 
     public LogoutCommandHandler(
         IRefreshTokenRepository refreshTokens,
         ILogoutIdentityService identity,
         IUserSecurityStampCacheInvalidator securityStampCacheInvalidator,
+        IDeviceTokenService deviceTokens,
         ILogger<LogoutCommandHandler> logger)
     {
+        _deviceTokens = deviceTokens;
         _refreshTokens = refreshTokens;
         _identity = identity;
         _securityStampCacheInvalidator =
@@ -61,6 +68,8 @@ public sealed class LogoutCommandHandler
 
             userId = stored.UserId;
         }
+
+        await UnbindDeviceAsync(userId.Value, request.PushToken, ct);
 
         var revoked =
             await _refreshTokens.RevokeUserTokenAsync(
@@ -115,6 +124,42 @@ public sealed class LogoutCommandHandler
             _logger.LogInformation(
                 "Identity {IdentityId} logged out, refresh token was revoked, and security-stamp cache was invalidated.",
                 userId.Value);
+        }
+    }
+}
+
+public sealed partial class LogoutCommandHandler
+{
+    private const int MaxPushTokenLength = 512;
+
+    /// <summary>
+    /// Ends this device's notifications for the account that is signing out. Only the signing-out user's own row for
+    /// exactly this token is removed, so another account's binding and the account's other devices are untouched.
+    /// It never fails the sign-out: the session end matters more, and the dispatcher also refuses to send to an
+    /// account without a live session.
+    /// </summary>
+    private async Task UnbindDeviceAsync(Guid userId, string? pushToken, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(pushToken) || pushToken.Length > MaxPushTokenLength)
+        {
+            return;
+        }
+
+        try
+        {
+            await _deviceTokens.UnregisterAsync(userId, pushToken, ct);
+            _logger.LogInformation(
+                "Device {DeviceFingerprint} was unbound from user {UserId} at sign-out.",
+                PushTokenFingerprint.Of(pushToken),
+                userId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Unbinding device {DeviceFingerprint} at sign-out failed for user {UserId}.",
+                PushTokenFingerprint.Of(pushToken),
+                userId);
         }
     }
 }

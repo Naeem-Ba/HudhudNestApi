@@ -3,6 +3,7 @@ using HudhudNestApi.Application.Auth.Commands.Logout;
 using HudhudNestApi.Application.Auth.Commands.RefreshToken;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.Notifications.Push;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Users.Constants;
 
@@ -657,6 +658,7 @@ public sealed class LogoutCommandHandlerTests
                 refreshTokens.Object,
                 identityService.Object,
                 cacheInvalidator.Object,
+                Mock.Of<IDeviceTokenService>(),
                 NullLogger<LogoutCommandHandler>.Instance);
 
         await handler.Handle(
@@ -722,6 +724,7 @@ public sealed class LogoutCommandHandlerTests
                 refreshTokens.Object,
                 identityService.Object,
                 cacheInvalidator.Object,
+                Mock.Of<IDeviceTokenService>(),
                 NullLogger<LogoutCommandHandler>.Instance);
 
         await handler.Handle(
@@ -793,6 +796,7 @@ public sealed class LogoutCommandHandlerTests
                 refreshTokens.Object,
                 identityService.Object,
                 cacheInvalidator.Object,
+                Mock.Of<IDeviceTokenService>(),
                 NullLogger<LogoutCommandHandler>.Instance);
 
         await handler.Handle(
@@ -819,5 +823,102 @@ public sealed class LogoutCommandHandlerTests
             userId,
             It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    private static (LogoutCommandHandler Handler, Mock<IDeviceTokenService> Devices, Mock<IRefreshTokenRepository> Tokens)
+        BuildHandlerForUser(Guid userId, Action<Mock<IDeviceTokenService>>? configureDevices = null)
+    {
+        var refreshTokens = new Mock<IRefreshTokenRepository>();
+        refreshTokens
+            .Setup(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var identityService = new Mock<ILogoutIdentityService>();
+        identityService
+            .Setup(x => x.FindByIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IdentityAccountSnapshot?)null);
+
+        var devices = new Mock<IDeviceTokenService>();
+        configureDevices?.Invoke(devices);
+
+        var handler = new LogoutCommandHandler(
+            refreshTokens.Object,
+            identityService.Object,
+            Mock.Of<IUserSecurityStampCacheInvalidator>(),
+            devices.Object,
+            NullLogger<LogoutCommandHandler>.Instance);
+
+        return (handler, devices, refreshTokens);
+    }
+
+    [Fact(DisplayName = "Logout with a push token unbinds only that token for the signing-out user")]
+    public async Task Logout_WithPushToken_UnbindsThatDeviceForThatUser()
+    {
+        var userId = Guid.NewGuid();
+        var (handler, devices, tokens) = BuildHandlerForUser(userId);
+
+        await handler.Handle(new LogoutCommand(userId, "refresh-token", null, "fcm-device-1"), CancellationToken.None);
+
+        devices.Verify(x => x.UnregisterAsync(userId, "fcm-device-1", It.IsAny<CancellationToken>()), Times.Once);
+        devices.Verify(x => x.RemoveAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        tokens.Verify(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "Logout without a push token touches no device row")]
+    public async Task Logout_WithoutPushToken_UnbindsNothing()
+    {
+        var userId = Guid.NewGuid();
+        var (handler, devices, _) = BuildHandlerForUser(userId);
+
+        await handler.Handle(new LogoutCommand(userId, "refresh-token"), CancellationToken.None);
+
+        devices.Verify(x => x.UnregisterAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact(DisplayName = "Logout still ends the session when unbinding the device fails")]
+    public async Task Logout_UnbindFails_SessionStillEnded()
+    {
+        var userId = Guid.NewGuid();
+        var (handler, _, tokens) = BuildHandlerForUser(userId, devices =>
+            devices
+                .Setup(x => x.UnregisterAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("database unavailable")));
+
+        await handler.Handle(new LogoutCommand(userId, "refresh-token", null, "fcm-device-1"), CancellationToken.None);
+
+        tokens.Verify(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "A repeated logout is safe and unbinds idempotently")]
+    public async Task Logout_Twice_IsSafe()
+    {
+        var userId = Guid.NewGuid();
+        var (handler, devices, _) = BuildHandlerForUser(userId);
+        var command = new LogoutCommand(userId, "refresh-token", null, "fcm-device-1");
+
+        await handler.Handle(command, CancellationToken.None);
+        await handler.Handle(command, CancellationToken.None);
+
+        devices.Verify(x => x.UnregisterAsync(userId, "fcm-device-1", It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact(DisplayName = "An anonymous logout with a dead refresh token unbinds no device")]
+    public async Task AnonymousLogout_DeadToken_UnbindsNothing()
+    {
+        var refreshTokens = new Mock<IRefreshTokenRepository>();
+        refreshTokens
+            .Setup(x => x.GetByRefreshTokenAsync("refresh-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RefreshTokenRecord(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddDays(1), IsRevoked: true));
+        var devices = new Mock<IDeviceTokenService>();
+        var handler = new LogoutCommandHandler(
+            refreshTokens.Object,
+            Mock.Of<ILogoutIdentityService>(),
+            Mock.Of<IUserSecurityStampCacheInvalidator>(),
+            devices.Object,
+            NullLogger<LogoutCommandHandler>.Instance);
+
+        await handler.Handle(new LogoutCommand(null, "refresh-token", null, "fcm-device-1"), CancellationToken.None);
+
+        devices.Verify(x => x.UnregisterAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
