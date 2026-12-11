@@ -95,6 +95,23 @@ public sealed class ListingTranslation
     /// <summary>Short error category (never provider text, never listing text).</summary>
     public string? LastError { get; set; }
 
+    /// <summary>
+    /// What the Translation Quality Guardian decided for the text this row shows (1 clean, 2 partial, 3 needs review, 4 failed);
+    /// null = not inspected yet. In S1 this is a LOG ONLY record: nothing reads it to change what is shown.
+    /// </summary>
+    public int? QualityStatus { get; set; }
+
+    /// <summary>Version of the inspection rules that produced <see cref="QualityStatus"/>; a different current version means "inspect again" (never "translate again").</summary>
+    public int? QualityVersion { get; set; }
+
+    /// <summary>Version of the approved-terms data used (0 until the terms table exists).</summary>
+    public int? GlossaryVersion { get; set; }
+
+    public DateTime? QualityCheckedAt { get; set; }
+
+    /// <summary>Positions, classes, languages and confidence of the findings (jsonb). Never the text itself.</summary>
+    public string? QualityDetails { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

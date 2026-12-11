@@ -110,6 +110,27 @@ public static class ListingLanguageDetector
         return Latin;
     }
 
+    /// <summary>Which of the supported Latin-script languages a single word is evidence for (read-only helper for the quality inspector; <see cref="Detect"/> does not use it).</summary>
+    public readonly record struct WordEvidence(bool German, bool English, bool Turkish)
+    {
+        public bool Any => German || English || Turkish;
+
+        /// <summary>The one language the word points to, or null when it points to none or to several (e.g. "in").</summary>
+        public string? Single => (German ? 1 : 0) + (English ? 1 : 0) + (Turkish ? 1 : 0) == 1 ? (German ? "de" : English ? "en" : "tr") : null;
+    }
+
+    public static WordEvidence EvidenceOf(string rawWord)
+    {
+        if (string.IsNullOrWhiteSpace(rawWord)) return default;
+        var w = rawWord.ToLowerInvariant();
+        var turkishLower = LowerTurkish(rawWord);
+        var de = German.Contains(w) || w.Contains('ß') || w.Contains('ä');
+        var en = English.Contains(w);
+        var tr = Turkish.Contains(turkishLower) || Turkish.Contains(w) || Turkish.Contains(w.Replace('ı', 'i'))
+                 || rawWord.IndexOfAny(['ğ', 'Ğ', 'ı', 'ş', 'Ş', 'İ']) >= 0;
+        return new WordEvidence(de, en, tr);
+    }
+
     /// <summary>Turkish lower-casing: I→ı and İ→i (invariant rules would give i and i̇ respectively).</summary>
     private static string LowerTurkish(string value) =>
         value.Replace('I', 'ı').Replace('İ', 'i').ToLowerInvariant();

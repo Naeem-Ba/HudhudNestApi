@@ -18,7 +18,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -3423,6 +3423,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<int>("Field")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("GlossaryVersion")
+                        .HasColumnType("integer");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
@@ -3437,6 +3440,18 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("QualityCheckedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("QualityDetails")
+                        .HasColumnType("jsonb");
+
+                    b.Property<int?>("QualityStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QualityVersion")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("RetryAfter")
                         .HasColumnType("timestamp without time zone");
@@ -3472,6 +3487,10 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("QualityStatus")
+                        .HasDatabaseName("IX_ListingTranslations_QualityStatus_Flagged")
+                        .HasFilter("\"QualityStatus\" IN (2, 3, 4)");
+
                     b.HasIndex("PropertyId", "Field", "TargetLanguage")
                         .IsUnique()
                         .HasFilter("\"PropertyId\" IS NOT NULL");
@@ -3487,6 +3506,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_ListingTranslations_ExactlyOneListing", "(\"PropertyId\" IS NOT NULL AND \"ShortStayListingId\" IS NULL) OR (\"PropertyId\" IS NULL AND \"ShortStayListingId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ListingTranslations_Field", "\"Field\" IN (1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_ListingTranslations_QualityStatus", "\"QualityStatus\" IS NULL OR \"QualityStatus\" IN (1, 2, 3, 4)");
 
                             t.HasCheckConstraint("CK_ListingTranslations_SourceHash", "char_length(\"SourceHash\") = 64");
 

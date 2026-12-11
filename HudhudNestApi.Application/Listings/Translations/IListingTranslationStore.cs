@@ -15,7 +15,9 @@ public sealed record StoredListingTranslation(
     int AttemptCount,
     DateTime? ClaimedUntil,
     DateTime? RetryAfter,
-    string? LastError);
+    string? LastError,
+    int? QualityVersion = null,
+    int? GlossaryVersion = null);
 
 public sealed record TranslationClaimRequest(
     ListingTranslationField Field, string? SourceLanguage, string SourceHash, int SourceCharacters);
@@ -69,6 +71,15 @@ public interface IListingTranslationStore
     Task FailAsync(
         TranslationClaim claim, string errorCode, bool countAttempt, DateTime retryAfterUtc,
         DateTime nowUtc, CancellationToken ct);
+
+    /// <summary>
+    /// Records what the quality guardian decided for the text this row shows (log-only in S1): one UPDATE that touches only the quality
+    /// columns - never the text, status, hash or <c>UpdatedAt</c> - and only when the stored rules/terms version differs, so repeating
+    /// it is free and concurrent callers write at most once. Default: does nothing (stores that predate the guardian).
+    /// </summary>
+    Task RecordQualityAsync(
+        Guid rowId, int quality, int qualityVersion, int glossaryVersion, string detailsJson, DateTime nowUtc, CancellationToken ct)
+        => Task.CompletedTask;
 
     /// <summary>Atomically adds <paramref name="characters"/> to the month's counter unless that would pass <paramref name="limit"/>.</summary>
     Task<bool> TryReserveBudgetAsync(string month, long characters, long limit, DateTime nowUtc, CancellationToken ct);

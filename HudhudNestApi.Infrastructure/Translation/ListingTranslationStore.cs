@@ -90,7 +90,7 @@ public sealed class ListingTranslationStore : IListingTranslationStore
                     Key = t.PropertyId!.Value,
                     Row = new StoredListingTranslation(
                         t.Id, t.Field, t.Status, t.SourceHash, t.PolicyVersion, t.SourceLanguage, t.TranslatedText,
-                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError)
+                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError, t.QualityVersion, t.GlossaryVersion)
                 })
                 .ToListAsync(ct);
             foreach (var row in rows) result[ListingRef.ForProperty(row.Key)] = row.Row;
@@ -108,7 +108,7 @@ public sealed class ListingTranslationStore : IListingTranslationStore
                     Key = t.ShortStayListingId!.Value,
                     Row = new StoredListingTranslation(
                         t.Id, t.Field, t.Status, t.SourceHash, t.PolicyVersion, t.SourceLanguage, t.TranslatedText,
-                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError)
+                        t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError, t.QualityVersion, t.GlossaryVersion)
                 })
                 .ToListAsync(ct);
             foreach (var row in rows) result[ListingRef.ForShortStay(row.Key)] = row.Row;
@@ -134,7 +134,7 @@ public sealed class ListingTranslationStore : IListingTranslationStore
         return await query
             .Select(t => new StoredListingTranslation(
                 t.Id, t.Field, t.Status, t.SourceHash, t.PolicyVersion, t.SourceLanguage, t.TranslatedText,
-                t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError))
+                t.AttemptCount, t.ClaimedUntil, t.RetryAfter, t.LastError, t.QualityVersion, t.GlossaryVersion))
             .ToListAsync(ct);
     }
 
@@ -289,6 +289,22 @@ public sealed class ListingTranslationStore : IListingTranslationStore
         await ExecuteAsync(sql, ct,
             P("retry", retryAfterUtc), P("err", errorCode), P("inc", countAttempt ? 1 : 0),
             P("now", nowUtc), P("id", claim.RowId), P("token", claim.Token));
+    }
+
+    public async Task RecordQualityAsync(
+        Guid rowId, int quality, int qualityVersion, int glossaryVersion, string detailsJson, DateTime nowUtc, CancellationToken ct)
+    {
+        // Only the quality columns; only for a row that holds a result; only when the versions differ (idempotent, write-once per version).
+        const string sql = """
+            UPDATE "ListingTranslations" SET
+                "QualityStatus" = @quality, "QualityVersion" = @qv, "GlossaryVersion" = @gv,
+                "QualityCheckedAt" = @now, "QualityDetails" = CAST(@details AS jsonb)
+            WHERE "Id" = @id AND "Status" IN (2, 3)
+              AND ("QualityVersion" IS DISTINCT FROM @qv OR "GlossaryVersion" IS DISTINCT FROM @gv)
+            """;
+        await ExecuteAsync(sql, ct,
+            P("quality", quality), P("qv", qualityVersion), P("gv", glossaryVersion), P("now", nowUtc),
+            P("details", detailsJson), P("id", rowId));
     }
 
     public async Task<bool> TryReserveBudgetAsync(string month, long characters, long limit, DateTime nowUtc, CancellationToken ct)
