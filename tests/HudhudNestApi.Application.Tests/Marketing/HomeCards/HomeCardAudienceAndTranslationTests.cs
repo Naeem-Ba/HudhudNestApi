@@ -150,13 +150,22 @@ public sealed class HomeCardAutoTranslatorTests
     private static HomeCardTranslationDto Auto(string lang) => new(lang, "", "", null, true);
 
     private static (HomeCardAutoTranslator Translator, Mock<ITranslationProvider> Provider) Rig(bool available = true)
+        => RigWithBudget(available).Rig;
+
+    private static ((HomeCardAutoTranslator Translator, Mock<ITranslationProvider> Provider) Rig, Mock<IListingTranslationStore> Budget) RigWithBudget(
+        bool available = true, bool budgetLeft = true, long limit = 400_000)
     {
+        var budget = new Mock<IListingTranslationStore>();
+        budget.Setup(b => b.TryReserveBudgetAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(budgetLeft);
+        var options = new Mock<Microsoft.Extensions.Options.IOptionsMonitor<ListingTranslationOptions>>();
+        options.SetupGet(o => o.CurrentValue).Returns(new ListingTranslationOptions { MonthlyCharacterLimit = limit });
         var provider = new Mock<ITranslationProvider>();
         provider.SetupGet(p => p.IsAvailable).Returns(available);
         provider.Setup(p => p.TranslateAsync(It.IsAny<IReadOnlyList<string>>(), "ar", It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string> texts, string? _, string lang, CancellationToken _) =>
                 TranslationBatchResult.Success(texts.Select(t => new TranslatedText($"[{lang}] {t}", "AR")).ToList()));
-        return (new HomeCardAutoTranslator(provider.Object, NullLogger<HomeCardAutoTranslator>.Instance), provider);
+        return ((new HomeCardAutoTranslator(provider.Object, NullLogger<HomeCardAutoTranslator>.Instance, budget.Object, options.Object), provider), budget);
     }
 
     private static async Task<Dictionary<string, HomeCardTranslation>> Run(HomeCardAutoTranslator t, IReadOnlyList<HomeCardTranslationDto> requested, IReadOnlyCollection<HomeCardTranslation>? existing = null)
@@ -324,5 +333,43 @@ public sealed class HomeCardAutoTranslatorTests
             [HomeCardTranslation.Create("ar", "a", "b", null), HomeCardTranslation.Create("en", "typed", "d", null)], null, DateTime.UtcNow);
         Assert.False(card.Translations.Single(t => t.Language == "en").IsAutoTranslated);
         Assert.Null(card.Translations.Single(t => t.Language == "en").SourceHash);
+    }
+
+    [Fact]
+    public async Task Every_provider_call_is_paid_from_the_monthly_budget_first_with_the_exact_characters()
+    {
+        var ((translator, provider), budget) = RigWithBudget(limit: 1234);
+        await Run(translator, [Ar(title: "abc", desc: "defgh", cta: "ij"), Auto("en"), Auto("de")]);
+
+        // 3 + 5 + 2 = 10 characters per language, two languages, against the configured limit.
+        budget.Verify(b => b.TryReserveBudgetAsync(It.IsAny<string>(), 10, 1234, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        provider.Verify(p => p.TranslateAsync(It.IsAny<IReadOnlyList<string>>(), "ar", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task When_the_monthly_budget_is_spent_nothing_is_sent_and_nothing_is_saved()
+    {
+        var ((translator, provider), budget) = RigWithBudget(budgetLeft: false);
+
+        var codes = await CodesOf(() => translator.BuildAsync([Ar(), Auto("en"), Auto("tr")], [], default));
+
+        Assert.Equal(["TRANSLATION_QUOTA:en", "TRANSLATION_QUOTA:tr"], codes);
+        provider.Verify(p => p.TranslateAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        budget.Verify(b => b.TryReserveBudgetAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task An_unchanged_source_and_a_missing_provider_do_not_touch_the_budget()
+    {
+        var ((translator, _), budget) = RigWithBudget();
+        var first = await Run(translator, [Ar(), Auto("en")]);
+        budget.Invocations.Clear();
+        await Run(translator, [Ar(), Auto("en")], first.Values.Where(v => v.Language == "en").ToList());
+
+        var ((noProvider, _), budget2) = RigWithBudget(available: false);
+        await CodesOf(() => noProvider.BuildAsync([Ar(), Auto("en")], [], default));
+
+        budget.Verify(b => b.TryReserveBudgetAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        budget2.Verify(b => b.TryReserveBudgetAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
