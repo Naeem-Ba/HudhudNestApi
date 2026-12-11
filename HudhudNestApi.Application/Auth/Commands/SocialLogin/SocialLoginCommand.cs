@@ -9,7 +9,9 @@ public sealed record SocialLoginCommand(
     string? AppleFirstName,
     string? AppleLastName,
     string? AppleNonce = null,
-    string? IpAddress = null) : IRequest<SocialLoginResult>;
+    string? IpAddress = null,
+    string? ReferralCode = null,
+    string? ReferralJourneyId = null) : IRequest<SocialLoginResult>;
 
 public sealed record SocialLoginResult
 {

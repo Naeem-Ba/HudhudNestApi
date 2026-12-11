@@ -20,6 +20,7 @@ public sealed class SocialAccountMutationCoordinator
     private readonly SocialAccountCreationPolicy _creationPolicy;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<SocialAccountMutationCoordinator> _logger;
+    private readonly HudhudNestApi.Application.Referrals.IReferralStore? _referrals;
 
     public SocialAccountMutationCoordinator(
         ISocialLoginIdentityService identity,
@@ -27,8 +28,10 @@ public sealed class SocialAccountMutationCoordinator
         IAuthenticationSessionIssuer sessions,
         SocialAccountCreationPolicy creationPolicy,
         IUnitOfWork unitOfWork,
-        ILogger<SocialAccountMutationCoordinator> logger)
+        ILogger<SocialAccountMutationCoordinator> logger,
+        HudhudNestApi.Application.Referrals.IReferralStore? referrals = null)
     {
+        _referrals = referrals;
         _identity = identity;
         _accounts = accounts;
         _sessions = sessions;
@@ -144,6 +147,19 @@ public sealed class SocialAccountMutationCoordinator
                 cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+            // Only here, where a brand-new account was just created: signing in to an existing account never
+            // reaches this code, so an existing account can never be tied to a referrer. Same transaction as
+            // the account (P2-05); a referral problem never fails the sign-in.
+            var journey = HudhudNestApi.Application.Referrals.ReferralAttachContext.CleanJourneyId(command.ReferralJourneyId);
+            var method = verified.Provider.ToLowerInvariant();
+            var referralOutcome = HudhudNestApi.Application.Referrals.ReferralAttachOutcome.NoCode;
+            if (_referrals is not null && !string.IsNullOrWhiteSpace(command.ReferralCode))
+            {
+                referralOutcome = await _referrals.AttachAtRegistrationAsync(
+                    created.Identity.IdentityId, command.ReferralCode, created.CreatedAtUtc, CancellationToken.None,
+                    new HudhudNestApi.Application.Referrals.ReferralAttachContext(method, journey));
+            }
+
             var session = await IssueSessionAsync(
                 created.Identity,
                 command.IpAddress,
@@ -155,6 +171,12 @@ public sealed class SocialAccountMutationCoordinator
             }
 
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            if (referralOutcome == HudhudNestApi.Application.Referrals.ReferralAttachOutcome.Failed && _referrals is not null)
+            {
+                await _referrals.AttachAtRegistrationAsync(
+                    created.Identity.IdentityId, command.ReferralCode, created.CreatedAtUtc, CancellationToken.None,
+                    new HudhudNestApi.Application.Referrals.ReferralAttachContext(method, journey, Retry: true));
+            }
             ApplicationTelemetry.RecordAuthenticationStage("account_creation", "success", "social");
             return session;
         }

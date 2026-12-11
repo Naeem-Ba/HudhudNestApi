@@ -8,6 +8,7 @@ using HudhudNestApi.Application.Auth.Phone;
 using HudhudNestApi.Application.Auth.Services;
 using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Common.Security;
+using HudhudNestApi.Application.Referrals;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Auth.Entities;
 using HudhudNestApi.Domain.Enums;
@@ -42,6 +43,7 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
     private readonly IPhoneNumberLookupHasher _lookupHasher;
     private readonly int _dailySendLimit;
     private readonly IPasswordSecurityService _passwordSecurity;
+    private readonly IReferralStore? _referrals;
 
     public PhoneAuthenticationWorkflow(AppDbContext db, UserManager<ApplicationUser> users,
         SignInManager<ApplicationUser> signIn, IPhoneNumberNormalizer normalizer, IOtpService otp,
@@ -49,8 +51,10 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         IPhoneVerificationPolicy policy, TimeProvider clock, IAuditLogService audit,
         IOptions<SmsProviderOptions> smsOptions, ILogger<PhoneAuthenticationWorkflow> logger,
         IUserSecurityStampCacheInvalidator stampCache, SystemRoleGuarantee roles,
-        IPhoneNumberLookupHasher lookupHasher, IPasswordSecurityService passwordSecurity)
+        IPhoneNumberLookupHasher lookupHasher, IPasswordSecurityService passwordSecurity,
+        IReferralStore? referrals = null)
     {
+        _referrals = referrals;
         _passwordSecurity = passwordSecurity;
         _lookupHasher = lookupHasher;
         _stampCache = stampCache;
@@ -205,7 +209,8 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
     }
 
     public async Task<PhoneWorkflowResult> RegisterAsync(Guid challengeId, string code, string password,
-        string firstName, string lastName, string? ipAddress, CancellationToken ct, OtpChannel? channel = null)
+        string firstName, string lastName, string? ipAddress, CancellationToken ct, OtpChannel? channel = null,
+        string? referralCode = null, string? referralJourneyId = null)
     {
         var outcome = await ValidateAndReserveAsync(challengeId, code, OtpPurpose.PhoneRegistration, null, channel, ct);
         if (outcome.Challenge is not { } challenge) return Fail(OtpErrorCode(outcome.FailureReason, "OTP_INVALID"));
@@ -262,8 +267,18 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
             _db.UserAccounts.Add(UserAccount.Create(id, firstName.Trim(), lastName.Trim(), now.UtcDateTime));
             await ConsumeAsync(challenge.Id, ct);
             await _db.SaveChangesAsync(ct);
+            // P2-05: the referral is written in this same transaction (after the account row exists), so account
+            // and referral commit or roll back together. A referral problem never fails the sign-up.
+            var journey = ReferralAttachContext.CleanJourneyId(referralJourneyId);
+            var referralOutcome = ReferralAttachOutcome.NoCode;
+            if (_referrals is not null && !string.IsNullOrWhiteSpace(referralCode))
+                referralOutcome = await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
+                    new ReferralAttachContext("phone", journey));
             var session = await IssueSessionAsync(user, ipAddress, ct);
             await transaction.CommitAsync(ct);
+            if (referralOutcome == ReferralAttachOutcome.Failed && _referrals is not null)
+                await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
+                    new ReferralAttachContext("phone", journey, Retry: true));
             await _audit.LogAsync(user.Id, AuditActions.PhoneRegistrationCompleted, ipAddress,
                 newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
             return session;

@@ -24,12 +24,12 @@ public sealed class ReferralsController : ControllerBase
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(MyReferralsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> Mine(CancellationToken ct)
+    public async Task<IActionResult> Mine([FromQuery] int page = 1, [FromQuery] int pageSize = 100, CancellationToken ct = default)
     {
         var userId = CurrentUserId(User);
         if (userId is null)
             return Unauthorized();
-        return Ok(await _sender.Send(new GetMyReferralsQuery(userId.Value), ct));
+        return Ok(await _sender.Send(new GetMyReferralsQuery(userId.Value, page, pageSize), ct));
     }
 
     internal static Guid? CurrentUserId(ClaimsPrincipal user)

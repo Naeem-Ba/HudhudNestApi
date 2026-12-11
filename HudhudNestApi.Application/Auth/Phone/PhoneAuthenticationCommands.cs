@@ -7,7 +7,8 @@ namespace HudhudNestApi.Application.Auth.Phone;
 public sealed record SendPhoneChallengeCommand(string PhoneNumber, OtpPurpose Purpose,
     Guid? UserId, string? IpAddress, OtpChannel Channel = OtpChannel.Sms) : IRequest<PhoneWorkflowResult>;
 public sealed record RegisterPhoneCommand(Guid ChallengeId, string Code, string Password,
-    string FirstName, string LastName, string? IpAddress, OtpChannel? Channel = null) : IRequest<PhoneWorkflowResult>;
+    string FirstName, string LastName, string? IpAddress, OtpChannel? Channel = null,
+    string? ReferralCode = null, string? ReferralJourneyId = null) : IRequest<PhoneWorkflowResult>;
 public sealed record LoginPhoneCommand(string PhoneNumber, string Password, string? IpAddress)
     : IRequest<PhoneWorkflowResult>;
 public sealed record VerifyPhonePasswordResetCommand(Guid ChallengeId, string Code, OtpChannel? Channel = null)
@@ -33,7 +34,7 @@ public sealed class PhoneAuthenticationCommandHandler :
     private readonly IPhoneAuthenticationWorkflow _workflow;
     public PhoneAuthenticationCommandHandler(IPhoneAuthenticationWorkflow workflow) => _workflow = workflow;
     public Task<PhoneWorkflowResult> Handle(SendPhoneChallengeCommand r, CancellationToken ct) => _workflow.SendOtpAsync(r.PhoneNumber, r.Purpose, r.UserId, r.IpAddress, ct, r.Channel);
-    public Task<PhoneWorkflowResult> Handle(RegisterPhoneCommand r, CancellationToken ct) => _workflow.RegisterAsync(r.ChallengeId, r.Code, r.Password, r.FirstName, r.LastName, r.IpAddress, ct, r.Channel);
+    public Task<PhoneWorkflowResult> Handle(RegisterPhoneCommand r, CancellationToken ct) => _workflow.RegisterAsync(r.ChallengeId, r.Code, r.Password, r.FirstName, r.LastName, r.IpAddress, ct, r.Channel, r.ReferralCode, r.ReferralJourneyId);
     public Task<PhoneWorkflowResult> Handle(LoginPhoneCommand r, CancellationToken ct) => _workflow.LoginAsync(r.PhoneNumber, r.Password, r.IpAddress, ct);
     public Task<PhoneWorkflowResult> Handle(VerifyPhonePasswordResetCommand r, CancellationToken ct) => _workflow.VerifyPasswordResetAsync(r.ChallengeId, r.Code, ct, r.Channel);
     public Task<PhoneWorkflowResult> Handle(ConfirmPhonePasswordResetCommand r, CancellationToken ct) => _workflow.ConfirmPasswordResetAsync(r.PhoneNumber, r.ConfirmationToken, r.NewPassword, r.IpAddress, ct);
