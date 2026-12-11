@@ -17,13 +17,21 @@ namespace HudhudNestApi.Infrastructure.Referrals;
 /// Growth engine P5: decides pending referrals from real activity, once an hour, under an advisory lock.
 /// Qualified when the invited account (1) still exists and is not banned, (2) has a confirmed phone when
 /// required, (3) has a listing on the market for at least N days. Rejected when it shares the referrer's phone
-/// number, when either account is gone or banned, or when the referrer reached the 30-day cap. Expired after
-/// the window. Nothing here grants a reward.
+/// number or when either account is gone or banned. Expired after the window. Nothing here grants a reward.
+///
+/// P2-02: the sweep no longer reads "the oldest 500 pending rows" (which starved newer referrals behind a pile of
+/// idle ones). It works in three stages, each paging through only the rows it can act on: (1) accounts that
+/// went inactive, (2) rows that are READY (phone and listing conditions already hold, found by a database
+/// query), (3) rows past the window. Idle rows are never loaded except to expire them.
+/// P2-03: a ready referral whose referrer already has the maximum qualified in 30 days is NOT rejected: it stays
+/// Pending with the reason "waiting_referrer_cap" and qualifies in a later sweep when a place frees up (or
+/// expires with the window). The cap is counted in the same single-worker pass, so it cannot be exceeded.
 /// </summary>
 public sealed class ReferralQualificationHostedService : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromHours(1);
-    internal const int MaxPerSweep = 500;
+    internal const int BatchSize = 200;
+    internal const int MaxBatchesPerStage = 25;
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ReferralQualificationHostedService> _logger;
@@ -55,7 +63,7 @@ public sealed class ReferralQualificationHostedService : BackgroundService
         }
     }
 
-    internal sealed record SweepResult(int Qualified, int Rejected, int Expired);
+    internal sealed record SweepResult(int Qualified, int Rejected, int Expired, int Waiting = 0);
 
     internal async Task<SweepResult> RunOnceAsync(DateTime nowUtc, CancellationToken ct)
     {
@@ -76,7 +84,7 @@ public sealed class ReferralQualificationHostedService : BackgroundService
                 BackgroundJobLockKeys.ReferralQualification,
                 nameof(ReferralQualificationHostedService),
                 _logger,
-                async () => result = await SweepAsync(db, options, notifications, growth, nowUtc, ct),
+                async () => result = await SweepAsync(db, options, notifications, growth, _logger, nowUtc, ct),
                 ct);
         }
         finally
@@ -89,79 +97,114 @@ public sealed class ReferralQualificationHostedService : BackgroundService
 
     private static async Task<SweepResult> SweepAsync(
         AppDbContext db, ReferralOptions options, INotificationService notifications, IGrowthEventRecorder growth,
-        DateTime nowUtc, CancellationToken ct)
+        ILogger logger, DateTime nowUtc, CancellationToken ct)
     {
-        var pending = await db.Referrals
-            .Where(r => r.Status == ReferralStatus.Pending)
-            .OrderBy(r => r.CreatedAt)
-            .Take(MaxPerSweep)
-            .ToListAsync(ct);
-        if (pending.Count == 0)
-            return new SweepResult(0, 0, 0);
+        int qualified = 0, rejected = 0, expired = 0, waiting = 0;
 
-        var userIds = pending.SelectMany(r => new[] { r.ReferrerUserId, r.ReferredUserId }).Distinct().ToList();
-        var users = await db.Users.AsNoTracking()
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.IsDeleted, u.IsBanned, u.PhoneNumberConfirmed, u.PhoneNumberLookupHash })
-            .ToDictionaryAsync(u => u.Id, ct);
+        // ---- Stage 1: an account on either side went away or was banned -> rejected -------------------
+        for (var batch = 0; batch < MaxBatchesPerStage; batch++)
+        {
+            var rows = await db.Referrals
+                .Where(r => r.Status == ReferralStatus.Pending)
+                .Where(r =>
+                    !db.Users.Any(u => u.Id == r.ReferredUserId && !u.IsDeleted && !u.IsBanned) ||
+                    !db.Users.Any(u => u.Id == r.ReferrerUserId && !u.IsDeleted && !u.IsBanned))
+                .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
+                .Take(BatchSize)
+                .ToListAsync(ct);
+            if (rows.Count == 0)
+                break;
 
+            var ids = rows.SelectMany(r => new[] { r.ReferrerUserId, r.ReferredUserId }).Distinct().ToList();
+            var live = (await db.Users.AsNoTracking()
+                    .Where(u => ids.Contains(u.Id) && !u.IsDeleted && !u.IsBanned)
+                    .Select(u => u.Id).ToListAsync(ct)).ToHashSet();
+            foreach (var r in rows)
+            {
+                var reason = !live.Contains(r.ReferredUserId) ? "invited_account_inactive" : "referrer_inactive";
+                r.Reject(reason, nowUtc);
+                rejected++;
+            }
+            await db.SaveChangesAsync(ct);
+            foreach (var r in rows)
+                ReferralTelemetry.Rejected(logger, r.Id, r.ReferrerUserId, r.ReferredUserId, r.Reason ?? "rejected");
+            db.ChangeTracker.Clear();
+        }
+
+        // ---- Stage 2: ready referrals -> qualified, or kept waiting when the referrer is at the cap -------
         var listedBefore = nowUtc.AddDays(-Math.Max(0, options.QualifyingListingDays));
-        var referredIds = pending.Select(r => r.ReferredUserId).ToList();
-        var withListing = (await db.Properties.AsNoTracking()
-                .Where(Property.OnMarket(nowUtc))
-                .Where(p => referredIds.Contains(p.OwnerId) && p.PublishedAt != null && p.PublishedAt <= listedBefore)
-                .Select(p => p.OwnerId)
-                .Distinct()
-                .ToListAsync(ct))
-            .ToHashSet();
+        // No AsNoTracking here: inside a composed query it would switch tracking off for the whole query,
+        // and the referral rows loaded below must stay tracked to be saved.
+        var ownersWithListing = db.Properties
+            .Where(Property.OnMarket(nowUtc))
+            .Where(p => p.PublishedAt != null && p.PublishedAt <= listedBefore)
+            .Select(p => p.OwnerId)
+            .Distinct();
 
         var capSince = nowUtc.AddDays(-30);
-        var referrerIds = pending.Select(r => r.ReferrerUserId).Distinct().ToList();
-        var qualifiedRecently = await db.Referrals.AsNoTracking()
-            .Where(r => referrerIds.Contains(r.ReferrerUserId) && r.Status == ReferralStatus.Qualified && r.DecidedAt >= capSince)
-            .GroupBy(r => r.ReferrerUserId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var cap = options.MaxQualifiedPerReferrerPer30Days;
+        var qualifiedRecently = (await db.Referrals.AsNoTracking()
+                .Where(r => r.Status == ReferralStatus.Qualified && r.DecidedAt >= capSince)
+                .GroupBy(r => r.ReferrerUserId)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToListAsync(ct))
+            .ToDictionary(x => x.Key, x => x.Count);
+        var atCap = qualifiedRecently.Where(kv => kv.Value >= cap).Select(kv => kv.Key).ToList();
 
-        int qualified = 0, rejected = 0, expired = 0;
-        var newlyQualified = new List<Referral>();
-
-        foreach (var r in pending)
+        DateTime? lastCreated = null;
+        Guid lastId = Guid.Empty;
+        var waitingByReferrer = new Dictionary<Guid, int>();
+        for (var batch = 0; batch < MaxBatchesPerStage; batch++)
         {
-            users.TryGetValue(r.ReferredUserId, out var referred);
-            users.TryGetValue(r.ReferrerUserId, out var referrer);
-
-            if (referred is null || referred.IsDeleted || referred.IsBanned)
+            var query = db.Referrals
+                .Where(r => r.Status == ReferralStatus.Pending)
+                .Where(r => !options.RequireConfirmedPhone || db.Users.Any(u => u.Id == r.ReferredUserId && u.PhoneNumberConfirmed))
+                .Where(r => ownersWithListing.Contains(r.ReferredUserId))
+                // A referrer already at the cap whose row is already marked waiting is not read again until a place frees up.
+                .Where(r => !(r.Reason == Referral.WaitingForCapReason && atCap.Contains(r.ReferrerUserId)));
+            if (lastCreated is not null)
             {
-                r.Reject("invited_account_inactive", nowUtc);
-                rejected++;
-                continue;
+                var c = lastCreated.Value; var i = lastId;
+                query = query.Where(r => r.CreatedAt > c || (r.CreatedAt == c && r.Id.CompareTo(i) > 0));
             }
+            var rows = await query.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Take(BatchSize).ToListAsync(ct);
+            if (rows.Count == 0)
+                break;
+            lastCreated = rows[^1].CreatedAt;
+            lastId = rows[^1].Id;
 
-            if (referrer is null || referrer.IsDeleted || referrer.IsBanned)
-            {
-                r.Reject("referrer_inactive", nowUtc);
-                rejected++;
-                continue;
-            }
+            var ids = rows.SelectMany(r => new[] { r.ReferrerUserId, r.ReferredUserId }).Distinct().ToList();
+            var users = await db.Users.AsNoTracking()
+                .Where(u => ids.Contains(u.Id))
+                .Select(u => new { u.Id, u.PhoneNumberLookupHash })
+                .ToDictionaryAsync(u => u.Id, ct);
 
-            // The same phone number on both accounts: one person inviting themselves. The unique index on the
-            // lookup hash already stops two accounts holding it at once, so this is a guard in case that index changes.
-            if (referred.PhoneNumberLookupHash is not null && referred.PhoneNumberLookupHash == referrer.PhoneNumberLookupHash)
+            var newlyQualified = new List<Referral>();
+            var rejectedNow = new List<Referral>();
+            foreach (var r in rows)
             {
-                r.Reject("same_phone", nowUtc);
-                rejected++;
-                continue;
-            }
+                users.TryGetValue(r.ReferredUserId, out var referred);
+                users.TryGetValue(r.ReferrerUserId, out var referrer);
 
-            var phoneOk = !options.RequireConfirmedPhone || referred.PhoneNumberConfirmed;
-            if (phoneOk && withListing.Contains(r.ReferredUserId))
-            {
-                var count = qualifiedRecently.GetValueOrDefault(r.ReferrerUserId);
-                if (count >= options.MaxQualifiedPerReferrerPer30Days)
+                // The same phone number on both accounts: one person inviting themselves. The unique index on the
+                // lookup hash already stops two accounts holding it at once, so this is a guard in case that index changes.
+                if (referred?.PhoneNumberLookupHash is not null && referred.PhoneNumberLookupHash == referrer?.PhoneNumberLookupHash)
                 {
-                    r.Reject("referrer_cap", nowUtc);
+                    r.Reject("same_phone", nowUtc);
+                    rejectedNow.Add(r);
                     rejected++;
+                    continue;
+                }
+
+                var count = qualifiedRecently.GetValueOrDefault(r.ReferrerUserId);
+                if (count >= cap)
+                {
+                    if (r.Reason != Referral.WaitingForCapReason)
+                    {
+                        r.MarkWaitingForCap();
+                        waitingByReferrer[r.ReferrerUserId] = waitingByReferrer.GetValueOrDefault(r.ReferrerUserId) + 1;
+                        waiting++;
+                    }
                     continue;
                 }
 
@@ -169,26 +212,45 @@ public sealed class ReferralQualificationHostedService : BackgroundService
                 qualifiedRecently[r.ReferrerUserId] = count + 1;
                 newlyQualified.Add(r);
                 qualified++;
-                continue;
             }
 
-            if (r.CreatedAt <= nowUtc.AddDays(-options.WindowDays))
+            await db.SaveChangesAsync(ct);
+
+            // After the save: a failed notification must not undo a decision.
+            foreach (var r in rejectedNow)
+                ReferralTelemetry.Rejected(logger, r.Id, r.ReferrerUserId, r.ReferredUserId, r.Reason ?? "rejected");
+            foreach (var r in newlyQualified)
+            {
+                ReferralTelemetry.Qualified(logger, r.Id, r.ReferrerUserId, r.ReferredUserId);
+                await notifications.NotifyReferralQualifiedAsync(r.ReferrerUserId, r.Id, ct);
+                await growth.RecordAsync(GrowthEventNames.ReferralQualified, $"referral_qualified:{r.Id:N}",
+                    r.ReferrerUserId, subjectId: r.Id, ct: ct);
+            }
+            db.ChangeTracker.Clear();
+        }
+        foreach (var (referrerId, n) in waitingByReferrer)
+            ReferralTelemetry.WaitingForCap(logger, referrerId, n);
+
+        // ---- Stage 3: past the window and still pending (idle, or waiting for the cap) -> expired --------
+        var expireBefore = nowUtc.AddDays(-options.WindowDays);
+        for (var batch = 0; batch < MaxBatchesPerStage; batch++)
+        {
+            var rows = await db.Referrals
+                .Where(r => r.Status == ReferralStatus.Pending && r.CreatedAt <= expireBefore)
+                .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
+                .Take(BatchSize)
+                .ToListAsync(ct);
+            if (rows.Count == 0)
+                break;
+            foreach (var r in rows)
             {
                 r.Expire(nowUtc);
                 expired++;
             }
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
         }
 
-        await db.SaveChangesAsync(ct);
-
-        // After the save: a failed notification must not undo a decision.
-        foreach (var r in newlyQualified)
-        {
-            await notifications.NotifyReferralQualifiedAsync(r.ReferrerUserId, r.Id, ct);
-            await growth.RecordAsync(GrowthEventNames.ReferralQualified, $"referral_qualified:{r.Id:N}",
-                r.ReferrerUserId, subjectId: r.Id, ct: ct);
-        }
-
-        return new SweepResult(qualified, rejected, expired);
+        return new SweepResult(qualified, rejected, expired, waiting);
     }
 }

@@ -111,6 +111,17 @@ public sealed class Referral
         Reason = null;
     }
 
+    /// <summary>Reason code kept on a still-pending referral that is ready but waits for the referrer's 30-day cap to free a place.</summary>
+    public const string WaitingForCapReason = "waiting_referrer_cap";
+
+    /// <summary>Notes why a ready referral is still pending. Changes no status and decides nothing.</summary>
+    public void MarkWaitingForCap()
+    {
+        if (Status != ReferralStatus.Pending)
+            return;
+        Reason = WaitingForCapReason;
+    }
+
     public void Reject(string reason, DateTime nowUtc)
     {
         if (Status is ReferralStatus.Rejected || RewardedAt is not null)

@@ -2,6 +2,7 @@ using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Domain.Referrals.Entities;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Common.Interfaces;
 
 namespace HudhudNestApi.Application.Referrals;
@@ -49,7 +50,52 @@ public sealed record MyReferralsDto(
     string? RewardAr,
     string? RewardEn,
     string? RewardDe,
-    IReadOnlyList<MyReferralItemDto> Items);
+    IReadOnlyList<MyReferralItemDto> Items,
+    // P2-01: totals come from a database aggregate, never from the listed page.
+    int Total = 0,
+    int Page = 1,
+    int PageSize = 100);
+
+/// <summary>Counts per status for one referrer, straight from the database.</summary>
+public sealed record ReferralStatusCounts(int Pending, int Qualified, int Rejected, int Expired)
+{
+    public int Total => Pending + Qualified + Rejected + Expired;
+}
+
+/// <summary>What happened to the invitation code at sign-up. Anything but <see cref="Attached"/> is explained, never silent.</summary>
+public enum ReferralAttachOutcome
+{
+    Attached = 1,
+    AlreadyReferred = 2,
+    NoCode = 3,
+    InvalidCode = 4,
+    UnknownCode = 5,
+    SelfReferral = 6,
+    Disabled = 7,
+    Failed = 8,
+    /// <summary>The account was not created just now (only brand-new accounts can be tied to a referrer).</summary>
+    NotNewAccount = 9,
+}
+
+/// <summary>Which sign-up path carried the code ("email", "phone", "google", "apple") and the client's journey id.</summary>
+public sealed record ReferralAttachContext(string Method, string? JourneyId = null, bool Retry = false)
+{
+    /// <summary>Accepts only a plain id (hex/dash, up to 36 chars); anything else is dropped so logs cannot be polluted.</summary>
+    public static string? CleanJourneyId(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var v = raw.Trim();
+        if (v.Length is < 8 or > 36)
+            return null;
+        foreach (var c in v)
+        {
+            if (!(char.IsAsciiHexDigit(c) || c == '-'))
+                return null;
+        }
+        return v;
+    }
+}
 
 public sealed record AdminReferralDto(
     Guid Id,
@@ -72,18 +118,26 @@ public interface IReferralStore
     Task<ReferralCode> GetOrCreateCodeAsync(Guid userId, DateTime nowUtc, CancellationToken ct);
 
     /// <summary>
-    /// Links a new account to the code's owner. Silently does nothing for an unknown code, a code of the same
-    /// account, or an account that was already referred. Never throws: sign-up must not fail because of it.
+    /// Links a new account to the code's owner and says what happened. Never throws: sign-up must not fail
+    /// because of it. When called inside the account-creation transaction (the account row must already be
+    /// saved) the referral row is written in that same transaction, so a crash cannot leave an account without
+    /// its referral; a failing insert is rolled back to a savepoint and reported as <see cref="ReferralAttachOutcome.Failed"/>.
+    /// The insert is idempotent (one referral per invited account), so calling it again is always safe.
     /// </summary>
-    Task AttachAtRegistrationAsync(Guid newUserId, string? code, DateTime nowUtc, CancellationToken ct);
+    Task<ReferralAttachOutcome> AttachAtRegistrationAsync(Guid newUserId, string? code, DateTime nowUtc, CancellationToken ct,
+        ReferralAttachContext? context = null);
 
-    Task<IReadOnlyList<Referral>> GetByReferrerAsync(Guid referrerUserId, int take, CancellationToken ct);
+    Task<ReferralStatusCounts> GetStatusCountsAsync(Guid referrerUserId, CancellationToken ct);
+    Task<IReadOnlyList<Referral>> GetByReferrerPageAsync(Guid referrerUserId, int page, int pageSize, CancellationToken ct);
     Task<AdminReferralPage> GetAdminPageAsync(ReferralStatus? status, int page, int pageSize, CancellationToken ct);
     Task<Referral?> GetAsync(Guid id, CancellationToken ct);
+
+    /// <summary>Records the reward once, atomically. False when it was already recorded or the referral is not qualified.</summary>
+    Task<bool> TryMarkRewardedAsync(Guid id, Guid adminUserId, DateTime nowUtc, CancellationToken ct);
     Task SaveAsync(CancellationToken ct);
 }
 
-public sealed record GetMyReferralsQuery(Guid UserId) : IRequest<MyReferralsDto>;
+public sealed record GetMyReferralsQuery(Guid UserId, int Page = 1, int PageSize = 100) : IRequest<MyReferralsDto>;
 
 public sealed record GetAdminReferralsQuery(ReferralStatus? Status, int Page = 1, int PageSize = 20) : IRequest<AdminReferralPage>;
 
@@ -97,17 +151,19 @@ public sealed class ReferralHandlers :
     IRequestHandler<RejectReferralCommand, bool>,
     IRequestHandler<MarkReferralRewardedCommand, bool>
 {
-    private const int MaxListed = 100;
+    private const int MaxPageSize = 100;
 
     private readonly IReferralStore _store;
     private readonly ReferralOptions _options;
     private readonly TimeProvider _clock;
     private readonly IAuditLogService? _audit;
+    private readonly ILogger<ReferralHandlers> _logger;
 
     public ReferralHandlers(IReferralStore store, Microsoft.Extensions.Options.IOptions<ReferralOptions> options, TimeProvider clock,
-        IAuditLogService? audit = null)
+        IAuditLogService? audit = null, ILogger<ReferralHandlers>? logger = null)
     {
         _audit = audit;
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ReferralHandlers>.Instance;
         _store = store;
         _options = options.Value;
         _clock = clock;
@@ -117,20 +173,26 @@ public sealed class ReferralHandlers :
 
     public async Task<MyReferralsDto> Handle(GetMyReferralsQuery q, CancellationToken ct)
     {
+        var page = Math.Max(1, q.Page);
+        var pageSize = Math.Clamp(q.PageSize, 1, MaxPageSize);
         var code = await _store.GetOrCreateCodeAsync(q.UserId, Now, ct);
-        var rows = await _store.GetByReferrerAsync(q.UserId, MaxListed, ct);
+        var counts = await _store.GetStatusCountsAsync(q.UserId, ct);
+        var rows = await _store.GetByReferrerPageAsync(q.UserId, page, pageSize, ct);
         return new MyReferralsDto(
             code.Code,
-            rows.Count(r => r.Status == ReferralStatus.Pending),
-            rows.Count(r => r.Status == ReferralStatus.Qualified),
-            rows.Count(r => r.Status == ReferralStatus.Rejected),
-            rows.Count(r => r.Status == ReferralStatus.Expired),
+            counts.Pending,
+            counts.Qualified,
+            counts.Rejected,
+            counts.Expired,
             _options.QualifyingListingDays,
             _options.RequireConfirmedPhone,
             _options.RewardDescriptionAr,
             _options.RewardDescriptionEn,
             _options.RewardDescriptionDe,
-            rows.Select(r => new MyReferralItemDto(r.CreatedAt, r.Status.ToString(), r.Reason, r.RewardedAt is not null)).ToList());
+            rows.Select(r => new MyReferralItemDto(r.CreatedAt, r.Status.ToString(), r.Reason, r.RewardedAt is not null)).ToList(),
+            counts.Total,
+            page,
+            pageSize);
     }
 
     public Task<AdminReferralPage> Handle(GetAdminReferralsQuery q, CancellationToken ct) =>
@@ -146,6 +208,7 @@ public sealed class ReferralHandlers :
         var before = referral.Status.ToString();
         referral.Reject("admin:" + (c.Reason ?? string.Empty).Trim(), Now);
         await _store.SaveAsync(ct);
+        ReferralTelemetry.Rejected(_logger, referral.Id, referral.ReferrerUserId, referral.ReferredUserId, "admin");
         if (_audit is not null)
             await _audit.LogAsync(c.AdminUserId, "referral.reject", null, $"{{\"id\":\"{referral.Id}\",\"status\":\"{before}\"}}",
                 $"{{\"id\":\"{referral.Id}\",\"status\":\"Rejected\"}}", ct);
@@ -159,8 +222,11 @@ public sealed class ReferralHandlers :
             return false;
         if (referral.Status != ReferralStatus.Qualified)
             throw new ConflictException("Only a qualified referral can be marked as rewarded.", "REFERRAL_NOT_QUALIFIED");
-        referral.MarkRewarded(c.AdminUserId, Now);
-        await _store.SaveAsync(ct);
+        // One atomic conditional update: of any number of simultaneous or repeated requests exactly one records
+        // the reward, writes the audit row and logs the event; the others get the same answer and do nothing.
+        if (!await _store.TryMarkRewardedAsync(c.Id, c.AdminUserId, Now, ct))
+            return true;
+        ReferralTelemetry.RewardRecorded(_logger, referral.Id, referral.ReferrerUserId, referral.ReferredUserId);
         if (_audit is not null)
             await _audit.LogAsync(c.AdminUserId, "referral.rewarded", null, null, $"{{\"id\":\"{referral.Id}\"}}", ct);
         return true;

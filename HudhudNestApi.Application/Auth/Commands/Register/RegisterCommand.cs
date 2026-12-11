@@ -44,6 +44,7 @@ public sealed record RegisterCommand(
     string? AcquisitionCampaign = null,
     // Growth engine P5: an invitation code from a "?ref=" link. An unknown code is ignored, never an error.
     string? ReferralCode = null,
+    string? ReferralJourneyId = null,
     // Separate, optional marketing consent (never pre-checked, never required). True only starts a double opt-in:
     // a confirmation e-mail is sent and nothing marketing goes out until its link is opened. The Language above is
     // also recorded on the ConsentRecords as the language of the documents shown.
@@ -332,6 +333,18 @@ public sealed class RegisterCommandHandler
                 .SaveChangesAsync(ct);
 
             /*
+             * 3c. Referral (P2-05): written in this same transaction, after the account row exists, so the account
+             * and its referral commit or roll back together. A referral problem never fails the sign-up.
+             */
+            var referralJourney = HudhudNestApi.Application.Referrals.ReferralAttachContext.CleanJourneyId(request.ReferralJourneyId);
+            var referralOutcome = HudhudNestApi.Application.Referrals.ReferralAttachOutcome.NoCode;
+            if (_referrals is not null && !string.IsNullOrWhiteSpace(request.ReferralCode))
+            {
+                referralOutcome = await _referrals.AttachAtRegistrationAsync(userId, request.ReferralCode, now, CancellationToken.None,
+                    new HudhudNestApi.Application.Referrals.ReferralAttachContext("email", referralJourney));
+            }
+
+            /*
              * 4. Commit Identity + role + UserAccount atomically.
              */
             await _unitOfWork
@@ -349,9 +362,12 @@ public sealed class RegisterCommandHandler
                 tags: new AcquisitionTags(request.AcquisitionSource, request.AcquisitionMedium, request.AcquisitionCampaign),
                 ct: CancellationToken.None);
 
-            if (_referrals is not null && !string.IsNullOrWhiteSpace(request.ReferralCode))
+            if (referralOutcome == HudhudNestApi.Application.Referrals.ReferralAttachOutcome.Failed && _referrals is not null)
             {
-                await _referrals.AttachAtRegistrationAsync(userId, request.ReferralCode, now, CancellationToken.None);
+                // The in-transaction write failed (it was rolled back to its savepoint and logged). One more try
+                // now that the account is committed; the insert is idempotent so a repeat can never duplicate.
+                await _referrals.AttachAtRegistrationAsync(userId, request.ReferralCode, now, CancellationToken.None,
+                    new HudhudNestApi.Application.Referrals.ReferralAttachContext("email", referralJourney, Retry: true));
             }
 
             /*

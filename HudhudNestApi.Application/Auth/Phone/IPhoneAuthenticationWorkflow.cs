@@ -29,7 +29,8 @@ public interface IPhoneAuthenticationWorkflow
     Task<PhoneWorkflowResult> SendOtpAsync(string phoneNumber, OtpPurpose purpose,
         Guid? userId, string? ipAddress, CancellationToken ct, OtpChannel channel = OtpChannel.Sms);
     Task<PhoneWorkflowResult> RegisterAsync(Guid challengeId, string code, string password,
-        string firstName, string lastName, string? ipAddress, CancellationToken ct, OtpChannel? channel = null);
+        string firstName, string lastName, string? ipAddress, CancellationToken ct, OtpChannel? channel = null,
+        string? referralCode = null, string? referralJourneyId = null);
     Task<PhoneWorkflowResult> LoginAsync(string phoneNumber, string password,
         string? ipAddress, CancellationToken ct);
     Task<PhoneWorkflowResult> VerifyPasswordResetAsync(Guid challengeId, string code,

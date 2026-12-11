@@ -69,6 +69,7 @@ public sealed class AuthController : ControllerBase
             AcquisitionMedium: dto.AcquisitionMedium,
             AcquisitionCampaign: dto.AcquisitionCampaign,
             ReferralCode: dto.ReferralCode,
+            ReferralJourneyId: dto.ReferralJourneyId,
             NewsletterOptIn: dto.NewsletterOptIn), ct);
 
         if (result.Conflict)
@@ -391,7 +392,9 @@ public sealed class AuthController : ControllerBase
             AppleAuthorizationCode: null,
             AppleFirstName: null,
             AppleLastName: null,
-            IpAddress: GetClientIp()), ct);
+            IpAddress: GetClientIp(),
+            ReferralCode: dto.ReferralCode,
+            ReferralJourneyId: dto.ReferralJourneyId), ct);
 
         if (!result.Success)
             return BadRequest(new { message = result.Message });
@@ -425,7 +428,9 @@ public sealed class AuthController : ControllerBase
             AppleFirstName: dto.FirstName,
             AppleLastName: dto.LastName,
             AppleNonce: dto.Nonce,
-            IpAddress: GetClientIp()), ct);
+            IpAddress: GetClientIp(),
+            ReferralCode: dto.ReferralCode,
+            ReferralJourneyId: dto.ReferralJourneyId), ct);
 
         if (!result.Success)
             return BadRequest(new { message = result.Message });
@@ -479,6 +484,8 @@ public sealed record RegisterRequest(
     string? AcquisitionCampaign = null,
     // Growth engine P5: invitation code from a "?ref=" link (optional).
     string? ReferralCode = null,
+    // Optional id the browser made when it captured the code; ties the sign-up to the link click in the logs.
+    string? ReferralJourneyId = null,
     // Optional, separate marketing consent from an unchecked box; starts a double opt-in (default false).
     bool NewsletterOptIn = false);
 
@@ -488,7 +495,10 @@ public sealed record LoginRequest(
     string? Language = null);
 
 public sealed record GoogleLoginRequest(
-    string IdToken);
+    string IdToken,
+    // Optional invitation code; used ONLY when this sign-in creates a brand-new account.
+    string? ReferralCode = null,
+    string? ReferralJourneyId = null);
 
 public sealed record AppleLoginRequest(
     string IdentityToken,
@@ -498,7 +508,10 @@ public sealed record AppleLoginRequest(
     // Raw (unhashed) nonce the client passed to AppleID.auth.init — see B-16 in
     // RELEASE-BLOCKERS-AR.md. Optional at the DTO level so a malformed/old request still
     // deserializes; AppleTokenVerifier is what actually enforces it once the frontend sends it.
-    string? Nonce = null);
+    string? Nonce = null,
+    // Optional invitation code; used ONLY when this sign-in creates a brand-new account.
+    string? ReferralCode = null,
+    string? ReferralJourneyId = null);
 // Optional now (RELEASE-BLOCKERS-AR.md B-13): a real browser client sends no body at all —
 // the refresh_token cookie carries the value. RefreshToken remains so a transitional or
 // non-browser caller (internal tooling, a mobile client pending its own cookie verification)

@@ -36,7 +36,7 @@ public sealed class PhonePasswordAuthController : ControllerBase
     [HttpPost("registration/send-otp"), AllowAnonymous, EnableRateLimiting("send-otp")]
     public Task<IActionResult> SendRegistrationOtp(PhoneNumberRequestV2 r, CancellationToken ct) => Send(r.PhoneNumber, OtpPurpose.PhoneRegistration, null, r.Channel ?? OtpChannel.Sms, r.Language, ct);
     [HttpPost("registration/verify"), AllowAnonymous, EnableRateLimiting("verify-otp")]
-    public async Task<IActionResult> Register(PhoneRegistrationVerifyRequest r, CancellationToken ct) => Result(await _sender.Send(new RegisterPhoneCommand(r.ChallengeId, r.Code, r.Password, r.FirstName, r.LastName, Ip(), r.Channel), ct));
+    public async Task<IActionResult> Register(PhoneRegistrationVerifyRequest r, CancellationToken ct) => Result(await _sender.Send(new RegisterPhoneCommand(r.ChallengeId, r.Code, r.Password, r.FirstName, r.LastName, Ip(), r.Channel, r.ReferralCode, r.ReferralJourneyId), ct));
     [HttpPost("login"), AllowAnonymous, EnableRateLimiting("auth-login")]
     public async Task<IActionResult> Login(PhoneLoginRequestV2 r, CancellationToken ct) => Result(await _sender.Send(new LoginPhoneCommand(r.PhoneNumber, r.Password, Ip()), ct));
     [HttpPost("password-reset/send-otp"), AllowAnonymous, EnableRateLimiting("auth-password-reset")]
@@ -101,7 +101,8 @@ public sealed class PhonePasswordAuthController : ControllerBase
 
 public sealed record PhoneNumberRequestV2(string PhoneNumber, OtpChannel? Channel = null, string? Language = null);
 public sealed record OtpChannelsRequest(string? PhoneNumber);
-public sealed record PhoneRegistrationVerifyRequest(Guid ChallengeId, string Code, string Password, string FirstName, string LastName, OtpChannel? Channel = null);
+public sealed record PhoneRegistrationVerifyRequest(Guid ChallengeId, string Code, string Password, string FirstName, string LastName, OtpChannel? Channel = null,
+    string? ReferralCode = null, string? ReferralJourneyId = null);
 public sealed record PhoneLoginRequestV2(string PhoneNumber, string Password);
 public sealed record ChallengeCodeRequest(Guid ChallengeId, string Code, OtpChannel? Channel = null);
 public sealed record PhonePasswordResetConfirmRequest(string PhoneNumber, string ConfirmationToken, string NewPassword);
