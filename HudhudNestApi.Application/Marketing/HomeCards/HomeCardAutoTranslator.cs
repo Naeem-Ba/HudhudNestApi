@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FluentValidation.Results;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Listings.Translations;
 using HudhudNestApi.Domain.Marketing.Entities;
@@ -13,7 +14,9 @@ namespace HudhudNestApi.Application.Marketing.HomeCards;
 /// out to a visitor): the stored result is what visitors get, it can be read and edited in the dashboard, and an unchanged
 /// Arabic source is never sent to the provider again. Any problem is reported as a stable code per language and nothing is
 /// saved: TRANSLATION_NEEDS_ARABIC, TRANSLATION_UNAVAILABLE:xx (no provider configured), TRANSLATION_FAILED:xx,
-/// TRANSLATION_TOO_LONG:xx (a translated text is longer than the card allows: shorten the Arabic text or write that language by hand).
+/// TRANSLATION_TOO_LONG:xx (a translated text is longer than the card allows: shorten the Arabic text or write that language by hand),
+/// TRANSLATION_QUOTA:xx (the monthly character budget shared with listing translation has no room left: nothing was sent).
+/// Every provider call here is paid from that same budget (ListingTranslation:MonthlyCharacterLimit) BEFORE it is made.
 /// </summary>
 public interface IHomeCardAutoTranslator
 {
@@ -27,11 +30,19 @@ public sealed class HomeCardAutoTranslator : IHomeCardAutoTranslator
 {
     private readonly ITranslationProvider _provider;
     private readonly ILogger<HomeCardAutoTranslator> _logger;
+    private readonly IListingTranslationStore _budget;
+    private readonly IOptionsMonitor<ListingTranslationOptions> _options;
+    private readonly TimeProvider _time;
 
-    public HomeCardAutoTranslator(ITranslationProvider provider, ILogger<HomeCardAutoTranslator> logger)
+    public HomeCardAutoTranslator(
+        ITranslationProvider provider, ILogger<HomeCardAutoTranslator> logger,
+        IListingTranslationStore budget, IOptionsMonitor<ListingTranslationOptions> options, TimeProvider? time = null)
     {
         _provider = provider;
         _logger = logger;
+        _budget = budget;
+        _options = options;
+        _time = time ?? TimeProvider.System;
     }
 
     public static string SourceHashOf(string title, string description, string? cta)
@@ -82,6 +93,18 @@ public sealed class HomeCardAutoTranslator : IHomeCardAutoTranslator
             }
 
             var texts = hasCta ? new[] { ar.Title.Trim(), ar.Description.Trim(), ar.CtaLabel!.Trim() } : [ar.Title.Trim(), ar.Description.Trim()];
+
+            // Same monthly budget as listing translation: reserved before the call, never after. Nothing is sent when it is spent.
+            var now = _time.GetUtcNow().UtcDateTime;
+            var reserved = await _budget.TryReserveBudgetAsync(
+                now.ToString("yyyy-MM"), texts.Sum(x => (long)x.Length), _options.CurrentValue.MonthlyCharacterLimit, now, ct);
+            if (!reserved)
+            {
+                _logger.LogWarning("Home card translation to {Language} was not sent: the monthly character budget is spent.", t.Language);
+                problems.Add($"TRANSLATION_QUOTA:{t.Language}");
+                continue;
+            }
+
             TranslationBatchResult outcome;
             try
             {
