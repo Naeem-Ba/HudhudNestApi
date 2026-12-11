@@ -159,6 +159,7 @@ public sealed class TranslationQualityLogOnlyTests : IAsyncLifetime
     [MemberData(nameof(Scenarios))]
     public async Task Guardian_ChangesNothing_AndProviderTrafficIsIdentical(string name, string title, string description, string[] languages)
     {
+        Assert.False(string.IsNullOrWhiteSpace(name), "every scenario is named, so a failure says which one");
         using var off = Build(guardian: false);
         using var on = Build(guardian: true);
         var offId = await SeedAsync(off, title, description);
