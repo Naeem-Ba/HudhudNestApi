@@ -9,7 +9,11 @@ public interface IServiceReviewRepository
     Task<bool> ExistsForRequestAsync(Guid serviceRequestId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ServiceReview>> GetByProviderIdAsync(
-        Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default);
+        Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default,
+        DTOs.ServiceReviewSort sort = DTOs.ServiceReviewSort.Newest);
+
+    /// <summary>Average, count, star distribution and criteria averages over the visible reviews.</summary>
+    Task<DTOs.ServiceReviewSummaryDto> GetSummaryAsync(Guid serviceProviderId, CancellationToken ct = default);
 
     /// <summary>Visible (not hidden) rating summary per offering, through the request each review
     /// belongs to. Offerings without a review are absent from the result.</summary>

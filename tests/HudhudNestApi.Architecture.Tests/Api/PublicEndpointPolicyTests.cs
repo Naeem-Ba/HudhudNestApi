@@ -189,6 +189,7 @@ public sealed class PublicEndpointPolicyTests
             "ServiceOfferingsController.GetByCategory",
             "ServiceOfferingsController.GetById",
             "ServiceProvidersController.GetReviews",
+            "ServiceProvidersController.GetReviewSummary",
 
             // Public contact form; abuse is bounded by the "contact" rate-limit policy.
             "ContactController.Submit",

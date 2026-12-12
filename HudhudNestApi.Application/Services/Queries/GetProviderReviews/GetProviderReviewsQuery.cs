@@ -11,7 +11,8 @@ namespace HudhudNestApi.Application.Services.Queries.GetProviderReviews;
 public sealed record GetProviderReviewsQuery(
     Guid ServiceProviderId,
     int Page = 1,
-    int PageSize = 10) : IRequest<IReadOnlyList<ServiceReviewDto>>;
+    int PageSize = 10,
+    ServiceReviewSort Sort = ServiceReviewSort.Newest) : IRequest<IReadOnlyList<ServiceReviewDto>>;
 
 public sealed class GetProviderReviewsQueryHandler
     : IRequestHandler<GetProviderReviewsQuery, IReadOnlyList<ServiceReviewDto>>
@@ -30,7 +31,7 @@ public sealed class GetProviderReviewsQueryHandler
         var page = Math.Max(request.Page, 1);
         var pageSize = Math.Clamp(request.PageSize, 1, 50);
 
-        var reviews = await _reviews.GetByProviderIdAsync(request.ServiceProviderId, page, pageSize, ct);
+        var reviews = await _reviews.GetByProviderIdAsync(request.ServiceProviderId, page, pageSize, ct, request.Sort);
 
         var dtos = new List<ServiceReviewDto>(reviews.Count);
         foreach (var review in reviews)

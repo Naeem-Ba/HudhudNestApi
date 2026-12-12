@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using HudhudNestApi.Application.Services.DTOs;
 using HudhudNestApi.Application.Services.Interfaces;
 using HudhudNestApi.Domain.Services.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
@@ -18,13 +19,49 @@ public sealed class ServiceReviewRepository : IServiceReviewRepository
         => await _db.ServiceReviews.AnyAsync(r => r.ServiceRequestId == serviceRequestId, ct);
 
     public async Task<IReadOnlyList<ServiceReview>> GetByProviderIdAsync(
-        Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default)
-        => await _db.ServiceReviews
+        Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default,
+        ServiceReviewSort sort = ServiceReviewSort.Newest)
+    {
+        var query = _db.ServiceReviews.Where(r => r.ServiceProviderId == serviceProviderId && !r.IsHidden);
+        // Id is the last key so a page boundary never repeats or skips a row with the same stars and date.
+        var ordered = sort switch
+        {
+            ServiceReviewSort.Highest => query.OrderByDescending(r => r.Rating).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id),
+            ServiceReviewSort.Lowest => query.OrderBy(r => r.Rating).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id),
+            _ => query.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id),
+        };
+        return await ordered.SkipPage(page, pageSize).Take(pageSize).ToListAsync(ct);
+    }
+
+    public async Task<ServiceReviewSummaryDto> GetSummaryAsync(Guid serviceProviderId, CancellationToken ct = default)
+    {
+        var rows = await _db.ServiceReviews
             .Where(r => r.ServiceProviderId == serviceProviderId && !r.IsHidden)
-            .OrderByDescending(r => r.CreatedAt)
-            .SkipPage(page, pageSize)
-            .Take(pageSize)
-            .ToListAsync(ct);
+            .GroupBy(r => 1)
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Average = g.Average(x => (double)x.Rating),
+                S1 = g.Count(x => x.Rating == 1),
+                S2 = g.Count(x => x.Rating == 2),
+                S3 = g.Count(x => x.Rating == 3),
+                S4 = g.Count(x => x.Rating == 4),
+                S5 = g.Count(x => x.Rating == 5),
+                Quality = g.Average(x => (double?)x.QualityRating),
+                Punctuality = g.Average(x => (double?)x.PunctualityRating),
+                Professionalism = g.Average(x => (double?)x.ProfessionalismRating),
+                Value = g.Average(x => (double?)x.ValueRating),
+                Responsiveness = g.Average(x => (double?)x.ResponsivenessRating),
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (rows is null)
+            return new ServiceReviewSummaryDto(serviceProviderId, null, 0, new[] { 0, 0, 0, 0, 0 }, null, null, null, null, null);
+
+        return new ServiceReviewSummaryDto(
+            serviceProviderId, rows.Average, rows.Count, new[] { rows.S1, rows.S2, rows.S3, rows.S4, rows.S5 },
+            rows.Quality, rows.Punctuality, rows.Professionalism, rows.Value, rows.Responsiveness);
+    }
 
     public async Task<IReadOnlyDictionary<Guid, (double? Average, int Count)>> GetOfferingRatingSummariesAsync(
         IReadOnlyCollection<Guid> offeringIds, CancellationToken ct = default)

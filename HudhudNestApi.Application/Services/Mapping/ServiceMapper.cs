@@ -158,5 +158,10 @@ public static class ServiceMapper
             ReviewerName: reviewerName,
             Rating: review.Rating,
             Comment: review.Comment,
-            CreatedAt: review.CreatedAt);
+            CreatedAt: review.CreatedAt,
+            QualityRating: review.QualityRating,
+            PunctualityRating: review.PunctualityRating,
+            ProfessionalismRating: review.ProfessionalismRating,
+            ValueRating: review.ValueRating,
+            ResponsivenessRating: review.ResponsivenessRating);
 }

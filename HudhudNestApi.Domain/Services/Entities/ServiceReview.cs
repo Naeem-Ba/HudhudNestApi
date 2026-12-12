@@ -26,6 +26,14 @@ public sealed class ServiceReview : BaseEntity
 
     public string? Comment { get; private set; }
 
+    // Optional per-criterion ratings (1..5), asked after the overall stars. Null = not answered (every review
+    // written before the criteria existed, or a customer who skipped them). They never feed the overall average.
+    public int? QualityRating { get; private set; }
+    public int? PunctualityRating { get; private set; }
+    public int? ProfessionalismRating { get; private set; }
+    public int? ValueRating { get; private set; }
+    public int? ResponsivenessRating { get; private set; }
+
     /// <summary>An admin hid this review (abuse, wrong target). A hidden review is excluded from
     /// every average and count and from the public list; the row is kept for the audit trail.</summary>
     public bool IsHidden { get; private set; }
@@ -59,7 +67,12 @@ public sealed class ServiceReview : BaseEntity
         Guid reviewerId,
         int rating,
         string? comment,
-        DateTime utcNow)
+        DateTime utcNow,
+        int? qualityRating = null,
+        int? punctualityRating = null,
+        int? professionalismRating = null,
+        int? valueRating = null,
+        int? responsivenessRating = null)
     {
         if (serviceRequestId == Guid.Empty)
             throw new DomainException("لا يمكن إنشاء تقييم بلا طلب خدمة.");
@@ -73,8 +86,19 @@ public sealed class ServiceReview : BaseEntity
         if (rating is < 1 or > 5)
             throw new DomainException("التقييم يجب أن يكون بين 1 و5.");
 
+        foreach (var criterion in new[] { qualityRating, punctualityRating, professionalismRating, valueRating, responsivenessRating })
+        {
+            if (criterion is < 1 or > 5)
+                throw new DomainException("تقييم المعيار يجب أن يكون بين 1 و5.");
+        }
+
         return new ServiceReview
         {
+            QualityRating = qualityRating,
+            PunctualityRating = punctualityRating,
+            ProfessionalismRating = professionalismRating,
+            ValueRating = valueRating,
+            ResponsivenessRating = responsivenessRating,
             ServiceRequestId = serviceRequestId,
             ServiceProviderId = serviceProviderId,
             ReviewerId = reviewerId,

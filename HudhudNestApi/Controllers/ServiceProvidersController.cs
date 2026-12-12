@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using HudhudNestApi.Application.Services.Commands.CreateServiceProvider;
+using HudhudNestApi.Application.Services.Commands.ReportServiceReview;
 using HudhudNestApi.Application.Services.Commands.SetServiceProviderVerified;
 using HudhudNestApi.Application.Services.Commands.UpdateServiceProviderProfile;
 using HudhudNestApi.Application.Services.DTOs;
@@ -80,10 +81,31 @@ public sealed class ServiceProvidersController : ControllerBase
     [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(IReadOnlyList<ServiceReviewDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetReviews(
-        Guid id, [FromQuery] int page = 1, [FromQuery] int pageSize = 10, CancellationToken ct = default)
+        Guid id, [FromQuery] int page = 1, [FromQuery] int pageSize = 10,
+        [FromQuery] ServiceReviewSort sort = ServiceReviewSort.Newest, CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetProviderReviewsQuery(id, page, pageSize), ct);
+        var result = await _mediator.Send(new GetProviderReviewsQuery(id, page, pageSize, sort), ct);
         return Ok(result);
+    }
+
+    /// <summary>Average, count, star distribution and per-criterion averages of the visible reviews.</summary>
+    [HttpGet("{id:guid}/reviews/summary")]
+    [AllowAnonymous]
+    [EnableRateLimiting("public-read")]
+    [ProducesResponseType(typeof(ServiceReviewSummaryDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetReviewSummary(Guid id, CancellationToken ct)
+        => Ok(await _mediator.Send(new GetProviderReviewSummaryQuery(id), ct));
+
+    /// <summary>Flags a visible review for an admin. Hides nothing by itself.</summary>
+    [HttpPost("reviews/{reviewId:guid}/report")]
+    [EnableRateLimiting("reviews")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReportReview(Guid reviewId, [FromBody] ReportServiceReviewRequest dto, CancellationToken ct)
+    {
+        await _mediator.Send(new ReportServiceReviewCommand(reviewId, GetUserId(), dto.Reason), ct);
+        return NoContent();
     }
 
     private Guid GetUserId()

@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using HudhudNestApi.Application.Services.Admin;
+using HudhudNestApi.Application.Services.DTOs;
 using HudhudNestApi.Application.Services.ProviderOnboarding;
 using HudhudNestApi.Domain.Services.Enums;
 using HudhudNestApi.Domain.Users.Constants;
@@ -61,6 +62,21 @@ public sealed class AdminServiceRequestsController : ControllerBase
         => Ok(await _mediator.Send(new AdminSetServiceRequestOutcomeCommand(
             AdminId(), id, body.Completed, body.Reason, body.ProviderNote, body.AdminNote, ClientIp()), ct));
 
+    [HttpGet("review-reports")]
+    [ProducesResponseType(typeof(IReadOnlyList<AdminServiceReviewReportDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SearchReviewReports(
+        [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+        => Ok(await _mediator.Send(new SearchServiceReviewReportsQuery(status, page, pageSize), ct));
+
+    [HttpPut("review-reports/{reportId:guid}/resolve")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResolveReviewReport(Guid reportId, [FromBody] ResolveReviewReportBody body, CancellationToken ct)
+    {
+        await _mediator.Send(new ResolveServiceReviewReportCommand(AdminId(), reportId, body.HideReview, body.Note, ClientIp()), ct);
+        return NoContent();
+    }
+
     [HttpPut("reviews/{reviewId:guid}/visibility")]
     [ProducesResponseType(typeof(AdminServiceReviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -82,4 +98,5 @@ public sealed class AdminServiceRequestsController : ControllerBase
         bool Completed, ServiceOutcomeReason? Reason, string? ProviderNote, string AdminNote);
 
     public sealed record ReviewVisibilityBody(bool Hidden, string? Reason);
+    public sealed record ResolveReviewReportBody(bool HideReview, string? Note);
 }

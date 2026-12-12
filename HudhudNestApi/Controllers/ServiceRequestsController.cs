@@ -275,7 +275,9 @@ public sealed class ServiceRequestsController : ControllerBase
     public async Task<IActionResult> AddReview(Guid id, [FromBody] AddServiceReviewRequest dto, CancellationToken ct)
     {
         var result = await _mediator.Send(
-            new AddServiceReviewCommand(id, GetUserId(), dto.Rating, dto.Comment), ct);
+            new AddServiceReviewCommand(
+                id, GetUserId(), dto.Rating, dto.Comment,
+                dto.QualityRating, dto.PunctualityRating, dto.ProfessionalismRating, dto.ValueRating, dto.ResponsivenessRating), ct);
 
         return CreatedAtAction(nameof(GetById), new { id }, result);
     }
@@ -315,7 +317,14 @@ public sealed record CompleteServiceRequestRequest(decimal? FinalPrice, int? Fin
 
 public sealed record CancelServiceRequestRequest(string? Reason, ServiceRequesterReason? RequesterReason = null);
 
-public sealed record AddServiceReviewRequest(int Rating, string? Comment);
+public sealed record AddServiceReviewRequest(
+    int Rating,
+    string? Comment,
+    int? QualityRating = null,
+    int? PunctualityRating = null,
+    int? ProfessionalismRating = null,
+    int? ValueRating = null,
+    int? ResponsivenessRating = null);
 
 public sealed record NotCompletedServiceRequestRequest(ServiceOutcomeReason Reason, string? Note);
 

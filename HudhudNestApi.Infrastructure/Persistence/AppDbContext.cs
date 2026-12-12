@@ -150,6 +150,7 @@ public sealed class AppDbContext
     public DbSet<ServiceRequestDocument> ServiceRequestDocuments => Set<ServiceRequestDocument>();
     public DbSet<ServiceRequestMessage> ServiceRequestMessages => Set<ServiceRequestMessage>();
     public DbSet<ServiceReview> ServiceReviews => Set<ServiceReview>();
+    public DbSet<ServiceReviewReport> ServiceReviewReports => Set<ServiceReviewReport>();
     public DbSet<ServiceProviderApplication> ServiceProviderApplications => Set<ServiceProviderApplication>();
     public DbSet<ServiceProviderEvent> ServiceProviderEvents => Set<ServiceProviderEvent>();
     public DbSet<HudhudNestApi.Domain.Moderation.Entities.ListingReport> ListingReports => Set<HudhudNestApi.Domain.Moderation.Entities.ListingReport>();
