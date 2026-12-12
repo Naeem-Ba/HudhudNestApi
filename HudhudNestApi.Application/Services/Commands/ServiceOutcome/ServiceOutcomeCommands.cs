@@ -101,6 +101,7 @@ public sealed class MarkServiceRequestNotCompletedCommandHandler
                 propertyTitle: serviceRequest.Property?.Title ?? "-",
                 type: NotificationType.ServiceRequestNotCompleted,
                 detail: NotificationText.Of(NotificationKeys.ServiceNotCompletedDetail, ("number", serviceRequest.RequestNumber)),
+                relatedEntityId: serviceRequest.Id,
                 ct: ct);
         }
         catch (Exception ex)

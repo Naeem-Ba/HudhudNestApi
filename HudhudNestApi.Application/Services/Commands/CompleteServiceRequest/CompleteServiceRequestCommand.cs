@@ -97,6 +97,7 @@ public sealed class CompleteServiceRequestCommandHandler
                 propertyTitle: serviceRequest.Property?.Title ?? "-",
                 type: NotificationType.ServiceRequestCompleted,
                 detail: NotificationText.Of(NotificationKeys.ServiceCompletedDetail, ("number", serviceRequest.RequestNumber)),
+                relatedEntityId: serviceRequest.Id,
                 ct: ct);
         }
         catch (Exception ex)

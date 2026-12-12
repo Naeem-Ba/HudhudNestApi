@@ -362,4 +362,7 @@ public enum NotificationType
 
     /// <summary>Administrators: the customer said the contact was not suitable (details are in the request's history). RelatedEntityId is the PublicLead id.</summary>
     LeadCustomerFeedback = 98,
+
+    /// <summary>The provider started a ServiceRequest (InProgress). Sent to the requester; RelatedEntityId is the ServiceRequest id.</summary>
+    ServiceRequestStarted = 99,
 }

@@ -30,7 +30,18 @@ public sealed record ServiceReviewSummaryDto(
     double? PunctualityAverage,
     double? ProfessionalismAverage,
     double? ValueAverage,
-    double? ResponsivenessAverage);
+    double? ResponsivenessAverage,
+    IReadOnlyList<ServiceCategoryRatingDto>? Categories = null);
+
+/// <summary>
+/// Reviews of one provider within one service category (maintenance, cleaning, ...). Reviews are grouped by the category of
+/// the request they belong to, so a rating never leaks into another category. <see cref="Average"/> is null while the
+/// category has fewer than <see cref="MinReviewsForAverage"/> visible reviews; the count is always shown.
+/// </summary>
+public sealed record ServiceCategoryRatingDto(string Category, int Count, double? Average)
+{
+    public const int MinReviewsForAverage = 3;
+}
 
 public enum ServiceReviewSort
 {
@@ -39,7 +50,7 @@ public enum ServiceReviewSort
     Lowest = 2,
 }
 
-public sealed record ReportServiceReviewRequest(string? Reason);
+public sealed record ReportServiceReviewRequest(HudhudNestApi.Domain.Services.Entities.ServiceReviewReportReason? Reason, string? Note);
 
 public sealed record AdminServiceReviewReportDto(
     Guid Id,
@@ -48,6 +59,7 @@ public sealed record AdminServiceReviewReportDto(
     Guid ServiceProviderId,
     string ReporterName,
     string Reason,
+    string? Note,
     string Status,
     int ReviewRating,
     string? ReviewComment,

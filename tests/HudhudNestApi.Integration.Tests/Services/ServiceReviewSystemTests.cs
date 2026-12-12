@@ -30,6 +30,7 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
     private SeededUser _customer = null!;
     private Guid _property;
     private Guid _offering;
+    private Guid _inspectionOffering;
     private HttpClient AdminClient => _factory.AuthedClient(_admin.AccessToken);
     private HttpClient ProviderClient => _factory.AuthedClient(_provider.AccessToken);
     private HttpClient CustomerClient => _factory.AuthedClient(_customer.AccessToken);
@@ -58,7 +59,7 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
             contactName = "Samir",
             contactEmail = "office@example.test",
             contactPhone = "+963 11 555 1234",
-            categories = new[] { "Verification" },
+            categories = new[] { "Verification", "Inspection" },
             governorateIds = new[] { _damascus },
             experience = "Ten years of property document checks in Damascus.",
             companyName = "Damascus Verify LLC",
@@ -67,7 +68,7 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
         }), HttpStatusCode.Created);
         await ReadJson(await AdminClient.PostAsJsonAsync(
             $"/api/admin/service-providers/applications/{application.GetProperty("id").GetGuid()}/approve",
-            new { approvedCategories = new[] { "Verification" }, approvedGovernorateIds = new[] { _damascus }, verificationLevel = "BusinessVerified", note = "ok" }),
+            new { approvedCategories = new[] { "Verification", "Inspection" }, approvedGovernorateIds = new[] { _damascus }, verificationLevel = "BusinessVerified", note = "ok" }),
             HttpStatusCode.OK);
 
         // The contact the customer must receive on request, and must never see in the ad.
@@ -83,6 +84,10 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
             new { category = "Verification", title = "Ownership document check", description = "Deed and registry check", estimatedDurationDays = 3 }),
             HttpStatusCode.Created);
         _offering = offering.GetProperty("id").GetGuid();
+        var inspection = await ReadJson(await ProviderClient.PostAsJsonAsync("/api/ServiceOfferings",
+            new { category = "Inspection", title = "Engineering inspection", description = "Site inspection", estimatedDurationDays = 2 }),
+            HttpStatusCode.Created);
+        _inspectionOffering = inspection.GetProperty("id").GetGuid();
 
         _property = await _factory.InScopeAsync(async services =>
         {
@@ -109,7 +114,7 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
     }
 
     // The API allows one live request per property and service, so each request gets its own property.
-    private async Task<Guid> RequestAsync()
+    private async Task<Guid> RequestAsync(Guid? offering = null)
     {
         var property = await _factory.InScopeAsync(async services =>
         {
@@ -121,21 +126,28 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
             return id;
         });
         var created = await ReadJson(await CustomerClient.PostAsJsonAsync("/api/ServiceRequests",
-            new { propertyId = property, serviceOfferingId = _offering, requesterNote = "Please check the deed." }),
+            new { propertyId = property, serviceOfferingId = offering ?? _offering, requesterNote = "Please check the deed." }),
             HttpStatusCode.Created);
         return created.GetProperty("id").GetGuid();
     }
 
-    private async Task<Guid> AcceptedAsync()
+    private async Task<Guid> AcceptedAsync(Guid? offering = null)
     {
-        var id = await RequestAsync();
+        var id = await RequestAsync(offering);
         await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/accept", new { providerNote = "ok" }), HttpStatusCode.OK);
         return id;
     }
 
-    private async Task<Guid> CompletedAsync()
+    private async Task<Guid> ScheduledAsync()
     {
         var id = await AcceptedAsync();
+        await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/schedule", new { scheduledAt = DateTime.UtcNow.AddDays(2) }), HttpStatusCode.OK);
+        return id;
+    }
+
+    private async Task<Guid> CompletedAsync(Guid? offering = null)
+    {
+        var id = await AcceptedAsync(offering);
         await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/complete", new { }), HttpStatusCode.OK);
         return id;
     }
@@ -143,9 +155,9 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
     private async Task<Guid> ProviderIdAsync() => await _factory.InScopeAsync(async services =>
         await services.GetRequiredService<AppDbContext>().ServiceProviders.Select(p => p.Id).SingleAsync());
 
-    private async Task<Guid> ReviewAsync(int rating, string? comment = null, object? criteria = null)
+    private async Task<Guid> ReviewAsync(int rating, string? comment = null, object? criteria = null, Guid? offering = null)
     {
-        var id = await CompletedAsync();
+        var id = await CompletedAsync(offering);
         var body = new Dictionary<string, object?> { ["rating"] = rating, ["comment"] = comment };
         if (criteria is not null)
             foreach (var p in criteria.GetType().GetProperties()) body[p.Name] = p.GetValue(criteria);
@@ -256,12 +268,27 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
         var provider = await ProviderIdAsync();
         var reporter = _factory.AuthedClient(_provider.AccessToken);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "x" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await CustomerClient.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "mine" })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{Guid.NewGuid()}/report", new { reason = "x" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "This customer never used the service" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "again" })).StatusCode);
+        string Report(string reason, string? note = null) => JsonSerializer.Serialize(new { reason, note });
+        StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
+        var url = $"/api/ServiceProviders/reviews/{review}/report";
+
+        // Every report attempt counts against the caller's own limit, so each refusal below uses a fresh account.
+        var accounts = 0;
+        async Task<HttpClient> Fresh() => _factory.AuthedClient((await _factory.SeedUserAsync($"reporter{++accounts}")).AccessToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().PostAsync(url, Json(Report("Abusive")))).StatusCode);
+        // The reviewer cannot report their own review.
+        Assert.Equal(HttpStatusCode.Conflict, (await CustomerClient.PostAsync(url, Json(Report("Abusive")))).StatusCode);
+        // A reason from the fixed list is required; "Other" also needs a note; unknown codes and over-long notes are refused.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await (await Fresh()).PostAsync(url, Json("{}"))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await (await Fresh()).PostAsync(url, Json(Report("Other")))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await (await Fresh()).PostAsync(url, Json(Report("Other", "   ")))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await (await Fresh()).PostAsync(url, Json(Report("Spam", new string('x', 501))))).StatusCode);
+        Assert.Contains((await (await Fresh()).PostAsync(url, Json(Report("NotAReason")))).StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.UnprocessableEntity });
+        Assert.Equal(HttpStatusCode.NotFound, (await (await Fresh()).PostAsync($"/api/ServiceProviders/reviews/{Guid.NewGuid()}/report", Json(Report("Abusive")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await reporter.PostAsync(url, Json(Report("FalseOrNotACustomer", "This customer never used the service")))).StatusCode);
+        // One report per user per review.
+        Assert.Equal(HttpStatusCode.Conflict, (await reporter.PostAsync(url, Json(Report("Spam")))).StatusCode);
 
         // A report alone hides nothing.
         var summary = await ReadJson(await _factory.CreateClient().GetAsync($"/api/ServiceProviders/{provider}/reviews/summary"), HttpStatusCode.OK);
@@ -272,6 +299,8 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
         var queue = await ReadJson(await AdminClient.GetAsync("/api/admin/service-requests/review-reports?status=Open"), HttpStatusCode.OK);
         Assert.Single(queue.EnumerateArray());
         var reportId = queue[0].GetProperty("id").GetGuid();
+        Assert.Equal("FalseOrNotACustomer", queue[0].GetProperty("reason").GetString());
+        Assert.Equal("This customer never used the service", queue[0].GetProperty("note").GetString());
 
         Assert.Equal(HttpStatusCode.Forbidden, (await reporter.PutAsJsonAsync($"/api/admin/service-requests/review-reports/{reportId}/resolve", new { hideReview = true, note = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await AdminClient.PutAsJsonAsync($"/api/admin/service-requests/review-reports/{reportId}/resolve", new { hideReview = true })).StatusCode);
@@ -280,7 +309,7 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
 
         summary = await ReadJson(await _factory.CreateClient().GetAsync($"/api/ServiceProviders/{provider}/reviews/summary"), HttpStatusCode.OK);
         Assert.Equal(0, summary.GetProperty("count").GetInt32());
-        Assert.Equal(HttpStatusCode.NotFound, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "hidden now" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reporter.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "Abusive" })).StatusCode);
 
         await _factory.InScopeAsync(async services =>
         {
@@ -288,6 +317,150 @@ public sealed class ServiceReviewSystemTests : IAsyncLifetime
             Assert.Equal(1, await db.AuditLogs.CountAsync(a => a.Action == AuditActions.ServiceReviewReportResolvedByAdmin));
             return 0;
         });
+    }
+
+    [Fact(DisplayName = "Rating by category: each category has its own count and average (average only from 3 reviews), a category never leaks into another, hidden reviews count nowhere, the list can be filtered by category")]
+    public async Task Categories_AreIndependent()
+    {
+        await ReviewAsync(5, "a", offering: _offering);
+        await ReviewAsync(4, "b", offering: _offering);
+        var hiddenLater = await ReviewAsync(1, "c", offering: _offering);
+        await ReviewAsync(3, "d", offering: _offering);
+        await ReviewAsync(2, "inspection", offering: _inspectionOffering);
+        var provider = await ProviderIdAsync();
+        var anonymous = _factory.CreateClient();
+
+        async Task<JsonElement> Summary() => await ReadJson(await anonymous.GetAsync($"/api/ServiceProviders/{provider}/reviews/summary"), HttpStatusCode.OK);
+        JsonElement Category(JsonElement summary, string name) =>
+            summary.GetProperty("categories").EnumerateArray().Single(c => c.GetProperty("category").GetString() == name);
+
+        var summary = await Summary();
+        Assert.Equal(5, summary.GetProperty("count").GetInt32());                         // the overall view still covers everything
+        var verification = Category(summary, "Verification");
+        Assert.Equal(4, verification.GetProperty("count").GetInt32());
+        Assert.Equal(13.0 / 4, verification.GetProperty("average").GetDouble(), 3);
+        var inspection = Category(summary, "Inspection");
+        Assert.Equal(1, inspection.GetProperty("count").GetInt32());
+        Assert.Equal(JsonValueKind.Null, inspection.GetProperty("average").ValueKind);    // one review is not an average
+        Assert.Equal(2, summary.GetProperty("categories").GetArrayLength());              // categories without reviews are absent
+
+        async Task<int[]> Ratings(string category) => (await ReadJson(await anonymous.GetAsync($"/api/ServiceProviders/{provider}/reviews?category={category}&sort=Highest"), HttpStatusCode.OK))
+            .EnumerateArray().Select(x => x.GetProperty("rating").GetInt32()).ToArray();
+        Assert.Equal(new[] { 5, 4, 3, 1 }, await Ratings("Verification"));
+        Assert.Equal(new[] { 2 }, await Ratings("Inspection"));
+        Assert.Empty(await Ratings("Legal"));
+
+        await ReadJson(await AdminClient.PutAsJsonAsync($"/api/admin/service-requests/reviews/{hiddenLater}/visibility",
+            new { hidden = true, reason = "abusive" }), HttpStatusCode.OK);
+        summary = await Summary();
+        verification = Category(summary, "Verification");
+        Assert.Equal(3, verification.GetProperty("count").GetInt32());
+        Assert.Equal(4.0, verification.GetProperty("average").GetDouble());               // (5+4+3)/3, the hidden 1-star is gone
+        Assert.Equal(1, Category(summary, "Inspection").GetProperty("count").GetInt32()); // untouched
+        Assert.Equal(new[] { 5, 4, 3 }, await Ratings("Verification"));
+    }
+
+    private async Task<Guid> ReviewByAsync(SeededUser user, int rating)
+    {
+        var property = await _factory.InScopeAsync(async services =>
+        {
+            var id = await _factory.SeedPropertyAsync(user.Id);
+            await services.GetRequiredService<AppDbContext>().Properties.Where(p => p.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.GovernorateId, _damascus).SetProperty(p => p.IsPublished, true));
+            return id;
+        });
+        var client = _factory.AuthedClient(user.AccessToken);
+        var created = await ReadJson(await client.PostAsJsonAsync("/api/ServiceRequests",
+            new { propertyId = property, serviceOfferingId = _offering, requesterNote = "check" }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/accept", new { providerNote = "ok" }), HttpStatusCode.OK);
+        await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/complete", new { }), HttpStatusCode.OK);
+        var review = await ReadJson(await client.PostAsJsonAsync($"/api/ServiceRequests/{id}/review", new { rating }), HttpStatusCode.Created);
+        return review.GetProperty("id").GetGuid();
+    }
+
+    [Fact(DisplayName = "Limits: reporting reviews and posting reviews have separate daily buckets, so neither can use up the other")]
+    public async Task ReportAndReviewLimits_AreSeparate()
+    {
+        var other = await _factory.SeedUserAsync("other-customer");
+        var otherClient = _factory.AuthedClient(other.AccessToken);
+
+        // The customer uses up every review slot (5 a day) ...
+        var customerReviews = new List<Guid>();
+        for (var i = 0; i < 5; i++) customerReviews.Add(await ReviewAsync(4, $"r{i}"));
+        var sixth = await CompletedAsync();
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await CustomerClient.PostAsJsonAsync($"/api/ServiceRequests/{sixth}/review", new { rating = 4 })).StatusCode);
+
+        // ... and can still report someone else's review.
+        var othersReview = await ReviewByAsync(other, 2);
+        Assert.Equal(HttpStatusCode.NoContent, (await CustomerClient.PostAsJsonAsync(
+            $"/api/ServiceProviders/reviews/{othersReview}/report", new { reason = "Spam" })).StatusCode);
+
+        // The other user uses up their report slots (5 attempts a day, on the customer's reviews) ...
+        var codes = new List<HttpStatusCode>();
+        foreach (var review in customerReviews.Concat(customerReviews.Take(1)))
+            codes.Add((await otherClient.PostAsJsonAsync($"/api/ServiceProviders/reviews/{review}/report", new { reason = "Spam" })).StatusCode);
+        Assert.Equal(5, codes.Count(c => c == HttpStatusCode.NoContent));
+        Assert.Equal(HttpStatusCode.TooManyRequests, codes[^1]);
+
+        // ... and can still rate: their review slots are untouched.
+        var next = await ReviewByAsync(other, 5);
+        Assert.NotEqual(Guid.Empty, next);
+    }
+
+    private async Task<int> NoticeCountAsync(Guid user, NotificationType type) => await _factory.InScopeAsync(async services =>
+        await services.GetRequiredService<AppDbContext>().Notifications.CountAsync(n => n.RecipientId == user && n.Type == type));
+
+    [Fact(DisplayName = "Notifications: starting a request tells the customer once, linked to that request, in their language; completing tells them once with the rating invitation; repeats and parallel taps never duplicate")]
+    public async Task StartAndCompleteNotifications_AreLinked_Localized_AndNotDuplicated()
+    {
+        await _factory.InScopeAsync(async services =>
+        {
+            await services.GetRequiredService<AppDbContext>().UserAccounts.Where(u => u.Id == _customer.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.PreferredLanguage, "de").SetProperty(u => u.PreferredLanguageSetAt, (DateTime?)DateTime.UtcNow));
+            return 0;
+        });
+        var id = await ScheduledAsync();
+        Assert.Equal(0, await NoticeCountAsync(_customer.Id, NotificationType.ServiceRequestStarted));
+
+        var taps = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ProviderClient.PutAsync($"/api/ServiceRequests/{id}/start", null)));
+        Assert.DoesNotContain(taps, r => (int)r.StatusCode >= 500);
+        Assert.Contains(taps, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.NotEqual(HttpStatusCode.OK, (await ProviderClient.PutAsync($"/api/ServiceRequests/{id}/start", null)).StatusCode);   // already in progress
+
+        var started = await _factory.InScopeAsync(async services => await services.GetRequiredService<AppDbContext>().Notifications
+            .Where(n => n.RecipientId == _customer.Id && n.Type == NotificationType.ServiceRequestStarted).ToListAsync());
+        var one = Assert.Single(started);
+        Assert.Equal(id, one.RelatedEntityId);
+        Assert.Contains("begonnen", one.Message);                                  // German, the customer's language
+        Assert.Equal(0, await NoticeCountAsync(_provider.Id, NotificationType.ServiceRequestStarted));   // never the provider
+
+        await ReadJson(await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/complete", new { }), HttpStatusCode.OK);
+        Assert.NotEqual(HttpStatusCode.OK, (await ProviderClient.PutAsJsonAsync($"/api/ServiceRequests/{id}/complete", new { })).StatusCode);
+        var completed = await _factory.InScopeAsync(async services => await services.GetRequiredService<AppDbContext>().Notifications
+            .Where(n => n.RecipientId == _customer.Id && n.Type == NotificationType.ServiceRequestCompleted).ToListAsync());
+        var done = Assert.Single(completed);
+        Assert.Equal(id, done.RelatedEntityId);
+        Assert.True(done.Message.Contains("bewerten"), done.Message);                                 // the rating invitation, in German
+    }
+
+    [Fact(DisplayName = "Notifications: a customer who switched the services category off is not notified of the start")]
+    public async Task StartNotification_RespectsPreferences()
+    {
+        await _factory.InScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            db.NotificationPreferences.Add(new HudhudNestApi.Domain.Notifications.Entities.NotificationPreference
+            {
+                UserId = _customer.Id,
+                MutedCategories = ["services"],
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        var id = await ScheduledAsync();
+        await ReadJson(await ProviderClient.PutAsync($"/api/ServiceRequests/{id}/start", null), HttpStatusCode.OK);
+        Assert.Equal(0, await NoticeCountAsync(_customer.Id, NotificationType.ServiceRequestStarted));
     }
 
     [Fact(DisplayName = "Authorization matrix: anonymous, a stranger and the wrong party never read or change someone else's request, and never get a 5xx")]

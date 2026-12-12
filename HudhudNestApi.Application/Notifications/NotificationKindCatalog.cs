@@ -82,6 +82,7 @@ public static class NotificationKindCatalog
         [NotificationType.ServiceRequestAccepted] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceRequestRejected] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceRequestScheduled] = new(Services, NotificationPriority.Normal, "service-request", false),
+        [NotificationType.ServiceRequestStarted] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceRequestCompleted] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceRequestCancelled] = new(Services, NotificationPriority.Normal, "service-request", false),
         [NotificationType.ServiceReviewAdded] = new(Services, NotificationPriority.Low, "service-request", false),

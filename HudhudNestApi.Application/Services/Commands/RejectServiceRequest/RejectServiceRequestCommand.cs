@@ -87,6 +87,7 @@ public sealed class RejectServiceRequestCommandHandler
                 propertyTitle: serviceRequest.Property?.Title ?? "-",
                 type: NotificationType.ServiceRequestRejected,
                 detail: NotificationText.Of(NotificationKeys.ServiceRejectedDetail, ("number", serviceRequest.RequestNumber), ("reason", request.Reason)),
+                relatedEntityId: serviceRequest.Id,
                 ct: ct);
         }
         catch (Exception ex)

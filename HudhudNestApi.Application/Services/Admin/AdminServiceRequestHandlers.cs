@@ -256,6 +256,7 @@ public sealed class AdminSetServiceRequestOutcomeCommandHandler
                 propertyTitle: r.Property?.Title ?? "-",
                 type: type,
                 detail: NotificationText.Of(key, ("number", r.RequestNumber)),
+                relatedEntityId: r.Id,
                 ct: ct);
         }
         catch (Exception ex)

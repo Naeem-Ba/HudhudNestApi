@@ -12,7 +12,8 @@ public sealed class ServiceReviewReportConfiguration : IEntityTypeConfiguration<
         builder.ToTable("ServiceReviewReports");
         builder.HasKey(r => r.Id);
 
-        builder.Property(r => r.Reason).IsRequired().HasMaxLength(500);
+        builder.Property(r => r.Reason).IsRequired().HasConversion<int>();
+        builder.Property(r => r.Note).HasMaxLength(500);
         builder.Property(r => r.ResolutionNote).HasMaxLength(500);
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
 

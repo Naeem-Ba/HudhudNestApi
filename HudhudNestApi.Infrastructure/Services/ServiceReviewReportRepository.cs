@@ -41,6 +41,7 @@ public sealed class ServiceReviewReportRepository : IServiceReviewReportReposito
                 First = reporter == null ? null : reporter.FirstName,
                 Last = reporter == null ? null : reporter.LastName,
                 report.Reason,
+                report.Note,
                 report.Status,
                 review.Rating,
                 review.Comment,
@@ -54,6 +55,6 @@ public sealed class ServiceReviewReportRepository : IServiceReviewReportReposito
         return rows.Select(x => new AdminServiceReviewReportDto(
             x.Id, x.ServiceReviewId, x.ServiceRequestId, x.ServiceProviderId,
             string.IsNullOrWhiteSpace(x.Name) ? $"{x.First} {x.Last}".Trim() : x.Name!,
-            x.Reason, x.Status.ToString(), x.Rating, x.Comment, x.IsHidden, x.CreatedAt, x.ResolvedAt, x.ResolutionNote)).ToList();
+            x.Reason.ToString(), x.Note, x.Status.ToString(), x.Rating, x.Comment, x.IsHidden, x.CreatedAt, x.ResolvedAt, x.ResolutionNote)).ToList();
     }
 }

@@ -82,9 +82,10 @@ public sealed class ServiceProvidersController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<ServiceReviewDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetReviews(
         Guid id, [FromQuery] int page = 1, [FromQuery] int pageSize = 10,
-        [FromQuery] ServiceReviewSort sort = ServiceReviewSort.Newest, CancellationToken ct = default)
+        [FromQuery] ServiceReviewSort sort = ServiceReviewSort.Newest, [FromQuery] ServiceCategory? category = null,
+        CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetProviderReviewsQuery(id, page, pageSize, sort), ct);
+        var result = await _mediator.Send(new GetProviderReviewsQuery(id, page, pageSize, sort, category), ct);
         return Ok(result);
     }
 
@@ -98,13 +99,13 @@ public sealed class ServiceProvidersController : ControllerBase
 
     /// <summary>Flags a visible review for an admin. Hides nothing by itself.</summary>
     [HttpPost("reviews/{reviewId:guid}/report")]
-    [EnableRateLimiting("reviews")]
+    [EnableRateLimiting("service-review-reports")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ReportReview(Guid reviewId, [FromBody] ReportServiceReviewRequest dto, CancellationToken ct)
     {
-        await _mediator.Send(new ReportServiceReviewCommand(reviewId, GetUserId(), dto.Reason), ct);
+        await _mediator.Send(new ReportServiceReviewCommand(reviewId, GetUserId(), dto.Reason, dto.Note), ct);
         return NoContent();
     }
 

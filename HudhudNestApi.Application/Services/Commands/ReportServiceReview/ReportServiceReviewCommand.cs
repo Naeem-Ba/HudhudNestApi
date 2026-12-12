@@ -12,7 +12,7 @@ namespace HudhudNestApi.Application.Services.Commands.ReportServiceReview;
 /// A signed-in user flags a visible review as abusive or false. It only queues the review for an admin: nothing
 /// becomes hidden by reports alone, so reports cannot be used to remove a rating.
 /// </summary>
-public sealed record ReportServiceReviewCommand(Guid ReviewId, Guid ReporterId, string? Reason) : IRequest<Guid>;
+public sealed record ReportServiceReviewCommand(Guid ReviewId, Guid ReporterId, ServiceReviewReportReason? Reason, string? Note) : IRequest<Guid>;
 
 public sealed class ReportServiceReviewCommandValidator : AbstractValidator<ReportServiceReviewCommand>
 {
@@ -20,8 +20,11 @@ public sealed class ReportServiceReviewCommandValidator : AbstractValidator<Repo
     {
         RuleFor(x => x.ReviewId).NotEmpty();
         RuleFor(x => x.ReporterId).NotEmpty();
-        RuleFor(x => x.Reason).NotEmpty().WithMessage("سبب البلاغ مطلوب.")
-            .MaximumLength(500).NoNulCharacters();
+        RuleFor(x => x.Reason).NotNull().WithMessage("سبب البلاغ مطلوب.")
+            .IsInEnum().WithMessage("سبب البلاغ غير صالح.");
+        RuleFor(x => x.Note).MaximumLength(500).NoNulCharacters();
+        RuleFor(x => x.Note).NotEmpty().WithMessage("اكتب تفاصيل البلاغ عند اختيار «أخرى».")
+            .When(x => x.Reason == ServiceReviewReportReason.Other);
     }
 }
 
@@ -53,7 +56,7 @@ public sealed class ReportServiceReviewCommandHandler : IRequestHandler<ReportSe
         if (await _reports.ExistsAsync(review.Id, request.ReporterId, ct))
             throw new ConflictException("سبق أن أبلغت عن هذا التقييم.");
 
-        var report = ServiceReviewReport.Create(review.Id, request.ReporterId, request.Reason!, DateTime.UtcNow);
+        var report = ServiceReviewReport.Create(review.Id, request.ReporterId, request.Reason!.Value, request.Note, DateTime.UtcNow);
         await _reports.AddAsync(report, ct);
         await _uow.SaveChangesAsync(ct);
         return report.Id;

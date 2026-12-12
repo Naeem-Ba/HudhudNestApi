@@ -12,6 +12,18 @@ public enum ServiceReviewReportStatus
     ReviewHidden = 2,
 }
 
+/// <summary>Why a review was reported: a fixed list so the admin queue can be sorted and counted. The free-text note is optional.</summary>
+public enum ServiceReviewReportReason
+{
+    Abusive = 0,
+    /// <summary>Not a real customer, or describes something that did not happen.</summary>
+    FalseOrNotACustomer = 1,
+    Spam = 2,
+    PersonalInformation = 3,
+    /// <summary>Anything else; a note is then required.</summary>
+    Other = 4,
+}
+
 /// <summary>
 /// "This review is abusive or false", filed by a signed-in user (usually the reviewed provider). Filing a report
 /// changes nothing public: only an admin hides a review, with a reason and an audit entry. One report per
@@ -23,24 +35,30 @@ public sealed class ServiceReviewReport : BaseEntity
 
     public Guid ServiceReviewId { get; private set; }
     public Guid ReporterId { get; private set; }
-    public string Reason { get; private set; } = string.Empty;
+    public ServiceReviewReportReason Reason { get; private set; }
+    /// <summary>Optional detail from the reporter (required only for <see cref="ServiceReviewReportReason.Other"/>).</summary>
+    public string? Note { get; private set; }
     public ServiceReviewReportStatus Status { get; private set; } = ServiceReviewReportStatus.Open;
     public Guid? ResolvedByUserId { get; private set; }
     public DateTime? ResolvedAt { get; private set; }
     public string? ResolutionNote { get; private set; }
 
-    public static ServiceReviewReport Create(Guid serviceReviewId, Guid reporterId, string reason, DateTime utcNow)
+    public static ServiceReviewReport Create(
+        Guid serviceReviewId, Guid reporterId, ServiceReviewReportReason reason, string? note, DateTime utcNow)
     {
         if (serviceReviewId == Guid.Empty || reporterId == Guid.Empty)
             throw new DomainException("بيانات البلاغ غير مكتملة.");
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new DomainException("سبب البلاغ مطلوب.");
+        if (!Enum.IsDefined(reason))
+            throw new DomainException("سبب البلاغ غير صالح.");
+        if (reason == ServiceReviewReportReason.Other && string.IsNullOrWhiteSpace(note))
+            throw new DomainException("اكتب تفاصيل البلاغ عند اختيار «أخرى».");
 
         return new ServiceReviewReport
         {
             ServiceReviewId = serviceReviewId,
             ReporterId = reporterId,
-            Reason = reason.Trim(),
+            Reason = reason,
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             CreatedAt = utcNow,
             UpdatedAt = utcNow,
         };

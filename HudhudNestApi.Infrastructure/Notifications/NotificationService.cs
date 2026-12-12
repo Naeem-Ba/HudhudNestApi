@@ -117,8 +117,13 @@ public sealed class NotificationService : INotificationService
             ("title", NameOr(propertyTitle, "generic.property")),
             ("detail", detail ?? NotificationText.Empty));
 
+        // A service request starts once and completes once: a retry or a parallel double submit must not notify twice.
+        var dedupeKey = relatedEntityId is not null && type is NotificationType.ServiceRequestStarted or NotificationType.ServiceRequestCompleted
+            ? $"svc:{(int)type}:{relatedEntityId:N}"
+            : null;
+
         await PersistAndPushAsync(
-            New(recipientId, type, message, propertyId: propertyId, relatedEntityId: relatedEntityId),
+            New(recipientId, type, message, propertyId: propertyId, relatedEntityId: relatedEntityId, dedupeKey: dedupeKey),
             ct);
 
         _logger.LogInformation(

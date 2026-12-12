@@ -104,6 +104,7 @@ public sealed class AcceptServiceRequestCommandHandler
                 propertyTitle: serviceRequest.Property?.Title ?? "-",
                 type: NotificationType.ServiceRequestAccepted,
                 detail: NotificationText.Of(NotificationKeys.ServiceAcceptedDetail, ("number", serviceRequest.RequestNumber), ("provider", provider.DisplayName)),
+                relatedEntityId: serviceRequest.Id,
                 ct: ct);
         }
         catch (Exception ex)

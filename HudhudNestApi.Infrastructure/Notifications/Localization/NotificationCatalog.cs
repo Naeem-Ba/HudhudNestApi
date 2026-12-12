@@ -252,6 +252,10 @@ public static partial class NotificationCatalog
             "تمت جدولة طلبك ({number}) بتاريخ {at}.",
             "Your request ({number}) was scheduled for {at}.",
             "Ihre Anfrage ({number}) wurde für den {at} terminiert."),
+        ["service.detail.started"] = new(
+            "بدأ المزوّد تنفيذ طلبك ({number}). ستصلك رسالة عند اكتماله.",
+            "The provider has started working on your request ({number}). You will be notified when it is completed.",
+            "Der Anbieter hat mit der Bearbeitung Ihrer Anfrage ({number}) begonnen. Sie werden benachrichtigt, sobald sie abgeschlossen ist."),
         ["service.detail.completed"] = new(
             "أعلن المزوّد إتمام طلبك ({number}). أكّد لنا إن كانت الخدمة قد تمّت فعلًا، ثم قيّمها.",
             "The provider marked your request ({number}) as completed. Please confirm it was done, then rate the service.",

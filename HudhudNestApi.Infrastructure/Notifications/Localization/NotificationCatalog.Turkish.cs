@@ -77,6 +77,7 @@ public static partial class NotificationCatalog
         ["service.detail.accepted"] = "Talebiniz ({number}) {provider} tarafından kabul edildi.",
         ["service.detail.rejected"] = "Talebiniz ({number}) reddedildi: {reason}",
         ["service.detail.scheduled"] = "Talebiniz ({number}) {at} için planlandı.",
+        ["service.detail.started"] = "Sağlayıcı talebiniz ({number}) üzerinde çalışmaya başladı. Tamamlandığında bilgilendirileceksiniz.",
         ["service.detail.completed"] = "Sağlayıcı talebinizi ({number}) tamamlandı olarak işaretledi. Lütfen yapıldığını onaylayın, ardından hizmeti puanlayın.",
         ["service.detail.not_completed"] = "Sağlayıcı talebinizi ({number}) tamamlanmadı olarak işaretledi. Lütfen nedenini kendi tarafınızdan bildirin; hizmetleri geliştirmemize yardımcı olur.",
         ["service.detail.inquiry"] = "'{title}' mülkü için hizmetiniz hakkında yeni bir soru ({number}). Talepler sayfasından yanıtlayın.",

@@ -10,7 +10,8 @@ public interface IServiceReviewRepository
 
     Task<IReadOnlyList<ServiceReview>> GetByProviderIdAsync(
         Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default,
-        DTOs.ServiceReviewSort sort = DTOs.ServiceReviewSort.Newest);
+        DTOs.ServiceReviewSort sort = DTOs.ServiceReviewSort.Newest,
+        Domain.Services.Enums.ServiceCategory? category = null);
 
     /// <summary>Average, count, star distribution and criteria averages over the visible reviews.</summary>
     Task<DTOs.ServiceReviewSummaryDto> GetSummaryAsync(Guid serviceProviderId, CancellationToken ct = default);
