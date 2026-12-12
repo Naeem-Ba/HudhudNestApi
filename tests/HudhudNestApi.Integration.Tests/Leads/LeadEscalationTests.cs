@@ -89,7 +89,9 @@ public sealed class LeadEscalationTests : LeadTestBase
         Assert.NotNull(lead.ResponseTargetAt);
         var calendar = await Factory.InScopeAsync(s => Task.FromResult(s.GetRequiredService<LeadWorkingCalendar>()));
         Assert.Equal(calendar.AddWorkingDays(lead.CreatedAt, 5), lead.ResponseTargetAt);
-        Assert.True(lead.ResponseTargetAt > lead.CreatedAt.AddDays(5));   // weekends are skipped, so never earlier than five days
+        // Weekends are skipped, so the target is never earlier than five calendar days. It equals exactly five days when the lead
+        // arrives on a Saturday (Sunday..Thursday are the five working days), hence >= and not >.
+        Assert.True(lead.ResponseTargetAt >= lead.CreatedAt.AddDays(5));
     }
 
     [Fact]

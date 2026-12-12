@@ -126,6 +126,7 @@ public static class AuditActions
     public const string ServiceRequestOutcomeSetByAdmin = "ServiceRequestOutcomeSetByAdmin";
     public const string ServiceReviewHiddenByAdmin = "ServiceReviewHiddenByAdmin";
     public const string ServiceReviewUnhiddenByAdmin = "ServiceReviewUnhiddenByAdmin";
+    public const string ServiceReviewReportResolvedByAdmin = "ServiceReviewReportResolvedByAdmin";
 
     // -- Admin dashboard: listing reports (moderation) --------------------
     // One row per admin decision on a report. Listing take-down/restore from a report also writes

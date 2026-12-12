@@ -55,6 +55,9 @@ public sealed class AddServiceReviewCommandHandler
         if (serviceRequest.RequesterId != request.ReviewerId)
             throw new ForbiddenException("لا يمكنك تقييم طلب خدمة لم تُقدّمه أنت.");
 
+        if (serviceRequest.ServiceProvider?.UserId == request.ReviewerId)
+            throw new ForbiddenException("لا يمكن لمزوّد الخدمة تقييم نفسه.");
+
         if (serviceRequest.Status != ServiceRequestStatus.Completed)
         {
             throw new DomainException(
@@ -75,7 +78,9 @@ public sealed class AddServiceReviewCommandHandler
 
         var review = ServiceReview.Create(
             serviceRequest.Id, serviceRequest.ServiceProviderId, request.ReviewerId,
-            request.Rating, request.Comment, now);
+            request.Rating, request.Comment, now,
+            request.QualityRating, request.PunctualityRating, request.ProfessionalismRating,
+            request.ValueRating, request.ResponsivenessRating);
 
         await _reviews.AddAsync(review, ct);
 

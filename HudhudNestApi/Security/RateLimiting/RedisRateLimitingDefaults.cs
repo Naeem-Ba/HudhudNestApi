@@ -58,6 +58,8 @@ internal static class RedisRateLimitingDefaults
             ["ai-read"] = Policy(60, TimeSpan.FromMinutes(1)),
             ["visits"] = Policy(10, TimeSpan.FromHours(1)),
             ["reviews"] = Policy(5, TimeSpan.FromHours(24)),
+            // Reporting a service review has its own bucket: sharing "reviews" let five reports block the user's own ratings (and vice versa).
+            ["service-review-reports"] = Policy(5, TimeSpan.FromHours(24)),
             ["service-requests"] = Policy(10, TimeSpan.FromHours(1)),
             ["service-request-documents"] = Policy(20, TimeSpan.FromHours(1)),
             // Messages inside a service request: a negotiation, not a chat room.

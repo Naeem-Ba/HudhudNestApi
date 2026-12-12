@@ -42,7 +42,12 @@ public sealed class ServiceReviewConfiguration : IEntityTypeConfiguration<Servic
             .HasForeignKey(r => r.ReviewerId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.ToTable(t => t.HasCheckConstraint("CK_ServiceReviews_Rating", "\"Rating\" BETWEEN 1 AND 5"));
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_ServiceReviews_Rating", "\"Rating\" BETWEEN 1 AND 5");
+            foreach (var column in new[] { "QualityRating", "PunctualityRating", "ProfessionalismRating", "ValueRating", "ResponsivenessRating" })
+                t.HasCheckConstraint($"CK_ServiceReviews_{column}", $"\"{column}\" IS NULL OR \"{column}\" BETWEEN 1 AND 5");
+        });
 
         builder.HasQueryFilter(r => !r.IsDeleted);
     }

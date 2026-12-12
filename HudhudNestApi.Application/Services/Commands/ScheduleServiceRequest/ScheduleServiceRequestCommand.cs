@@ -90,6 +90,7 @@ public sealed class ScheduleServiceRequestCommandHandler
                 propertyTitle: serviceRequest.Property?.Title ?? "-",
                 type: NotificationType.ServiceRequestScheduled,
                 detail: NotificationText.Of(NotificationKeys.ServiceScheduledDetail, ("number", serviceRequest.RequestNumber), ("at", request.ScheduledAt.ToString("yyyy-MM-dd HH:mm"))),
+                relatedEntityId: serviceRequest.Id,
                 ct: ct);
         }
         catch (Exception ex)

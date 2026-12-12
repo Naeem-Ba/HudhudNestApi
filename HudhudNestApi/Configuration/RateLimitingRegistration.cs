@@ -406,6 +406,18 @@ public static class RateLimitingRegistration
                         QueueLimit = 0
                     }));
 
+            // Reporting a service review: same strictness as "reviews" (5 per 24 hours) but its own bucket.
+            options.AddPolicy("service-review-reports", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: GetClientRateLimitPartitionKey(httpContext),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromHours(24),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
             // Short-Stay Accommodation — same cadence as "visits", the closest existing
             // equivalent (one user-initiated request-creation flow against a limited resource).
             options.AddPolicy("shortstay-booking", httpContext =>

@@ -28,6 +28,7 @@ public static class NotificationKeys
     public const string ServiceAcceptedDetail = "service.detail.accepted";
     public const string ServiceRejectedDetail = "service.detail.rejected";
     public const string ServiceScheduledDetail = "service.detail.scheduled";
+    public const string ServiceStartedDetail = "service.detail.started";
     public const string ServiceCompletedDetail = "service.detail.completed";
     public const string ServiceCancelledDetail = "service.detail.cancelled";
     public const string ServiceReviewAddedDetail = "service.detail.review_added";

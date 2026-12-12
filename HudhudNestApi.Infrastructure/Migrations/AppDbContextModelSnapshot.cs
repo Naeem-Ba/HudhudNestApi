@@ -7610,7 +7610,19 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<int?>("ProfessionalismRating")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("PunctualityRating")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QualityRating")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ResponsivenessRating")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("ReviewerId")
@@ -7625,6 +7637,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<int?>("ValueRating")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ReviewerId");
@@ -7638,8 +7653,78 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.ToTable("ServiceReviews", null, t =>
                         {
+                            t.HasCheckConstraint("CK_ServiceReviews_ProfessionalismRating", "\"ProfessionalismRating\" IS NULL OR \"ProfessionalismRating\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ServiceReviews_PunctualityRating", "\"PunctualityRating\" IS NULL OR \"PunctualityRating\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ServiceReviews_QualityRating", "\"QualityRating\" IS NULL OR \"QualityRating\" BETWEEN 1 AND 5");
+
                             t.HasCheckConstraint("CK_ServiceReviews_Rating", "\"Rating\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ServiceReviews_ResponsivenessRating", "\"ResponsivenessRating\" IS NULL OR \"ResponsivenessRating\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ServiceReviews_ValueRating", "\"ValueRating\" IS NULL OR \"ValueRating\" BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Services.Entities.ServiceReviewReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResolutionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ServiceReviewId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReporterId");
+
+                    b.HasIndex("ServiceReviewId", "ReporterId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ServiceReviewReports_Review_Reporter")
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("ServiceReviewReports", (string)null);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.AccommodationType", b =>
@@ -11448,6 +11533,21 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceRequest", null)
                         .WithMany()
                         .HasForeignKey("ServiceRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Services.Entities.ServiceReviewReport", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceReview", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceReviewId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

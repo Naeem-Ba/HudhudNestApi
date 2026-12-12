@@ -79,6 +79,10 @@ public sealed class CreateServiceRequestCommandHandler
         if (!provider.IsActive)
             throw new ConflictException("مزوّد هذه الخدمة غير نشط حالياً.");
 
+        // A provider cannot order from, and therefore never rate, themselves.
+        if (provider.UserId == request.RequesterId)
+            throw new ConflictException("لا يمكنك طلب خدمة من ملفك الشخصي كمزوّد.");
+
         if (!provider.IsApprovedFor(offering.Category))
             throw new ConflictException("هذه الخدمة غير متاحة حالياً.");
 

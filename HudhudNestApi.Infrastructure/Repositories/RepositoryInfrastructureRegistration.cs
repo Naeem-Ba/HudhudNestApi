@@ -178,6 +178,7 @@ internal static class RepositoryInfrastructureRegistration
         services.AddScoped<IServiceRequestRepository, ServiceRequestRepository>();
         services.AddScoped<IServiceRequestStatusHistoryRepository, ServiceRequestStatusHistoryRepository>();
         services.AddScoped<IServiceReviewRepository, ServiceReviewRepository>();
+        services.AddScoped<IServiceReviewReportRepository, ServiceReviewReportRepository>();
         services.AddScoped<IServiceRequestAdminRepository, ServiceRequestAdminRepository>();
         services.AddScoped<IServiceRequestDocumentRepository, ServiceRequestDocumentRepository>();
         services.AddScoped<IServiceRequestMessageRepository, ServiceRequestMessageRepository>();
