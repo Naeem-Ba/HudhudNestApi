@@ -37,6 +37,10 @@ public sealed class ApiRobotsHeaderTests : IAsyncLifetime
     [InlineData("/health/live", HttpStatusCode.OK)]
     [InlineData("/api/properties?pageSize=1", HttpStatusCode.OK)]
     [InlineData("/api/properties/00000000-0000-0000-0000-000000000000", HttpStatusCode.NotFound)]
+    // A validation failure goes through ExceptionHandlingMiddleware, which rewrites the body: the header must survive it.
+    [InlineData("/api/properties/geo-search?radiusKm=5", HttpStatusCode.UnprocessableEntity)]
+    // The robots.txt of this host answers 401 (authorization fallback) and the header still says noindex.
+    [InlineData("/robots.txt", HttpStatusCode.Unauthorized)]
     // An unknown /api route answers 401 today (authorization fallback); that is a separate issue, not changed here.
     [InlineData("/api/this-route-does-not-exist", HttpStatusCode.Unauthorized)]
     public async Task Get_Responses_Carry_Noindex(string path, HttpStatusCode expected)
