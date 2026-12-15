@@ -28,7 +28,8 @@ public static class PropertyMapper
     /// asOfUtc is injectable so the featured window can be evaluated at a fixed instant in
     /// tests, and so a whole page of results is mapped against one clock reading.
     /// </summary>
-    /// <param name="revealExactLocation">True only for the owner's and admins' management views.</param>
+    /// <param name="revealExactLocation">True only for the owner's and admins' management views. It also decides the
+    /// owner's name: management views carry the full name, every public view the public name (S-10).</param>
     public static PropertyDto ToDto(Property p, DateTime? asOfUtc = null, bool revealExactLocation = false, bool includeVideo = false)
     {
         var dto = Map(p, asOfUtc);
@@ -38,7 +39,13 @@ public static class PropertyMapper
         {
             dto.HideExactLocation = p.HideExactLocation;
         }
-        else if (p.HideExactLocation)
+        else
+        {
+            // S-10: the PUBLIC name only (display name, else first name + initial), never the full legal name.
+            dto.OwnerName = p.Owner is not null ? p.Owner.GetPublicName() : string.Empty;
+        }
+
+        if (!revealExactLocation && p.HidesExactLocationFromPublic)
         {
             dto.Latitude = LocationPrivacy.Approximate(p.Latitude);
             dto.Longitude = LocationPrivacy.Approximate(p.Longitude);

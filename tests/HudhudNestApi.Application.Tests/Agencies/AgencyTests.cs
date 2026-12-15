@@ -402,6 +402,29 @@ public sealed class AgencyTests
     }
 
     [Fact]
+    public async Task GetAgencyBySlug_PublicDto_HasNoLicenseNumber_AndNoFullLegalNames()
+    {
+        // S-10 (SEO/AI audit 2026-12-15): the anonymous, cacheable agency page must not carry the unverified,
+        // free-text licence number nor a member's full legal name. The owner/admin views are unaffected.
+        var owner = UserAccount.Create(Guid.NewGuid(), "Ahmad", "Mansour", DateTime.UtcNow);
+        var agency = BuildAgency(owner.Id);
+        agency.SetLicenseNumber("0991234567", DateTime.UtcNow);
+
+        var repo = new Mock<IAgencyRepository>();
+        repo.Setup(x => x.GetBySlugAsync(agency.Slug, It.IsAny<CancellationToken>())).ReturnsAsync(agency);
+        repo.Setup(x => x.GetMembersAsync(agency.Id, It.IsAny<CancellationToken>())).ReturnsAsync([owner]);
+        var handler = new GetAgencyBySlugQueryHandler(repo.Object, Mock.Of<HudhudNestApi.Application.Agencies.Directory.IAgencyDirectoryReader>());
+
+        var dto = await handler.Handle(new GetAgencyBySlugQuery(agency.Slug), CancellationToken.None);
+
+        Assert.Null(dto.LicenseNumber);
+        Assert.Equal("Ahmad M.", Assert.Single(dto.Members).DisplayName);
+        var json = System.Text.Json.JsonSerializer.Serialize(dto);
+        Assert.DoesNotContain("0991234567", json);
+        Assert.DoesNotContain("Mansour", json);
+    }
+
+    [Fact]
     public async Task GetAgencyBySlug_WithAMalformedSlug_IsNotFound_NotBadRequest()
     {
         // RELEASE-BLOCKERS-AR.md B-12: a slug with nothing normalizable (e.g. "---") used to

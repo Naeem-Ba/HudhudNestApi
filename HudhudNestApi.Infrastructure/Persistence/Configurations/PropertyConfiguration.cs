@@ -175,6 +175,8 @@ public sealed class PropertyConfiguration : IEntityTypeConfiguration<Property>
             .HasMaxLength(20);
 
         // -- Relationships -------------------------------------
+        builder.Ignore(p => p.HidesExactLocationFromPublic);
+
         builder.HasOne(p => p.Owner)
             .WithMany()
             .HasForeignKey(p => p.OwnerId)

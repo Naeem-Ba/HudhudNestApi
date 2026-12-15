@@ -187,7 +187,7 @@ SELECT
         p."PostalCode",
         p."Latitude",
         p."Longitude",
-        p."HideExactLocation",
+        (p."HideExactLocation" OR p."AgencyId" IS NULL) AS "HideExactLocation",
         p."ListingType",
         p."Status",
         p."ColdRent",
@@ -207,7 +207,13 @@ SELECT
             AND p."FeaturedUntil" > now()
         ) AS "IsFeatured",
         p."FeaturedUntil",
-        trim(coalesce(ua."FirstName", '') || ' ' || coalesce(ua."LastName", '')) AS "OwnerName",
+        -- Public display name only (never the full legal name): DisplayName, else "First L.".
+        CASE
+            WHEN NULLIF(trim(coalesce(ua."DisplayName", '')), '') IS NOT NULL THEN trim(ua."DisplayName")
+            WHEN NULLIF(trim(coalesce(ua."LastName", '')), '') IS NOT NULL
+                THEN trim(coalesce(ua."FirstName", '')) || ' ' || left(trim(ua."LastName"), 1) || '.'
+            ELSE trim(coalesce(ua."FirstName", ''))
+        END AS "OwnerName",
         main_image."Url" AS "MainImageUrl",
         ST_Distance(
             p."GeoLocation",
