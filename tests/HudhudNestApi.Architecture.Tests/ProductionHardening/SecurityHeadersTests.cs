@@ -25,6 +25,7 @@ public sealed class SecurityHeadersTests
         Assert.Contains("Content-Security-Policy", source);
         Assert.Contains("Referrer-Policy", source);
         Assert.Contains("Permissions-Policy", source);
+        Assert.Contains("X-Robots-Tag", source);
     }
 
     private static string FindRepositoryRoot()
