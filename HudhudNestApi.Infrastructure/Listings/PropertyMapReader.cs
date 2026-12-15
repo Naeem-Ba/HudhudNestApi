@@ -40,9 +40,9 @@ public sealed class PropertyMapReader : IPropertyMapReader
         {
             p.Id,
             p.Title,
-            Lat = p.HideExactLocation ? Math.Floor(p.Latitude!.Value / Cell) * Cell + HalfCell : p.Latitude!.Value,
-            Lng = p.HideExactLocation ? Math.Floor(p.Longitude!.Value / Cell) * Cell + HalfCell : p.Longitude!.Value,
-            p.HideExactLocation,
+            Lat = (p.HideExactLocation || p.AgencyId == null) ? Math.Floor(p.Latitude!.Value / Cell) * Cell + HalfCell : p.Latitude!.Value,
+            Lng = (p.HideExactLocation || p.AgencyId == null) ? Math.Floor(p.Longitude!.Value / Cell) * Cell + HalfCell : p.Longitude!.Value,
+            HideExactLocation = p.HideExactLocation || p.AgencyId == null,
             p.ListingType,
             p.PurchasePrice,
             Rent = p.ColdRent ?? p.WarmRent,

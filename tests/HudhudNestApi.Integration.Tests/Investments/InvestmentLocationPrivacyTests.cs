@@ -29,7 +29,7 @@ public sealed class InvestmentLocationPrivacyTests : IClassFixture<InvestmentApi
     public Task InitializeAsync() => _factory.PrepareDatabaseAsync();
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private Task<Guid> SeedPropertyAsync(Guid ownerId, bool hideExactLocation) =>
+    private Task<Guid> SeedPropertyAsync(Guid ownerId, bool hideExactLocation, bool office = true) =>
         _factory.InScopeAsync(async services =>
         {
             var db = services.GetRequiredService<AppDbContext>();
@@ -37,6 +37,15 @@ public sealed class InvestmentLocationPrivacyTests : IClassFixture<InvestmentApi
             property.Latitude = ExactLat;
             property.Longitude = ExactLng;
             property.HideExactLocation = hideExactLocation;
+            // S-10: only an office listing may keep its exact spot public; an individual's never does.
+            if (office)
+            {
+                var slug = $"loc-{Guid.NewGuid():N}"[..16];
+                var agency = HudhudNestApi.Domain.Agencies.Entities.Agency.Create($"Loc {slug}", slug, ownerId, "SY", DateTime.UtcNow);
+                db.Agencies.Add(agency);
+                await db.SaveChangesAsync();
+                property.SetAgency(agency.Id);
+            }
             db.Properties.Add(property);
             await db.SaveChangesAsync();
             return property.Id;
@@ -78,6 +87,19 @@ public sealed class InvestmentLocationPrivacyTests : IClassFixture<InvestmentApi
 
         Assert.Equal(ExactLat, lat);
         Assert.Equal(ExactLng, lng);
+    }
+
+    [Fact(DisplayName = "Individual's property without the hide flag: the public investment detail is approximate too (S-10)")]
+    public async Task IndividualProperty_PublicDetail_IsApproximate()
+    {
+        var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
+        var propertyId = await SeedPropertyAsync(admin.Id, hideExactLocation: false, office: false);
+        var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Published);
+
+        var response = await _factory.AuthedClient().GetAsync($"/api/investments/projects/{projectId}");
+        var (lat, lng) = ReadCoordinates(await response.Content.ReadAsStringAsync());
+        Assert.Equal(LocationPrivacy.Approximate(ExactLat), lat);
+        Assert.Equal(LocationPrivacy.Approximate(ExactLng), lng);
     }
 
     [Fact(DisplayName = "Hidden exact location: the admin review still shows the exact pin")]

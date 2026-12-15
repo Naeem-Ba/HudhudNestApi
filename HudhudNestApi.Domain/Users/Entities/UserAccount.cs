@@ -25,6 +25,26 @@ public sealed class UserAccount
 
     public string? DisplayName { get; private set; }
 
+    /// <summary>
+    /// The name shown to the PUBLIC (listing pages, public lists, anything an anonymous visitor, a crawler or a share
+    /// preview can read). The display name the user chose when there is one; otherwise the first name and the initial of
+    /// the last name ("Ahmad M."), never the full legal name. Nothing is invented: a user with no names at all gets an
+    /// empty string. Owners, members and admins keep seeing the full name in their own views.
+    /// </summary>
+    public string GetPublicName()
+    {
+        if (!string.IsNullOrWhiteSpace(DisplayName))
+            return DisplayName.Trim();
+
+        var first = FirstName?.Trim() ?? string.Empty;
+        var last = LastName?.Trim() ?? string.Empty;
+        if (last.Length == 0)
+            return first;
+        // Take the first text element so a surrogate pair or a combining sequence is not cut in half.
+        var initial = new System.Globalization.StringInfo(last).SubstringByTextElements(0, 1);
+        return first.Length == 0 ? initial + "." : $"{first} {initial}.";
+    }
+
     public string? TaxNumber { get; private set; }
 
     public string? ProfileImageUrl { get; private set; }

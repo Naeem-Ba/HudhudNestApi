@@ -74,8 +74,21 @@ public sealed class GetAgencyBySlugQueryHandler
 
         var branches = await _directory.GetBranchesAsync(agency.Id, cancellationToken);
 
-        return AgencyMapper.ToDto(agency, publicMembers, members.Count, listingCounts) with
+        // Privacy hardening (SEO/AI audit S-10, 2026-12-15): this endpoint is anonymous and cached, so
+        // it must not carry the unverified licence number (it is typed freely by the office and was
+        // seen holding a phone number) nor a member's legal full name. Both stay available through
+        // the authenticated owner/admin views (GetMyAgency, admin lists), which do not use this handler.
+        // ContactEmail/ContactPhone stay: they are the office's deliberately published contact channel.
+        var dto = AgencyMapper.ToDto(agency, publicMembers, members.Count, listingCounts);
+        return dto with
         {
+            LicenseNumber = null,
+            Members = publicMembers
+                .Select(member => AgencyMapper.ToMemberDto(member, agency.OwnerUserId) with
+                {
+                    DisplayName = member.GetPublicName(),
+                })
+                .ToList(),
             Branches = branches,
             IsFoundingOffice = await _directory.IsFoundingOfficeAsync(agency.Id, cancellationToken),
         };

@@ -73,7 +73,7 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         // protection here as on every other public output (the exact pin stays on the admin view).
         var hideExactLocation = await _db.Properties.AsNoTracking()
             .Where(p => p.Id == details.PropertyId)
-            .Select(p => p.HideExactLocation)
+            .Select(p => p.HideExactLocation || p.AgencyId == null)
             .FirstOrDefaultAsync(ct);
 
         return hideExactLocation

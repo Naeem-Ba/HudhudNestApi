@@ -42,6 +42,20 @@ public class Property : AuditableEntity
     /// </summary>
     public bool HideExactLocation { get; set; }
 
+    /// <summary>
+    /// SEO/privacy audit 2026-12-15 (S-10): whether the PUBLIC (anonymous, indexable, shareable) views must show
+    /// an approximate point and no street. True when the owner asked for it, and always for an individual's
+    /// listing (no <see cref="AgencyId"/>): there is no stored, explicit "publish my exact spot" consent, and the
+    /// form's checkbox defaults to off, so an unchecked box cannot be read as consent. An office lists on behalf of a
+    /// business and keeps deciding through <see cref="HideExactLocation"/>. The owner and admins still see the exact
+    /// pin. Every public reader goes through this rule (or <see cref="HidesExactLocationFromPublicExpression"/> in SQL).
+    /// </summary>
+    public bool HidesExactLocationFromPublic => HideExactLocation || AgencyId == null;
+
+    /// <summary>The same rule as <see cref="HidesExactLocationFromPublic"/>, translatable to SQL for query projections.</summary>
+    public static readonly System.Linq.Expressions.Expression<Func<Property, bool>> HidesExactLocationFromPublicExpression =
+        p => p.HideExactLocation || p.AgencyId == null;
+
     // -- Listing Type -------------------------------------------
     // Replaces two nullable booleans (ZumMieten / ZumKaufen)
     // Enum prevents the invalid state: ForRent=false & ForSale=false

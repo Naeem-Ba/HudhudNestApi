@@ -119,6 +119,19 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>S-10: only an office listing may show its street publicly; an individual's street is never served.</summary>
+    private async Task AttachToOfficeAsync(Guid id)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var slug = $"tr-{Guid.NewGuid():N}"[..14];
+        var office = HudhudNestApi.Domain.Agencies.Entities.Agency.Create($"Office {slug}", slug, _ownerId, "SY", DateTime.UtcNow);
+        db.Agencies.Add(office);
+        var property = await db.Properties.SingleAsync(p => p.Id == id);
+        property.SetAgency(office.Id);
+        await db.SaveChangesAsync();
+    }
+
     private async Task<List<ListingTranslation>> RowsAsync(Guid? id = null)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -457,6 +470,7 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
     public async Task Street_IsTranslatedWithTheOtherFields()
     {
         var id = await SeedAsync();
+        await AttachToOfficeAsync(id);
         await EditAsync(id, p => p.Street = "شارع بغداد");
 
         var dto = await EnsureAsync(id, "en");
@@ -468,6 +482,19 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
 
         Assert.Equal("[en] شارع بغداد", (await EnsureAsync(id, "en"))!.Street.Text);
         Assert.Equal(1, _provider.Calls);
+    }
+
+    [Fact(DisplayName = "An individual's listing never exposes or translates the street, even without the hide flag (S-10)")]
+    public async Task Street_IsNeverServedForAnIndividualListing()
+    {
+        var id = await SeedAsync();
+        await EditAsync(id, p => { p.Street = "شارع بغداد"; p.HideExactLocation = false; });
+
+        var dto = await EnsureAsync(id, "en");
+
+        Assert.Equal("empty", dto!.Street.State);
+        Assert.Null(dto.Street.Text);
+        Assert.DoesNotContain(_provider.Log, c => c.Texts.Contains("شارع بغداد"));
     }
 
     [Fact(DisplayName = "A hidden exact location never exposes or translates the street")]
@@ -488,6 +515,7 @@ public sealed class ListingTranslationPostgresTests : IAsyncLifetime
     public async Task Street_EditInvalidatesOnlyTheStreet()
     {
         var id = await SeedAsync();
+        await AttachToOfficeAsync(id);
         await EditAsync(id, p => p.Street = "شارع بغداد");
         await EnsureAsync(id, "en");
         await EditAsync(id, p => p.Street = "شارع الحمرا");

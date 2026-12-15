@@ -187,7 +187,7 @@ SELECT
         p."PostalCode",
         p."Latitude",
         p."Longitude",
-        p."HideExactLocation",
+        (p."HideExactLocation" OR p."AgencyId" IS NULL) AS "HideExactLocation",
         p."ListingType",
         p."Status",
         p."ColdRent",
@@ -207,12 +207,30 @@ SELECT
             AND p."FeaturedUntil" > now()
         ) AS "IsFeatured",
         p."FeaturedUntil",
-        trim(coalesce(ua."FirstName", '') || ' ' || coalesce(ua."LastName", '')) AS "OwnerName",
+        -- Public display name only (never the full legal name): DisplayName, else "First L.".
+        CASE
+            WHEN NULLIF(trim(coalesce(ua."DisplayName", '')), '') IS NOT NULL THEN trim(ua."DisplayName")
+            WHEN NULLIF(trim(coalesce(ua."LastName", '')), '') IS NOT NULL
+                THEN trim(coalesce(ua."FirstName", '')) || ' ' || left(trim(ua."LastName"), 1) || '.'
+            ELSE trim(coalesce(ua."FirstName", ''))
+        END AS "OwnerName",
         main_image."Url" AS "MainImageUrl",
-        ST_Distance(
-            p."GeoLocation",
-            ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
-        ) AS "DistanceMeters"
+        -- Privacy: for a listing whose exact spot is hidden from the public (office flag, or any individual listing)
+        -- the distance is measured to the centre of its public grid cell (same snapping as LocationPrivacy.Approximate,
+        -- 0.005 degrees), never to the stored point. Measuring to the stored point, even rounded, lets repeated
+        -- searches from chosen points find where the rounded value flips and so recover the exact position.
+        CASE
+            WHEN (p."HideExactLocation" OR p."AgencyId" IS NULL) THEN
+                ST_Distance(
+                    ST_SetSRID(ST_MakePoint(
+                        (floor(p."Longitude" / 0.005) * 0.005 + 0.0025)::double precision,
+                        (floor(p."Latitude" / 0.005) * 0.005 + 0.0025)::double precision), 4326)::geography,
+                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
+            ELSE
+                ST_Distance(
+                    p."GeoLocation",
+                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
+        END AS "DistanceMeters"
 FROM nearest p
 LEFT JOIN "UserAccounts" ua ON ua."Id" = p."OwnerId"
 LEFT JOIN LATERAL (

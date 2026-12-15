@@ -31,7 +31,7 @@ public sealed class ListingTranslationStore : IListingTranslationStore
                 .AsNoTracking()
                 .Where(p => p.Id == listing.Id)
                 .Where(Property.PubliclyViewable(nowUtc))
-                .Select(p => new ListingTextSource(p.Title, p.Description, p.HideExactLocation ? string.Empty : p.Street))
+                .Select(p => new ListingTextSource(p.Title, p.Description, (p.HideExactLocation || p.AgencyId == null) ? string.Empty : p.Street))
                 .FirstOrDefaultAsync(ct),
             ListingTranslationSubject.ShortStay => await _db.ShortStayListings
                 .AsNoTracking()
