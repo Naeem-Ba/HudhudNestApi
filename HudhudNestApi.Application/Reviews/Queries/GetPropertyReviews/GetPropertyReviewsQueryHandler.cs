@@ -31,7 +31,7 @@ public sealed class GetPropertyReviewsQueryHandler
                 PropertyId: r.PropertyId,
                 ReviewerId: r.ReviewerId,
                 ReviewerName: r.Reviewer != null
-                    ? $"{r.Reviewer.FirstName} {r.Reviewer.LastName}".Trim()
+                    ? (r.Reviewer.GetPublicName() is { Length: > 0 } reviewerName ? reviewerName : "مجهول")
                     : "مجهول",
                 ReviewerImageUrl: r.Reviewer?.ProfileImageUrl,
                 Rating: r.Rating,

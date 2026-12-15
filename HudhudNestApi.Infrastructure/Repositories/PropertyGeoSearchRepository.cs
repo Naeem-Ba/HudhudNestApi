@@ -215,10 +215,22 @@ SELECT
             ELSE trim(coalesce(ua."FirstName", ''))
         END AS "OwnerName",
         main_image."Url" AS "MainImageUrl",
-        ST_Distance(
-            p."GeoLocation",
-            ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
-        ) AS "DistanceMeters"
+        -- Privacy: for a listing whose exact spot is hidden from the public (office flag, or any individual listing)
+        -- the distance is measured to the centre of its public grid cell (same snapping as LocationPrivacy.Approximate,
+        -- 0.005 degrees), never to the stored point. Measuring to the stored point, even rounded, lets repeated
+        -- searches from chosen points find where the rounded value flips and so recover the exact position.
+        CASE
+            WHEN (p."HideExactLocation" OR p."AgencyId" IS NULL) THEN
+                ST_Distance(
+                    ST_SetSRID(ST_MakePoint(
+                        (floor(p."Longitude" / 0.005) * 0.005 + 0.0025)::double precision,
+                        (floor(p."Latitude" / 0.005) * 0.005 + 0.0025)::double precision), 4326)::geography,
+                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
+            ELSE
+                ST_Distance(
+                    p."GeoLocation",
+                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
+        END AS "DistanceMeters"
 FROM nearest p
 LEFT JOIN "UserAccounts" ua ON ua."Id" = p."OwnerId"
 LEFT JOIN LATERAL (

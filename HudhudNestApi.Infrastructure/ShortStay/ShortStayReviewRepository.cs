@@ -21,22 +21,27 @@ public sealed class ShortStayReviewRepository : IShortStayReviewRepository
         var total = await query.CountAsync(ct);
         var average = total == 0 ? 0d : await query.AverageAsync(r => (double)r.Rating, ct);
 
-        var items = await (
+        var rows = await (
                 from review in query
                 join account in _db.UserAccounts on review.ReviewerId equals account.Id into accounts
                 from account in accounts.DefaultIfEmpty()
                 orderby review.CreatedAt descending
-                select new ShortStayReviewRow(
-                    review.Id,
-                    review.ReviewerId,
-                    account == null ? "مجهول" : (account.FirstName + " " + account.LastName).Trim(),
-                    account == null ? null : account.ProfileImageUrl,
-                    review.Rating,
-                    review.Comment,
-                    review.CreatedAt))
+                select new { Review = review, Account = account })
             .SkipPage(page, pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
+
+        // Public endpoint: the reviewer is shown by DisplayName, else "First L." - never the full legal name.
+        var items = rows
+            .Select(x => new ShortStayReviewRow(
+                x.Review.Id,
+                x.Review.ReviewerId,
+                x.Account?.GetPublicName() is { Length: > 0 } publicName ? publicName : "مجهول",
+                x.Account?.ProfileImageUrl,
+                x.Review.Rating,
+                x.Review.Comment,
+                x.Review.CreatedAt))
+            .ToList();
 
         return (items, average, total);
     }

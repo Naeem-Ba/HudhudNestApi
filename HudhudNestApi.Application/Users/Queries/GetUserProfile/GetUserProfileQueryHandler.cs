@@ -94,12 +94,8 @@ public sealed class GetUserProfileQueryHandler
             return "User";
         }
 
-        if (!string.IsNullOrWhiteSpace(account.DisplayName))
-        {
-            return account.DisplayName;
-        }
-
-        var fullName = $"{account.FirstName} {account.LastName}".Trim();
-        return string.IsNullOrWhiteSpace(fullName) ? "User" : fullName;
+        // Anonymous endpoint: DisplayName, else "First L." - never the full legal name (SEO/privacy batch 1).
+        var publicName = account.GetPublicName();
+        return string.IsNullOrWhiteSpace(publicName) ? "User" : publicName;
     }
 }

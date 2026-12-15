@@ -413,6 +413,38 @@ public sealed class PropertySearchPhase7PostgresTests : IAsyncLifetime
         Assert.Equal(2, result.Items.Count);
     }
 
+    [Fact(DisplayName = "geo-search measures a hidden listing from the centre of its public cell, never from the stored point (SEO/privacy S-10)")]
+    public async Task Geo_DistanceOfAHiddenListing_IsMeasuredToThePublicCell()
+    {
+        // An individual listing (no agency) is always approximate for the public. Stored point (34.8004, 34.9004);
+        // its public cell centre is (34.8025, 34.9025). From the probe point below the stored point is about
+        // 11,16 km away (rounds to 11,0 km) and the cell centre about 11,4 km (rounds to 11,5 km): if the SQL
+        // measured to the stored point, the rounded value would reveal it.
+        await AddAsync("hidden", price: 80_000m, lat: 34.8004m, lng: 34.9004m);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var repository = new PropertyGeoSearchRepository(
+            scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PropertyGeoSearchRepository>.Instance,
+            new Microsoft.AspNetCore.Http.HttpContextAccessor());
+
+        var result = await repository.SearchNearbyAsync(new GeoPropertySearchRequestDto
+        {
+            Latitude = 34.70m,
+            Longitude = 34.90m,
+            RadiusKm = 20,
+            OwnerId = _ownerId,
+            Page = 1,
+            PageSize = 10
+        });
+
+        var item = Assert.Single(result.Items);
+        Assert.True(item.IsLocationApproximate);
+        Assert.Equal(34.8025m, item.Latitude);
+        Assert.Equal(34.9025m, item.Longitude);
+        Assert.Equal(11_500d, item.DistanceMeters);
+    }
+
     [Fact(DisplayName = "A listing outside the radius is never counted, even when the cap leaves room (Phase 18 D13)")]
     public async Task Geo_CountIgnoresListingsOutsideTheRadius()
     {

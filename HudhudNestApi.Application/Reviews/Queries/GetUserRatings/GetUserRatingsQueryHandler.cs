@@ -30,9 +30,7 @@ public sealed class GetUserRatingsQueryHandler
                 RatedUserId: r.RatedUserId,
                 RaterId: r.RaterId,
                 RaterName: r.Rater != null
-                    ? (!string.IsNullOrWhiteSpace(r.Rater.DisplayName)
-                        ? r.Rater.DisplayName
-                        : $"{r.Rater.FirstName} {r.Rater.LastName}".Trim())
+                    ? (r.Rater.GetPublicName() is { Length: > 0 } raterName ? raterName : "مستخدم")
                     : "مستخدم",
                 RaterImageUrl: r.Rater?.ProfileImageUrl,
                 Credibility: r.Credibility,
