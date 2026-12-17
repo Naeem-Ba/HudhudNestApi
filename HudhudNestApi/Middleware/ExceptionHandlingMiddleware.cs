@@ -302,6 +302,28 @@ public sealed class ExceptionHandlingMiddleware
                 code = "DUPLICATE"
             });
         }
+        catch (Exception ex) when (IsRequestBodyTooLarge(ex))
+        {
+            // Audit 2026-12-17. A body past [RequestSizeLimit] / MaxRequestBodySize makes Kestrel throw
+            // BadHttpRequestException (StatusCode 413) while the JSON is bound; nothing mapped it, so it
+            // fell into the generic catch below and an anonymous caller could fill the log with ERROR
+            // "Unhandled exception" and the 5xx metrics. It is the caller's input, not a server fault.
+            // Only the 413 case is handled here: other BadHttpRequestException statuses keep their old path.
+            // The body is never logged (it can hold personal data).
+            _logger.LogWarning(
+                "Request body too large for {Method} {Path} (declared length {ContentLength})",
+                context.Request.Method,
+                context.Request.Path,
+                context.Request.ContentLength);
+
+            await WriteJson(context, StatusCodes.Status413PayloadTooLarge, new
+            {
+                title = "Payload Too Large",
+                status = StatusCodes.Status413PayloadTooLarge,
+                message = "حجم الطلب أكبر من الحد المسموح.",
+                code = "PAYLOAD_TOO_LARGE"
+            });
+        }
         catch (Exception ex) when (IsRejectedInputValue(ex, out var sqlState))
         {
             // Safety net (QA Phase 8, P8-D01; widened by launch audit A2-006). Validators are the first
@@ -378,6 +400,24 @@ public sealed class ExceptionHandlingMiddleware
 
             await WriteJson(context, StatusCodes.Status500InternalServerError, body);
         }
+    }
+
+    /// <summary>
+    /// True when Kestrel (or the request-size limit feature) rejected the request because its body is larger than the
+    /// allowed size. Decided by the exception's own status code, not by its type alone, so a malformed request
+    /// (400) or any other <see cref="BadHttpRequestException"/> is not reported as 413.
+    /// </summary>
+    internal static bool IsRequestBodyTooLarge(Exception ex)
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Seconds a client is asked to wait before retrying after a database outage.</summary>
