@@ -39,7 +39,7 @@ try {
   const ok800 = await get(sign([{ transformation: named(800) }]));
   check('3 approved named transformation, signed -> 200 image', ok800.status === 200 && /^image\//.test(ok800.type ?? ''), `status=${ok800.status}`);
   check('4 same without signature -> 401', (await get(cloudinary.url(authId, { type: 'authenticated', format: 'jpg', transformation: [{ transformation: named(800) }] }))).status === 401);
-  const tampered = sign([{ transformation: named(800) }]).replace(/s--[^-]+--/, 's--AAAAAAAA--');
+  const tampered = sign([{ transformation: named(800) }]).replace(/s--[A-Za-z0-9_-]{8}--/, 's--AAAAAAAA--');
   check('5 tampered signature -> 401', (await get(tampered)).status === 401);
   const noWm = sign([{ transformation: named(800) }]).replace(`t_${named(800)}`, 't_wm_v0_w800');
   check('6 signed path edited to drop/alter the watermark -> not 200', (await get(noWm)).status !== 200);

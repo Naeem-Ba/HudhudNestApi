@@ -131,14 +131,20 @@ public sealed class RealCloudinaryWatermarkTests : IAsyncLifetime
         var (stored, publicId) = await UploadAsync("orient-1.jpg");
         var url = _delivery!.GetUrl(stored, publicId, 800)!;
 
-        var badSig = System.Text.RegularExpressions.Regex.Replace(url, "s--[^-]+--", "s--AAAAAAAA--");
-        var unsigned = System.Text.RegularExpressions.Regex.Replace(url, "/s--[^-]+--/", "/");
+        var badSig = System.Text.RegularExpressions.Regex.Replace(url, "s--[A-Za-z0-9_-]{8}--", "s--AAAAAAAA--");
+        var unsigned = System.Text.RegularExpressions.Regex.Replace(url, "/s--[A-Za-z0-9_-]{8}--/", "/");
         var otherSize = url.Replace("t_wm_v1_w800", "t_wm_v1_w1920");
         var noWatermark = url.Replace("t_wm_v1_w800", "c_limit,w_800");
         var plainOriginal = url.Replace("t_wm_v1_w800/f_auto,q_auto/", "");
 
-        foreach (var bad in new[] { badSig, unsigned, otherSize, noWatermark, plainOriginal })
-            Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(bad)).Status);
+        // A tamper that changes nothing would make this test pass or fail for the wrong reason.
+        foreach (var changed in new[] { badSig, unsigned, otherSize, noWatermark, plainOriginal }) Assert.NotEqual(url, changed);
+
+        foreach (var (name, bad) in new[] { (nameof(badSig), badSig), (nameof(unsigned), unsigned), (nameof(otherSize), otherSize), (nameof(noWatermark), noWatermark), (nameof(plainOriginal), plainOriginal) })
+        {
+            var status = (await GetAsync(bad)).Status;
+            Assert.True(status == HttpStatusCode.Unauthorized, $"{name} answered {(int)status}, expected 401");
+        }
     }
 
     [RealTheory(DisplayName = "RC-05 every approved width is delivered, JPEG and WebP, and never wider than requested")]
