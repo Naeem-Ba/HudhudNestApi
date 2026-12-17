@@ -24,6 +24,9 @@ public sealed class EdgeClientIpMiddleware
     private readonly RequestDelegate _next;
     private readonly byte[]? _secret;
 
+    /// <summary>True when <paramref name="secret"/> is long enough to be trusted (what the constructor accepts).</summary>
+    public static bool IsUsableSecret(string? secret) => secret?.Trim() is { Length: >= MinimumSecretLength };
+
     public EdgeClientIpMiddleware(RequestDelegate next, IConfiguration configuration, ILogger<EdgeClientIpMiddleware> logger)
     {
         _next = next;

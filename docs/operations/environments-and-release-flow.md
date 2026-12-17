@@ -76,6 +76,8 @@ git push origin origin/main:staging      # staging لا يحوي أي commit ف�
 
 ## 4) نقل الإصدار إلى Production
 
+> **تحديث 2026-12-17:** الإنتاج على Hostinger VPS (`api.hudhudnest.com`) منذ 2026-11-24؛ خدمة Render الإنتاجية موقوفة عمدًا. المسار الرسمي للـ API هو الجدول في `deploy/RUNBOOK.md` §3 (Production Gate ← "VPS Release" ← `verify-source` ← build + digest ← `deploy=true` ← فحص الصحة ← `/api/operational/version`)، والتراجع في §4 منه ("VPS Rollback"). الخطوات 2-4 أدناه عن Render (`PRODUCTION_DEPLOY_HOOK_URL`) تنطبق فقط إذا ضُبط `PRODUCTION_DEPLOY_TARGET=render`.
+
 1. تأكد أن آخر `Production Gate` على `master` أخضر (كل الـ jobs وخاصة `staging-smoke`) **لنفس الـ commit**.
 2. GitHub → Actions → **Production Gate** → Run workflow → Branch: **`master`**.
    (من أي branch آخر لن تعمل `deploy-production`.)
@@ -85,7 +87,8 @@ git push origin origin/main:staging      # staging لا يحوي أي commit ف�
 
 ## 5) Rollback
 
-- API: Actions → **Rollback Production Application** (يتطلب `dep-…` معروفًا سليمًا، رقم الحادثة، اسم الموافق، وتعطيل Auto-Deploy أولًا). التفاصيل: `docs/operations/application-rollback-runbook.md`. لا يوجد downgrade لمهاجرات EF (المهاجرات إضافية فقط).
+- API (الإنتاج على VPS): Actions → **VPS Rollback (production API)** أو `scripts/rollback.sh` على الخادم؛ التفاصيل في `deploy/RUNBOOK.md` §4. لا تشغّل مسار Render.
+- API (قديم، Render فقط عند `PRODUCTION_DEPLOY_TARGET=render`): Actions → **Rollback Production Application** (يتطلب `dep-…` معروفًا سليمًا، رقم الحادثة، اسم الموافق، وتعطيل Auto-Deploy أولًا). التفاصيل: `docs/operations/application-rollback-runbook.md`. لا يوجد downgrade لمهاجرات EF (المهاجرات إضافية فقط).
 - الواجهة: Netlify → Deploys → اختر النشر السليم → **Publish deploy**.
 
 ## 6) لا تفعل

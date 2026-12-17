@@ -162,6 +162,10 @@ jobs:
             --repository-root . \
             --output artifacts/supply-chain/action-pinning-report.json
 
+      - name: Test release security manifest policy
+        run: |
+          python -m unittest discover -s scripts/tests -p "test_*.py" -v
+
       - name: Verify formatting
         run: |
           dotnet format "${{ env.SOLUTION_PATH }}" \
@@ -622,6 +626,15 @@ jobs:
           fi
 
           echo "No build artifacts tracked."
+
+      - name: Check no Python bytecode is tracked
+        run: |
+          if git ls-files | grep -E '(^|/)__pycache__/|\.py[co]$'; then
+            echo "ERROR: Python bytecode found in repository (add it to .gitignore, then git rm --cached)."
+            exit 1
+          fi
+
+          echo "No Python bytecode tracked."
 
       - name: Check no runtime uploads are tracked
         run: |

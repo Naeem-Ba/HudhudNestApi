@@ -229,6 +229,17 @@ if (redisRateLimitingActive)
 await app.SeedReferenceDataAsync();
 
 // -- 11. Middleware order --------------------------------------
+if (app.Environment.IsProduction() &&
+    !HudhudNestApi.Security.EdgeClientIpMiddleware.IsUsableSecret(app.Configuration["EdgeProxy:SharedSecret"]))
+{
+    // Not unsafe (without the secret the edge headers are ignored and stripped, so a client IP cannot be spoofed),
+    // but every web auth request then carries the Netlify edge address: per-IP login/OTP/register limits become one
+    // shared bucket for all web users. Surfaced here so an empty value in the live api.env is visible in the logs.
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup").LogWarning(
+        "EdgeProxy:SharedSecret is missing or shorter than {Length} characters: the visitor IP sent by the Netlify auth proxy is not trusted and web auth rate limits share one bucket.",
+        HudhudNestApi.Security.EdgeClientIpMiddleware.MinimumSecretLength);
+}
+
 app.UseForwardedHeaders();
 
 // After ForwardedHeaders and before anything that reads the client IP (rate limiting, logging):

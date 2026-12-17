@@ -1,4 +1,9 @@
-name: Rollback Production Application
+name: Rollback Production Application (LEGACY - Render)
+
+# LEGACY. Production moved from Render to the Hostinger VPS on 2026-11-24 and the Render production service is deliberately
+# suspended. Use "VPS Rollback (production API)" (vps-rollback.yml). This workflow only runs when the repository variable
+# PRODUCTION_DEPLOY_TARGET is exactly 'render', so it can never be used by mistake during an incident on the VPS (it would
+# target a suspended service and risk starting a second instance against the same database).
 
 on:
   workflow_dispatch:
@@ -41,6 +46,12 @@ jobs:
       # incident that reads as "rolled back". This only guards against dispatching a stale or wrong
       # ref; the real control over who can run this with the production secrets is the
       # production-rollback environment's required reviewers and branch policy.
+      - name: Refuse to run unless production is on Render
+        if: ${{ vars.PRODUCTION_DEPLOY_TARGET != 'render' }}
+        run: |
+          echo "::error::Production is on the VPS. Use the 'VPS Rollback (production API)' workflow. This legacy Render rollback is disabled (PRODUCTION_DEPLOY_TARGET != render)."
+          exit 1
+
       - name: Require the rollback workflow to run from master
         if: ${{ github.ref != 'refs/heads/master' }}
         run: |

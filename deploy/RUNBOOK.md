@@ -107,23 +107,44 @@ docker login ghcr.io -u <github-user>
 
 ## 3. النشر اليومي
 
-1. GitHub ← Actions ← "VPS Release" ← Run workflow. يبني صورتَي الـ API والـ Migrator ويرفعهما إلى GHCR بوسم الـ SHA.
+مسار الإصدار الرسمي (لا يوجد غيره للإنتاج):
+
+| الخطوة | ما يحدث | من يفرضها |
+|---|---|---|
+| 1. Build + Security Gate | `Production Gate` على `master` ينجح على الـ commit نفسه (Trivy، SBOM، الاختبارات، manifest الأمني، `check:legal`) | `production-gate.yml` |
+| 2. التحقق من المصدر | "VPS Release" يرفض كل ما ليس `workflow_dispatch` يدويًا على `refs/heads/master`، ولكل commit ليس ضمن تاريخ `master` أو لم ينجح عليه Production Gate | `verify_release_source.py` (job `verify-source`) |
+| 3. Build + Push | الصورة تُبنى من الـ SHA (label `org.opencontainers.image.revision` + `HUDHUDNEST_BUILD_COMMIT` داخل الصورة) وتُدفع إلى GHCR، ويُسجَّل **digest** الصورة | job `build` |
+| 4. موافقة النشر | `deploy=true` يمر عبر البيئة `vps-production` (المراجعون المطلوبون تُضبط من إعدادات GitHub ولا يمكن قراءتها من المستودع) | job `deploy` |
+| 5. النشر على VPS | يُرسل `<sha> <digest>`؛ `deploy.sh` يسحب الصورة ويرفضها (بلا أي تغيير) إن اختلف الـ digest أو الـ label عن الـ SHA، ثم يشغّلها | `ci-deploy.sh` → `deploy.sh` → `verify-image.sh` |
+| 6. فحص الصحة | `/health/ready` حتى دقيقتين ونصف؛ عند الفشل يعود تلقائيًا للإصدار السابق ويخرج بخطأ | `deploy.sh` |
+| 7. إثبات الإصدار | أدمن: `GET /api/operational/version` يعيد `commitSha` (من الصورة) و`imageDigest` و`commitShaSource`؛ قارنه بالـ commit الذي نجحت عليه البوابة | `OperationalController` |
+
+التفاصيل:
+
+1. Actions ← "VPS Release" ← Run workflow (على `master` فقط). يبني الـ API والـ Migrator ويرفعهما بوسم الـ SHA.
 2. إن كان الإصدار يحتوي هجرات: خذ نسخة احتياطية من القاعدة، ثم على الخادم:
    `cd /opt/hudhudnest && scripts/migrate.sh <sha>` (يطلب كتابة yes).
-3. النشر: إما خيار `deploy=true` في الـ workflow، أو يدويًا: `scripts/deploy.sh <sha>`.
-   السكربت يسحب الصورة، ويشغّلها، ويفحص `/health/ready` حتى دقيقتين ونصف، ويرجع للإصدار السابق تلقائيًا إن فشل.
+3. النشر: خيار `deploy=true` في الـ workflow، أو يدويًا: `scripts/deploy.sh <sha> [sha256:<digest>]` (الوسم يجب أن يكون SHA كاملًا، و`latest` مرفوض).
 
 الهجرات لا تعمل تلقائيًا أبدًا، لأن بعضها إصلاحات بيانات لا رجعة فيها.
 
+**تحديث ملفات الخادم (خطوة المالك مرة واحدة بعد دمج هذا التغيير):** انسخ `deploy/scripts/*.sh` و`deploy/docker-compose.yml` إلى `/opt/hudhudnest/` (تبقى `chmod +x scripts/*.sh`)، ثم `docker compose up -d`. مفتاح GitHub لا يتغير: الأمر المقيَّد `ci-deploy.sh` يقبل الآن فقط `<sha> [digest]` أو `rollback [<sha>]`.
+
 ## 4. التراجع
+
+التراجع الرسمي الوحيد للإنتاج هو الـ VPS. خدمة Render موقوفة عمدًا ويجب أن تبقى كذلك: تشغيلها بجانب الـ VPS يعني نسختين على القاعدة نفسها. الـ workflow القديم "Rollback Production Application" (Render) معطَّل ما لم يكن `PRODUCTION_DEPLOY_TARGET=render`.
+
+من GitHub: Actions ← "VPS Rollback (production API)" (من `master` فقط؛ يطلب رقم الحادثة والموافق وتأكيد توافق القاعدة). أو على الخادم:
 
 ```bash
 cd /opt/hudhudnest
-scripts/rollback.sh            # الإصدار السابق من .deployed-tags
-scripts/rollback.sh <sha>      # أو إصدار محدد
+scripts/rollback.sh            # آخر وسم سابق نجح فحص صحته (من .deployed-tags)
+scripts/rollback.sh <sha>      # أو وسم محدد سبق نشره سليمًا على هذا الخادم
 ```
 
-التراجع لا يعكس هجرات قاعدة البيانات. للعودة إلى Render أثناء فترة الـ 48 ساعة: أعد سجل DNS لـ `api` إلى Render.
+ما يفرضه `rollback.sh`: الوسم يجب أن يكون في `.deployed-tags` (سبق أن اجتاز `/health/ready` هنا)، وأن يختلف عن الوسم العامل، ويُتحقق من الـ digest المسجَّل له في `.deployed-log` ومن label الصورة قبل التبديل، ثم يُفحص `/health/ready`. إن فشل الفحص بعد التراجع يتوقف السكربت بخطأ ولا يحاول شيئًا آخر: تدخّل يدوي.
+
+**التراجع والهجرات:** التراجع لا يعكس هجرات قاعدة البيانات. قبل التراجع قارن آخر هجرة مطبقة (`select "MigrationId" from "__EFMigrationsHistory" order by 1 desc limit 5;`) مع هجرات الإصدار الهدف: الهجرات في هذا المشروع إضافية فقط، فالإصدار الأقدم يعمل عادة على مخطط أحدث ما لم تكن هجرة أزالت أو أعادت تسمية عمود. إن لم تكن متأكدًا فلا تتراجع قبل مراجعة الهجرات الجديدة. الاستعادة من نسخة احتياطية قرار منفصل (انظر `docs/operations`).
 
 ## 5. السجلات وإعادة التشغيل
 

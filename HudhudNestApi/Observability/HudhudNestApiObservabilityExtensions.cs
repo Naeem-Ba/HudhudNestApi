@@ -145,7 +145,8 @@ public static class HudhudNestApiObservabilityExtensions
             : options.Environment;
         var commitSha = !string.IsNullOrWhiteSpace(options.GitCommitSha)
             ? options.GitCommitSha
-            : Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")
+            : Environment.GetEnvironmentVariable("HUDHUDNEST_BUILD_COMMIT") is { Length: > 0 } baked ? baked
+              : Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")
               ?? Environment.GetEnvironmentVariable("GITHUB_SHA");
         var serviceVersion = string.IsNullOrWhiteSpace(options.ServiceVersion)
             ? commitSha ?? "development"

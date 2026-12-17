@@ -62,4 +62,55 @@ public sealed class EdgeClientIpMiddlewareTests
         Assert.False(ctx.Request.Headers.ContainsKey(EdgeClientIpMiddleware.ClientIpHeader));
         Assert.False(ctx.Request.Headers.ContainsKey(EdgeClientIpMiddleware.EdgeSecretHeader));
     }
+
+    [Theory(DisplayName = "An empty or blank secret on both sides never counts as a match")]
+    [InlineData("", "203.0.113.7", "")]
+    [InlineData("   ", "203.0.113.7", "   ")]
+    [InlineData(null, "203.0.113.7", "")]
+    [Trait("Category", "Integration")]
+    public async Task Empty_secrets_never_match(string? configured, string? ip, string? presented)
+    {
+        var ctx = await RunAsync(configured, ip, presented);
+
+        Assert.Equal(ProxyIp, ctx.Connection.RemoteIpAddress);
+    }
+
+    [Fact(DisplayName = "With no secret configured a spoofed client-IP header is ignored and stripped")]
+    [Trait("Category", "Integration")]
+    public async Task No_secret_ignores_and_strips_a_spoofed_ip()
+    {
+        var ctx = await RunAsync(null, "203.0.113.7", Secret);
+
+        Assert.Equal(ProxyIp, ctx.Connection.RemoteIpAddress);
+        Assert.False(ctx.Request.Headers.ContainsKey(EdgeClientIpMiddleware.ClientIpHeader));
+        Assert.False(ctx.Request.Headers.ContainsKey(EdgeClientIpMiddleware.EdgeSecretHeader));
+    }
+
+    [Fact(DisplayName = "A secret that differs only in its last character is rejected")]
+    [Trait("Category", "Integration")]
+    public async Task Near_miss_secret_is_rejected()
+    {
+        var ctx = await RunAsync(Secret, "203.0.113.7", Secret[..^1] + "X");
+
+        Assert.Equal(ProxyIp, ctx.Connection.RemoteIpAddress);
+    }
+
+    [Fact(DisplayName = "An IPv6 visitor address is accepted with the right secret")]
+    [Trait("Category", "Integration")]
+    public async Task Ipv6_visitor_is_accepted()
+    {
+        var ctx = await RunAsync(Secret, "2001:db8::7", Secret);
+
+        Assert.Equal(IPAddress.Parse("2001:db8::7"), ctx.Connection.RemoteIpAddress);
+    }
+
+    [Theory(DisplayName = "IsUsableSecret mirrors what the middleware trusts")]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("too-short", false)]
+    [InlineData(Secret, true)]
+    [Trait("Category", "Integration")]
+    public void IsUsableSecret_Decides(string? secret, bool expected) =>
+        Assert.Equal(expected, EdgeClientIpMiddleware.IsUsableSecret(secret));
 }

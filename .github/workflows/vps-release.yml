@@ -3,6 +3,16 @@ name: VPS Release (build images, optional deploy)
 # Manual only, on purpose: private-repo Actions minutes have hit the budget block before
 # (2026-10-12, 2026-10-29), so images are built on demand, not on every push.
 # Uses only the docker/ssh CLIs on the runner (no extra third-party actions to pin).
+#
+# Release policy (audit 2026-12-17): starting this workflow is NOT approval to publish or deploy.
+#   verify-source  refuses anything but a hand-started run on refs/heads/master, on a commit that is on master and
+#                  that passed the "Production Gate" (scripts/deployment/verify_release_source.py, unit-tested).
+#   build          only after verify-source: builds the API image from that commit (label + baked commit), pushes it
+#                  and records its registry digest. `latest` can therefore only ever move to a gated master commit.
+#   deploy         sends "<sha> <digest>" to the VPS; scripts/deploy.sh refuses the release unless the pulled image
+#                  has exactly that digest and was built from that SHA.
+# Which people may start the `vps-production` deployment is decided by that GitHub environment's required reviewers and
+# deployment-branch rule. They cannot be read from this repository: verify them in Settings -> Environments.
 on:
   workflow_dispatch:
     inputs:
@@ -14,19 +24,40 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: vps-release
   cancel-in-progress: false
 
 jobs:
+  verify-source:
+    name: Verify the release source (master + Production Gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Require a gated commit of master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deployment/verify_release_source.py
+
   build:
     name: Build and push API + Migrator images to GHCR
+    needs: verify-source
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -44,19 +75,33 @@ jobs:
       - name: Build and push API image
         run: |
           docker build -f HudhudNestApi/Dockerfile \
-            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --build-arg BUILD_COMMIT_SHA="${GITHUB_SHA}" \
             -t "${{ steps.meta.outputs.api }}:${GITHUB_SHA}" -t "${{ steps.meta.outputs.api }}:latest" .
           docker push --all-tags "${{ steps.meta.outputs.api }}"
+
+      - name: Record the pushed image digest
+        id: digest
+        run: |
+          set -euo pipefail
+          repo="${{ steps.meta.outputs.api }}"
+          digest="$(docker image inspect --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' "${repo}:${GITHUB_SHA}" \
+            | sed -n "s|^${repo}@||p" | head -n 1)"
+          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Could not read the pushed image digest"; exit 1; }
+          revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "${repo}:${GITHUB_SHA}")"
+          [ "${revision}" = "${GITHUB_SHA}" ] || { echo "::error::Image revision label '${revision}' is not ${GITHUB_SHA}"; exit 1; }
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          echo "Pushed ${repo}:${GITHUB_SHA} -> ${digest}" | tee -a "${GITHUB_STEP_SUMMARY}"
 
       - name: Build and push Migrator image
         run: |
           docker build -f ci/Dockerfile.migrator \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
             -t "${{ steps.meta.outputs.migrator }}:${GITHUB_SHA}" -t "${{ steps.meta.outputs.migrator }}:latest" .
           docker push --all-tags "${{ steps.meta.outputs.migrator }}"
 
   deploy:
     name: Deploy to VPS
-    needs: build
+    needs: [verify-source, build]
     if: ${{ inputs.deploy }}
     runs-on: ubuntu-24.04
     environment: vps-production
@@ -73,4 +118,4 @@ jobs:
       - name: Deploy tag
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
-        run: ssh -o BatchMode=yes "deploy@${VPS_HOST}" "${{ needs.build.outputs.tag }}"
+        run: ssh -o BatchMode=yes "deploy@${VPS_HOST}" "${{ needs.build.outputs.tag }} ${{ needs.build.outputs.digest }}"

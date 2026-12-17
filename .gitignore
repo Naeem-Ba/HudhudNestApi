@@ -96,3 +96,7 @@ docker-compose.override.yml
 
 # Redis snapshot written by a local redis-server started from the repository root
 dump.rdb
+
+# Python bytecode written when the CI helper scripts run locally
+__pycache__/
+*.py[cod]
