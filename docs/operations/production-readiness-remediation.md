@@ -53,9 +53,21 @@ PR التطبيق المفتوح الوحيد (#399، لون زر «إضافة �
 - `.github/workflows/frontend-ci.yml`: حارس مرجع للبناء المنشور على Android.
 - `tools/csp-inline-report.mjs`، تعليق CSP في `netlify.toml`.
 
-## 4. نتائج الاختبارات (منفَّذة فعليًا)
+## 4. نتائج الاختبارات (منفَّذة فعليًا محليًا، Postgres 16 + PostGIS + Redis)
 
-انظر التقرير النهائي في الـ PR. ما لم يُنفَّذ: Docker build (لا daemon في البيئة)، `verify-production-gate.ps1` (لا pwsh)، أي Actions (فوترة)، Staging/Production.
+| الاختبار | النتيجة |
+|---|---|
+| API: Application / Architecture / Infrastructure / Observability / Auth | 2931 / 220 / 827 / 50 / 540 ناجحة |
+| API: Integration (49 د 53 ث) | **1969 من 1969** ناجحة (كانت 1919 قبل هذا العمل؛ +50 جديدة) |
+| API: `dotnet build` Release، `dotnet format --verify-no-changes` | 0 أخطاء، بلا فروقات |
+| Python (`scripts/tests`) | 58 ناجحة |
+| التطبيق: typecheck، typecheck:strict، audit:frontend، check:env، check:i18n، version:check | ناجحة |
+| التطبيق: `test:tools` | 268 + 155 (edge) ناجحة |
+| التطبيق: `build:prod` | ينجح؛ تحذير الحزمة 615.53 kB كما هو |
+| التطبيق: Karma | 2956 من 2956 |
+| `npm run check:legal` | exit 1 بالبنود الثمانية (متوقع، بيانات المالك) |
+
+لم يُنفَّذ: Docker build وفحص label على صورة حقيقية (لا daemon)، `verify-production-gate.ps1` (لا pwsh؛ شُغّلت اختبارات Architecture التي تقرأ الملفات نفسها)، أي Actions (فوترة)، Staging/Production، أجهزة Android/iOS.
 
 ## 5. حجم الحزمة الأولية (615.53 kB مقابل تحذير 600)
 
