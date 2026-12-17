@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -36,16 +36,35 @@ def count_spdx_components(sbom: dict) -> int:
     return len(sbom.get("packages") or [])
 
 
-def accepted_container_exception_ids(exceptions: dict, today: date, failures: list[str]) -> set[str]:
-    """Return the vulnerability ids that may be waived today.
+# A waiver is a short, temporary bridge for a base-image package nobody can patch from this repo.
+# Anything longer than this horizon is a permanent exception in disguise, so it grants nothing.
+MAX_WAIVER_DAYS = 30
+
+
+def parse_waived_package(raw: str) -> tuple[str, str]:
+    """Split "libc6 2.39-0ubuntu8.12" into ("libc6", "2.39-0ubuntu8.12"); the version may be absent."""
+    parts = str(raw or "").split()
+    return (parts[0], parts[1]) if len(parts) >= 2 else ((parts[0], "") if parts else ("", ""))
+
+
+def accepted_container_exception_ids(exceptions: dict, today: date, failures: list[str]) -> dict[str, list[dict]]:
+    """Return the waivers that may be applied today, keyed by vulnerability id.
 
     ci/vulnerability-exceptions.json declares that every exception needs an owner, a remediation
     issue and an end date, but nothing applied that to the `container` list: an entry kept
     suppressing a HIGH/CRITICAL finding forever after it "expired". An entry that breaks the policy
     grants no waiver (so the finding blocks again) and is reported as a failure of its own. The
     policy is always enforced; the file's `policy` flags cannot switch it off.
+
+    `today` must be a calendar date in UTC (the caller passes datetime.now(timezone.utc).date()), so
+    an entry that ends on 2026-12-16 stops working at 2026-12-17 00:00 UTC everywhere.
+
+    Each accepted waiver carries the package (and version) it was written for. A waiver for libc6
+    2.39-0ubuntu8.12 must not hide the same CVE id on another package or on a different version.
     """
-    accepted: set[str] = set()
+    accepted: dict[str, list[dict]] = {}
+    seen_ids: set[str] = set()
+    horizon = today + timedelta(days=MAX_WAIVER_DAYS)
 
     for index, item in enumerate(exceptions.get("container") or []):
         vulnerability_id = str(item.get("id") or item.get("vulnerabilityId") or "").strip().upper()
@@ -56,12 +75,24 @@ def accepted_container_exception_ids(exceptions: dict, today: date, failures: li
             problems.append("has no id")
         elif any(wildcard in vulnerability_id for wildcard in "*?%"):
             problems.append("uses a wildcard")
+        elif vulnerability_id in seen_ids:
+            problems.append("is listed more than once")
+        seen_ids.add(vulnerability_id)
 
         if not str(item.get("owner") or "").strip():
             problems.append("has no owner")
 
         if not str(item.get("remediationIssue") or "").strip():
             problems.append("has no remediationIssue")
+
+        if not str(item.get("rationale") or "").strip():
+            problems.append("has no rationale")
+
+        package_name, package_version = parse_waived_package(item.get("package"))
+        if not package_name:
+            problems.append("has no package (expected 'name' or 'name version')")
+        elif any(wildcard in package_name for wildcard in "*?%"):
+            problems.append("uses a wildcard package")
 
         raw_expiry = str(item.get("expires") or item.get("expiresOn") or "").strip()
         try:
@@ -71,6 +102,8 @@ def accepted_container_exception_ids(exceptions: dict, today: date, failures: li
         else:
             if expires < today:
                 problems.append(f"expired on {raw_expiry}")
+            elif expires > horizon:
+                problems.append(f"expires on {raw_expiry}, more than {MAX_WAIVER_DAYS} days from today")
 
         if problems:
             failures.append(
@@ -78,12 +111,22 @@ def accepted_container_exception_ids(exceptions: dict, today: date, failures: li
                 "it grants no waiver. Fix the finding or renew the exception with a new date and rationale."
             )
         else:
-            accepted.add(vulnerability_id)
+            accepted.setdefault(vulnerability_id, []).append({"package": package_name, "version": package_version})
 
     return accepted
 
 
-def summarize_trivy_findings(scan: dict, exception_ids: set[str]):
+def is_waived(vulnerability_id: str, package: str, installed_version: str, waivers: dict[str, list[dict]]) -> bool:
+    for waiver in waivers.get(vulnerability_id, []):
+        if waiver["package"] != package:
+            continue
+        if waiver["version"] and waiver["version"] != installed_version:
+            continue
+        return True
+    return False
+
+
+def summarize_trivy_findings(scan: dict, waivers: dict[str, list[dict]]):
     counts = {
         "CRITICAL": 0,
         "HIGH": 0,
@@ -100,7 +143,12 @@ def summarize_trivy_findings(scan: dict, exception_ids: set[str]):
             vulnerability_id = str(vulnerability.get("VulnerabilityID") or "").upper()
             counts[severity] = counts.get(severity, 0) + 1
 
-            if severity in {"CRITICAL", "HIGH"} and vulnerability_id not in exception_ids:
+            if severity in {"CRITICAL", "HIGH"} and not is_waived(
+                vulnerability_id,
+                str(vulnerability.get("PkgName") or ""),
+                str(vulnerability.get("InstalledVersion") or ""),
+                waivers,
+            ):
                 blocking.append({
                     "id": vulnerability_id,
                     "package": vulnerability.get("PkgName"),
@@ -215,8 +263,8 @@ def main() -> int:
         exceptions = {"container": []}
         failures.append(str(error))
 
-    exception_ids = accepted_container_exception_ids(exceptions, datetime.now(timezone.utc).date(), failures)
-    finding_counts, blocking_findings = summarize_trivy_findings(container_scan, exception_ids)
+    waivers = accepted_container_exception_ids(exceptions, datetime.now(timezone.utc).date(), failures)
+    finding_counts, blocking_findings = summarize_trivy_findings(container_scan, waivers)
     if blocking_findings:
         failures.append(f"Container scan has {len(blocking_findings)} unaccepted CRITICAL/HIGH findings.")
 
