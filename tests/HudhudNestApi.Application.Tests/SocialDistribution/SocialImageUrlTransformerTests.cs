@@ -69,4 +69,29 @@ public sealed class SocialImageUrlTransformerTests
     [InlineData("   ")]
     public void ForPublishing_NullOrBlank_IsReturnedUnchanged(string? url) =>
         Assert.Equal(url, SocialImageUrlTransformer.ForPublishing(url));
+
+    private sealed class FakeDelivery : HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService
+    {
+        public IReadOnlyList<int> Widths => [480, 800, 1280, 1920];
+        public bool IsManaged(string? storedUrl) => storedUrl?.Contains("/image/authenticated/") == true;
+        public string? GetUrl(string? storedUrl, string? publicId, int width) => storedUrl;
+        public string? GetSrcSet(string? storedUrl, string? publicId) => null;
+        public string? GetPublishingUrl(string? storedUrl) => IsManaged(storedUrl) ? "https://res.cloudinary.com/c/image/authenticated/s--SIGN1234--/t_wm_v1_w1280/f_jpg,q_auto/v1/a/b.jpg" : null;
+    }
+
+    [Fact]
+    public void ForPublishing_ManagedPhoto_IsPublishedAsTheSignedWatermarkedJpeg_NeverTheStoredReference()
+    {
+        const string stored = "https://res.cloudinary.com/c/image/authenticated/v1766000000/a/b.jpg";
+        var result = SocialImageUrlTransformer.ForPublishing(stored, new FakeDelivery());
+        Assert.Contains("/t_wm_v1_w1280/", result);
+        Assert.NotEqual(stored, result);
+    }
+
+    [Fact]
+    public void ForPublishing_LegacyPhoto_KeepsTheOldNormalisation()
+    {
+        const string legacy = "https://res.cloudinary.com/demo/image/upload/v1/p/abc.png";
+        Assert.Equal(SocialImageUrlTransformer.ForPublishing(legacy), SocialImageUrlTransformer.ForPublishing(legacy, new FakeDelivery()));
+    }
 }

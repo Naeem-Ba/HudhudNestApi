@@ -15,6 +15,7 @@ public sealed class ImageDeliveryMappingTests
             => !IsManaged(storedUrl) ? storedUrl : publicId == "broken" ? null : $"https://cdn/signed/{publicId}/w{width}";
         public string? GetSrcSet(string? storedUrl, string? publicId)
             => !IsManaged(storedUrl) || publicId == "broken" ? null : $"https://cdn/signed/{publicId}/w480 480w";
+        public string? GetPublishingUrl(string? storedUrl) => null;
     }
 
     private static Property PropertyWith(params PropertyImage[] images)

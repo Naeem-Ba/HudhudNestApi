@@ -12,4 +12,5 @@ public sealed class PassThroughImageDeliveryService : IImageDeliveryService
     public bool IsManaged(string? storedUrl) => false;
     public string? GetUrl(string? storedUrl, string? publicId, int width) => storedUrl;
     public string? GetSrcSet(string? storedUrl, string? publicId) => null;
+    public string? GetPublishingUrl(string? storedUrl) => null;
 }

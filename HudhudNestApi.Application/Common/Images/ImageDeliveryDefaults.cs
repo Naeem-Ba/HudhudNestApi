@@ -13,6 +13,9 @@ public static class ImageDeliveryDefaults
 
     public const int ThumbnailWidth = 480;
 
+    /// <summary>Width of the JPEG handed to social networks (Instagram accepts at most 1440).</summary>
+    public const int PublishingWidth = 1280;
+
     /// <summary>Delivery-type segment Cloudinary puts in the URL of an authenticated asset.</summary>
     public const string AuthenticatedSegment = "/image/authenticated/";
 

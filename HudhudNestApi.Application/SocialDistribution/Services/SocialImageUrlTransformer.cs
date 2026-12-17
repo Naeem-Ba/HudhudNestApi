@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using HudhudNestApi.Application.Common.Interfaces;
 
 namespace HudhudNestApi.Application.SocialDistribution.Services;
 
@@ -17,6 +18,14 @@ public static class SocialImageUrlTransformer
     private const string Transformation = "f_jpg,q_auto,w_1440,c_limit";
     private const string UploadSegment = "/image/upload/";
     private const string CloudinaryDomain = "cloudinary.com";
+
+    /// <summary>
+    /// What leaves the platform for a social network. A managed (authenticated) photo goes out as the signed,
+    /// watermarked JPEG from <paramref name="delivery"/>; the stored original reference is never handed over. A legacy
+    /// public photo keeps the normalisation below until it is migrated.
+    /// </summary>
+    public static string? ForPublishing(string? imageUrl, IImageDeliveryService? delivery)
+        => delivery?.GetPublishingUrl(imageUrl) ?? ForPublishing(imageUrl);
 
     [return: NotNullIfNotNull(nameof(imageUrl))]
     public static string? ForPublishing(string? imageUrl)

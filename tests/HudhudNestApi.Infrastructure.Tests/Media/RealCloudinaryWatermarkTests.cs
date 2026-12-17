@@ -269,6 +269,19 @@ public sealed class RealCloudinaryWatermarkTests : IAsyncLifetime
         }
     }
 
+    [RealFact(DisplayName = "RC-15 the social publishing URL is a signed watermarked JPEG that a crawler without Accept negotiation can fetch")]
+    public async Task PublishingUrl_IsAJpegACrawlerCanFetch()
+    {
+        var (stored, _) = await UploadAsync("plain.png");
+        var url = _delivery!.GetPublishingUrl(stored);
+        Assert.NotNull(url);
+        Assert.Contains("/t_wm_v1_w1280/f_jpg,q_auto/", url);
+        var r = await GetAsync(url!, accept: "*/*");
+        Assert.Equal(HttpStatusCode.OK, r.Status);
+        Assert.Equal("image/jpeg", r.Type);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(url!.Replace("f_jpg,q_auto", "f_png"))).Status);
+    }
+
     private sealed class Monitor<T>(T value) : IOptionsMonitor<T>
     {
         public T CurrentValue => value;

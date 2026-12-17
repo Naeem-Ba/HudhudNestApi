@@ -78,6 +78,7 @@ public sealed class ImageDeliveryGuardTests
         public bool IsManaged(string? u) => u?.Contains("/image/authenticated/") == true && u?.Contains("/t_wm_") != true;
         public string? GetUrl(string? u, string? pid, int w) => IsManaged(u) ? (pid == "broken" || u!.Contains("broken") ? null : $"https://cdn/signed/t_wm_v1_w{w}") : u;
         public string? GetSrcSet(string? u, string? pid) => null;
+        public string? GetPublishingUrl(string? u) => null;
     }
 
     private static string Serialize(object value)

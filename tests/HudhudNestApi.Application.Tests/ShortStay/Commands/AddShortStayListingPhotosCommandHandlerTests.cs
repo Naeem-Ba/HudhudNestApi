@@ -280,6 +280,7 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
         public bool IsManaged(string? storedUrl) => storedUrl?.Contains("/authenticated/") == true;
         public string? GetUrl(string? storedUrl, string? publicId, int width) => $"https://cdn.test/delivered/{publicId}/w{width}";
         public string? GetSrcSet(string? storedUrl, string? publicId) => null;
+        public string? GetPublishingUrl(string? storedUrl) => null;
     }
 
     private sealed class RecordingStorage(int failOnCall = 0) : IMediaStorageService

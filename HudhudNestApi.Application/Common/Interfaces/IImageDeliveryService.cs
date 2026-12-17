@@ -29,4 +29,11 @@ public interface IImageDeliveryService
     /// (the client then builds its own legacy sizes) or when signing is unavailable.
     /// </summary>
     string? GetSrcSet(string? storedUrl, string? publicId);
+
+    /// <summary>
+    /// For leaving the platform (social networks): the signed watermarked URL at the largest sensible size, always a
+    /// JPEG (Instagram accepts nothing else). Null for a legacy public photo or when signing is unavailable - callers
+    /// must then use their legacy path and never a stored authenticated reference.
+    /// </summary>
+    string? GetPublishingUrl(string? storedUrl);
 }

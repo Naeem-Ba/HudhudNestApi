@@ -67,6 +67,12 @@ public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
         return string.Join(", ", parts);
     }
 
+    public string? GetPublishingUrl(string? storedUrl)
+    {
+        if (!IsManaged(storedUrl)) return null;
+        return Sign(PublicIdFromUrl(storedUrl), ImageDeliveryDefaults.PublishingWidth, jpegOnly: true);
+    }
+
     /// <summary>
     /// The provider id inside a stored authenticated URL (<c>.../image/authenticated/[s--sig--/]v1234567890/folder/id.jpg</c>).
     /// Lets read paths that only project the URL column deliver the photo without also reading <c>PublicId</c>.
@@ -98,7 +104,7 @@ public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
         return ImageDeliveryDefaults.Widths[^1];
     }
 
-    private string? Sign(string? publicId, int width)
+    private string? Sign(string? publicId, int width, bool jpegOnly = false)
     {
         if (string.IsNullOrWhiteSpace(publicId)) return null;
 
@@ -110,7 +116,9 @@ public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
         }
 
         var transformation = new Transformation().Named($"wm_{options.WatermarkVersion}_w{width}");
-        if (options.AutoFormat)
+        if (jpegOnly)
+            transformation = transformation.Chain().FetchFormat("jpg").Quality("auto");
+        else if (options.AutoFormat)
             transformation = transformation.Chain().FetchFormat("auto").Quality("auto");
 
         return _cloudinary.Api.UrlImgUp

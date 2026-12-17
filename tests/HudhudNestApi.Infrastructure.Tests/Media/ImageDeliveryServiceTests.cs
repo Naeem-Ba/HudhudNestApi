@@ -41,6 +41,24 @@ public sealed class ImageDeliveryServiceTests
             WithoutQuery(url!));
     }
 
+    [Fact]
+    public void Publishing_url_is_a_signed_watermarked_jpeg_and_matches_the_provider_sdk_reference()
+    {
+        var url = Create().GetPublishingUrl(StoredAuthenticated);
+        Assert.Equal(
+            "https://res.cloudinary.com/democloud/image/authenticated/s--HWeXvXY7--/t_wm_v1_w1280/f_jpg,q_auto/v1/" + PublicId + ".jpg",
+            WithoutQuery(url!));
+    }
+
+    [Fact]
+    public void Publishing_url_is_null_for_legacy_photos_and_for_finished_delivery_urls()
+    {
+        var svc = Create();
+        Assert.Null(svc.GetPublishingUrl(LegacyUpload));
+        Assert.Null(svc.GetPublishingUrl(null));
+        Assert.Null(svc.GetPublishingUrl(svc.GetUrl(StoredAuthenticated, PublicId, 800)));
+    }
+
     [Theory]
     [InlineData(1, 480)]
     [InlineData(480, 480)]
@@ -150,7 +168,7 @@ public sealed class ImageDeliveryServiceTests
     {
         var members = typeof(HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService).GetMembers()
             .Select(m => m.Name).OrderBy(n => n).ToArray();
-        Assert.Equal(new[] { "GetSrcSet", "GetUrl", "IsManaged", "Widths", "get_Widths" }.OrderBy(n => n), members);
+        Assert.Equal(new[] { "GetPublishingUrl", "GetSrcSet", "GetUrl", "IsManaged", "Widths", "get_Widths" }.OrderBy(n => n), members);
     }
 
     [Theory]
