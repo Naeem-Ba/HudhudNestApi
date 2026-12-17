@@ -18,6 +18,18 @@ public sealed class ImageDeliveryMappingTests
         public string? GetPublishingUrl(string? storedUrl) => null;
     }
 
+    [Fact]
+    public void The_pass_through_service_returns_stored_URLs_unchanged_and_signs_nothing()
+    {
+        var service = new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService();
+        Assert.Equal(new[] { 480, 800, 1280, 1920 }, service.Widths);
+        Assert.False(service.IsManaged("https://res.cloudinary.com/c/image/authenticated/v1/a.jpg"));
+        Assert.Equal("https://x/a.jpg", service.GetUrl("https://x/a.jpg", "a", 800));
+        Assert.Null(service.GetUrl(null, null, 800));
+        Assert.Null(service.GetSrcSet("https://x/a.jpg", "a"));
+        Assert.Null(service.GetPublishingUrl("https://x/a.jpg"));
+    }
+
     private static Property PropertyWith(params PropertyImage[] images)
     {
         var p = Property.Create("شقة للبيع", "وصف كافٍ للإعلان", Guid.NewGuid(), HudhudNestApi.Domain.Enums.ListingType.ForSale);

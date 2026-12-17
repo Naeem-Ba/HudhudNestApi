@@ -1,6 +1,9 @@
 // Operational smoke test of the watermark delivery (design A'). Uploads two tiny SYNTHETIC images (one authenticated,
 // one public), checks the protection rules, and deletes both. Exit code 0 = all checks passed, 1 = a check failed.
-//   node smoke.mjs --version v1          (cloud credentials from SMOKE_CLOUD_NAME / SMOKE_API_KEY / SMOKE_API_SECRET)
+//   node smoke.mjs --version v1 [--expect-strict on|off|any]   (cloud credentials from SMOKE_CLOUD_NAME / SMOKE_API_KEY / SMOKE_API_SECRET)
+// Strict Transformations is NOT required by the design (the originals are authenticated) and, while the app still builds f_auto,q_auto,w_N
+// URLs for public images (legacy listing photos, avatars, logos), switching it on makes those answer 401 (post-implementation review M1b).
+// So check 8 reports the observed state; it only fails when --expect-strict says otherwise. The shared Staging/Production cloud: off.
 // What it can and cannot prove: Strict Transformations cannot be read through the API, so check 8 observes it: a
 // transformation that nobody approved, requested without a signature on a public asset, must be refused (401).
 import { v2 as cloudinary } from 'cloudinary';
@@ -8,7 +11,8 @@ import { deflateSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import { randomBytes } from 'node:crypto';
 
-const { values: a } = parseArgs({ options: { version: { type: 'string', default: 'v1' }, prefix: { type: 'string', default: 'hudhudnest/_smoke' } } });
+const { values: a } = parseArgs({ options: { version: { type: 'string', default: 'v1' }, prefix: { type: 'string', default: 'hudhudnest/_smoke' }, 'expect-strict': { type: 'string', default: 'any' } } });
+if (!['on', 'off', 'any'].includes(a['expect-strict'])) { console.error('--expect-strict must be on, off or any.'); process.exit(2); }
 const cloud = process.env.SMOKE_CLOUD_NAME;
 if (!cloud || !process.env.SMOKE_API_KEY || !process.env.SMOKE_API_SECRET) { console.error('Missing SMOKE_CLOUD_NAME / SMOKE_API_KEY / SMOKE_API_SECRET.'); process.exit(2); }
 cloudinary.config({ cloud_name: cloud, api_key: process.env.SMOKE_API_KEY, api_secret: process.env.SMOKE_API_SECRET, secure: true });
@@ -49,7 +53,9 @@ try {
   await cloudinary.uploader.upload(dataUri, { public_id: pubId, type: 'upload', overwrite: false });
   const w = 300 + Math.floor(Math.random() * 400);   // an unrequested width so a cached answer cannot hide the result
   const strict = await get(cloudinary.url(pubId, { type: 'upload', format: 'jpg', transformation: [{ crop: 'limit', width: w }] }));
-  check('8 Strict Transformations is on (unapproved transformation refused)', strict.status === 401, `status=${strict.status}`);
+  const strictOn = strict.status === 401;
+  const want = a['expect-strict'];
+  check(`8 Strict Transformations observed ${strictOn ? 'ON' : 'OFF'} (unapproved transformation of a public asset answered ${strict.status})`, want === 'any' || (want === 'on') === strictOn, `expected: ${want}`);
   // 9 no metadata in the derivative (the synthetic upload has none, so this checks the derivative carries no EXIF/XMP marker)
   check('9 derivative carries no EXIF/XMP marker', !ok800.buf.includes(Buffer.from('Exif')) && !ok800.buf.includes(Buffer.from('<x:xmpmeta')));
 } catch (e) { check('smoke run', false, msg(e)); }

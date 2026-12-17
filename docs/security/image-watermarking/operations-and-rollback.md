@@ -2,7 +2,7 @@
 
 ## Preparing a cloud (once per cloud, never on a cloud that serves production before approval)
 
-1. Dashboard, Settings > Security: enable **Strict transformations** (cloud-wide; shared Staging/Production cloud means this affects both, so it is a decision, not a step to take casually). It is defense in depth only: the originals are protected by the `authenticated` type with or without it.
+1. Dashboard, Settings > Security, **Strict transformations**: **leave it OFF on the shared Staging/Production cloud.** The design does not need it (originals are `authenticated`, so every derivative needs the API's signature anyway). With it ON, every client-built `f_auto,q_auto,w_N,c_limit` URL of a *public* asset answers 401, in the old and in the new app (measured on the test cloud, post-implementation review M1b): legacy listing photos not yet backfilled, avatars, logos and home-card images would all break. Enabling it later is a separate project (allow-list those transformations first, or move every public image to named transformations).
 2. Create the logo layer and the named transformations: `ops/watermark/provision.mjs --version v1 --logo watermark-logo-v1.png --layer hudhudnest/watermark/logo_v1 --confirm-cloud <cloud>` (credentials in `PROVISION_*` environment variables; `--dry-run` prints the definitions first).
 3. Run the smoke test (below) and keep its output.
 4. Deploy the new API with `ImageDelivery__Enabled=false`. The new API delivers already-authenticated photos signed and passes legacy photos through, so this step changes nothing visible.
@@ -23,7 +23,7 @@
 | 5 | tampered signature gives 401 | PASS |
 | 6 | signed path edited to drop or alter the watermark is not 200 | PASS |
 | 7 | `f_auto,q_auto` inside the signed chain works | PASS (webp) |
-| 8 | Strict is on: an unapproved transformation on a public asset gives 401 | PASS |
+| 8 | Strict state observed (informational; `--expect-strict on|off` makes it a check) | test cloud: ON (the owner enabled it for the spike) |
 | 9 | derivative carries no EXIF/XMP marker | PASS |
 
 **What it cannot prove.** Strict transformations cannot be read through the API (only `folder_mode` is returned), so check 8 *observes* it with a fresh, never-requested width (a cached answer would hide a refusal). It says nothing about a dashboard setting that is changed later; run it after any Cloudinary settings change and on a schedule if the owner wants continuous assurance. It uses its own synthetic images and cleans up after itself.

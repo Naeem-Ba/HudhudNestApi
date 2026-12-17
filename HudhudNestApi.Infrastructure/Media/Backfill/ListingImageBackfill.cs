@@ -82,6 +82,18 @@ public sealed class ListingImageBackfill
         _logger = logger;
     }
 
+    /// <summary>For tests: the same runner, talking to a local stand-in of the provider's API.</summary>
+    internal ListingImageBackfill(
+        AppDbContext db,
+        IOptions<CloudinaryOptions> cloudinary,
+        IImageDeliveryService delivery,
+        IOptionsMonitor<ImageDeliveryOptions> deliveryOptions,
+        HttpClient http,
+        ILogger<ListingImageBackfill> logger,
+        string apiBaseAddress)
+        : this(db, cloudinary, delivery, deliveryOptions, http, logger)
+        => _cloudinary.Api.ApiBaseAddress = apiBaseAddress;
+
     private sealed record Row(string Table, Guid Id, string Url, string PublicId);
 
     public async Task<BackfillSummary> RunAsync(ListingImageBackfillOptions o, Action<BackfillItem>? progress = null, CancellationToken ct = default)
@@ -305,29 +317,40 @@ public sealed class ListingImageBackfill
 
     /// <summary>
     /// Undoes a backfill from its own report: every <c>migrated</c> line carries the old (public) and the new (authenticated)
-    /// reference, so the row is pointed back at the public copy. Nothing is deleted anywhere; it refuses a row whose public copy
-    /// is gone (retired), and a row that no longer holds the new reference (changed since). Dry run unless <paramref name="apply"/>.
+    /// reference, so the row is pointed back at the public copy. Nothing is deleted anywhere. It refuses a row whose public copy
+    /// is gone (retired) and a row that no longer holds the new reference (changed since). Whether the public copy exists is asked
+    /// of the provider's Admin API, never of the CDN: a retired file can keep answering 200 from the CDN cache for a while.
+    /// Dry run unless <paramref name="apply"/>.
     /// </summary>
     public async Task<BackfillSummary> RestoreFromReportAsync(string reportPath, bool apply, Action<BackfillItem>? progress = null, CancellationToken ct = default)
     {
         var total = Stopwatch.StartNew();
-        int candidates = 0, restored = 0, skipped = 0, failed = 0;
+        var items = new List<BackfillItem>();
         foreach (var line in File.ReadLines(reportPath))
         {
-            ct.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(line)) continue;
-            BackfillItem? item;
-            using (var doc = JsonDocument.Parse(line))
-            {
-                if (!doc.RootElement.TryGetProperty("Outcome", out var oc) || oc.GetString() != "migrated") continue;
-                item = doc.RootElement.Deserialize<BackfillItem>();
-            }
-            if (item?.OldUrl is null || item.NewUrl is null) continue;
-            candidates++;
+            using var doc = JsonDocument.Parse(line);
+            if (!doc.RootElement.TryGetProperty("Outcome", out var oc) || oc.GetString() != "migrated") continue;
+            var item = doc.RootElement.Deserialize<BackfillItem>();
+            if (item?.OldUrl is not null && item.NewUrl is not null) items.Add(item);
+        }
 
+        var publicIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var chunk in items.Where(i => LegacyUrl.IsMatch(i.OldUrl!)).Select(i => i.PublicId).Distinct().Chunk(100))
+        {
+            // type=upload explicitly: without it the authenticated copy of the same provider id would count as a public copy
+            var found = await _cloudinary.ListResourcesAsync(new ListSpecificResourcesParams { PublicIds = chunk.ToList(), Type = "upload" }, ct);
+            if (found.Error is not null) throw new InvalidOperationException("Could not ask the provider which public copies exist: " + found.Error.Message);
+            foreach (var r in found.Resources ?? []) publicIds.Add(r.PublicId);
+        }
+
+        int restored = 0, skipped = 0, failed = 0;
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
             string outcome, detail;
-            if (!LegacyUrl.IsMatch(item.OldUrl)) { outcome = "skipped"; detail = "the old reference is not a plain public original URL"; }
-            else if (await PublicStatusAsync(item.OldUrl, ct) != HttpStatusCode.OK) { outcome = "failed"; detail = "the public copy no longer answers 200 (retired or removed); the row is NOT restored"; }
+            if (!LegacyUrl.IsMatch(item.OldUrl!)) { outcome = "skipped"; detail = "the old reference is not a plain public original URL"; }
+            else if (!publicIds.Contains(item.PublicId)) { outcome = "failed"; detail = "the public copy no longer exists at the provider (retired or removed); the row is NOT restored"; }
             else if (!apply) { outcome = "dry-run"; detail = "would point the row back at its public copy"; }
             else
             {
@@ -340,13 +363,7 @@ public sealed class ListingImageBackfill
             progress?.Invoke(item with { Outcome = outcome, Detail = detail, Attempts = 0, Millis = 0 });
             switch (outcome) { case "restored": restored++; break; case "failed": failed++; break; default: skipped++; break; }
         }
-        return new BackfillSummary(apply, candidates, restored, 0, skipped, failed, 0, total.ElapsedMilliseconds);
-    }
-
-    private async Task<HttpStatusCode?> PublicStatusAsync(string url, CancellationToken ct)
-    {
-        try { return await StatusAsync(url, ct); }
-        catch (TransientBackfillException) { return null; } // unreachable now: treated as "does not answer 200", the row is not restored
+        return new BackfillSummary(apply, items.Count, restored, 0, skipped, failed, 0, total.ElapsedMilliseconds);
     }
 
     private async Task<HttpStatusCode> StatusAsync(string url, CancellationToken ct)

@@ -337,7 +337,8 @@ public sealed class RealBackfillTests : IAsyncLifetime
             Assert.Equal(4, (await _runner.RunAsync(Opts(apply: true) with { ReportPath = report })).Migrated);
 
             // one public copy is retired afterwards, one row is changed by someone else after the migration
-            await _cld.DestroyAsync(new DeletionParams(rows[0].PublicId) { Type = "upload", Invalidate = true });
+            var destroyed = await _cld.DestroyAsync(new DeletionParams(rows[0].PublicId) { Type = "upload", Invalidate = true });
+            Assert.True(destroyed.Result == "ok", $"destroy answered '{destroyed.Result}' / {destroyed.Error?.Message}");
             await _db.PropertyImages.Where(i => i.Id == rows[1].Id).ExecuteUpdateAsync(x => x.SetProperty(i => i.Url, "https://example.invalid/other.jpg"));
 
             var dry = await _runner.RestoreFromReportAsync(report, apply: false);
@@ -345,8 +346,10 @@ public sealed class RealBackfillTests : IAsyncLifetime
             Assert.Equal(0, dry.Migrated);
             Assert.NotEqual(rows[2].OldUrl, await UrlAsync(rows[2].Table, rows[2].Id));
 
-            var done = await _runner.RestoreFromReportAsync(report, apply: true);
-            Assert.Equal(2, done.Migrated);   // rows 2 and 3
+            var seen = new List<string>();
+            var done = await _runner.RestoreFromReportAsync(report, apply: true, i => seen.Add($"{i.Id}={i.Outcome}"));
+            var expectedIds = string.Join(", ", rows.Select((r, n) => $"row{n}={r.Id}"));
+            Assert.True(done.Migrated == 2, $"restored {done.Migrated}; {string.Join(" | ", seen)}; {expectedIds}");   // rows 2 and 3
             Assert.Equal(1, done.Failed);     // row 0: the public copy is gone
             Assert.Equal(1, done.Skipped);    // row 1: no longer holds the migrated reference
             Assert.Equal(rows[2].OldUrl, await UrlAsync(rows[2].Table, rows[2].Id));

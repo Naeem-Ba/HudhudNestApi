@@ -2,7 +2,7 @@
 
 ## Rule
 
-A listing photo reaches a client **only** as a watermarked, size-limited derivative, through a URL signed by the API. The original file is stored with Cloudinary's `authenticated` delivery type and no URL this system produces opens it. `private` is NOT used: the spike proved that an unsigned original of a `private` asset is delivered with HTTP 200. Strict Transformations is defense in depth, never the protection.
+A listing photo reaches a client **only** as a watermarked, size-limited derivative, through a URL signed by the API. The original file is stored with Cloudinary's `authenticated` delivery type and no URL this system produces opens it. `private` is NOT used: the spike proved that an unsigned original of a `private` asset is delivered with HTTP 200. Strict Transformations is not part of the protection and must stay OFF on a cloud whose public images are transformed by the app (see operations-and-rollback.md).
 
 ## Flow
 

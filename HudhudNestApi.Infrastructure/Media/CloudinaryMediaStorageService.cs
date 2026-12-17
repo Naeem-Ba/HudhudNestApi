@@ -48,6 +48,15 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         _folderPrefix = string.IsNullOrWhiteSpace(value.FolderPrefix) ? null : value.FolderPrefix;
     }
 
+    /// <summary>For tests: the same service, talking to a local stand-in of the provider's API.</summary>
+    internal CloudinaryMediaStorageService(
+        IOptions<CloudinaryOptions> options,
+        HttpClient httpClient,
+        IOptionsMonitor<ImageDeliveryOptions> delivery,
+        string apiBaseAddress)
+        : this(options, httpClient, delivery)
+        => _cloudinary.Api.ApiBaseAddress = apiBaseAddress;
+
     public Task<MediaUploadResult> UploadImageAsync(
         Stream content,
         string fileName,
