@@ -18,6 +18,14 @@ using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Repositories;
 
+/// <summary>
+/// The public "properties near me" search. R-04 (SEO/privacy audit): EVERY spatial operation here (the index-ordered
+/// scan, the radius test, the distance that is shown and sorted on) uses <c>"PublicGeoLocation"</c>, never the exact
+/// <c>"GeoLocation"</c>. For a listing whose exact spot is hidden from the public that column is the centre of its public
+/// grid cell (see migration AddPropertyPublicGeoLocation and <see cref="LocationPrivacy.Approximate"/>), so appearing,
+/// disappearing and ordering as the search point moves can only reveal the cell, which the public already sees.
+/// A test (PublicSpatialReadersTests) fails if this file ever mentions the exact column again.
+/// </summary>
 public sealed class PropertyGeoSearchRepository : IPropertyGeoSearchRepository
 {
     private readonly AppDbContext _db;
@@ -44,6 +52,8 @@ public sealed class PropertyGeoSearchRepository : IPropertyGeoSearchRepository
         _httpContextAccessor = httpContextAccessor;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "The SQL is assembled only from fixed strings in this class (the date key is one of two literals); every filter value is an NpgsqlParameter.")]
     public async Task<PagedResult<GeoPropertySearchResultDto>> SearchNearbyAsync(
         GeoPropertySearchRequestDto filter,
         CancellationToken ct = default)
@@ -83,7 +93,7 @@ END
       AND p."IsPublished" = TRUE
       AND p."Status" IN ('Available', 'Reserved')
       AND (p."ExpiresAt" IS NULL OR p."ExpiresAt" > now())
-      AND p."GeoLocation" IS NOT NULL
+      AND p."PublicGeoLocation" IS NOT NULL
       AND (@countryCode IS NULL OR p."CountryCode" = @countryCode)
       AND (@city IS NULL OR p."City" ILIKE '%' || @city || '%')
       AND (@region IS NULL OR p."Region" ILIKE '%' || @region || '%')
@@ -141,40 +151,49 @@ END
         var countSql = $"""
 SELECT COUNT(*)
 FROM (
-    SELECT p."GeoLocation"
+    SELECT p."PublicGeoLocation"
     FROM "Properties" p
     WHERE {filters}
-    ORDER BY p."GeoLocation" <->
+    ORDER BY p."PublicGeoLocation" <->
              ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
     LIMIT @countCap
 ) capped
 WHERE ST_DWithin(
-        capped."GeoLocation",
+        capped."PublicGeoLocation",
         ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography,
         @radiusMeters
       );
 """;
 
         var sql = $"""
-WITH nearest_candidates AS MATERIALIZED (
-    SELECT p.*
+-- Paging must be stable. Public points repeat (every hidden listing in a cell has the same point), so many rows tie on
+-- distance; a plain "ORDER BY <-> LIMIT n" could then return a different member of a tie on each page. Step 1 takes the
+-- ordered GiST scan for the nearest (pageSize + offset) rows only to learn how far the last one is; step 2 takes EVERY row
+-- up to that distance (the radius test is index-assisted) and orders it by a total order (distance, newest, id).
+WITH knn AS MATERIALIZED (
+    SELECT ST_Distance(
+               p."PublicGeoLocation",
+               ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS d
     FROM "Properties" p
     WHERE {filters}
-    ORDER BY p."GeoLocation" <->
+    ORDER BY p."PublicGeoLocation" <->
              ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
     LIMIT (@pageSize + @offset)
 ),
 nearest AS (
     SELECT p.*
-    FROM nearest_candidates p
-    WHERE ST_DWithin(
-            p."GeoLocation",
+    FROM "Properties" p
+    WHERE {filters}
+      AND ST_DWithin(
+            p."PublicGeoLocation",
             ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography,
-            @radiusMeters
+            LEAST(@radiusMeters, (SELECT max(d) FROM knn) + 0.001)
           )
-    ORDER BY p."GeoLocation" <->
-             ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
-    OFFSET @offset
+    ORDER BY ST_Distance(
+                 p."PublicGeoLocation",
+                 ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography),
+             p."CreatedAt" DESC, p."Id"
+    LIMIT @pageSize OFFSET @offset
 )
 SELECT
         p."Id",
@@ -215,22 +234,10 @@ SELECT
             ELSE trim(coalesce(ua."FirstName", ''))
         END AS "OwnerName",
         main_image."Url" AS "MainImageUrl",
-        -- Privacy: for a listing whose exact spot is hidden from the public (office flag, or any individual listing)
-        -- the distance is measured to the centre of its public grid cell (same snapping as LocationPrivacy.Approximate,
-        -- 0.005 degrees), never to the stored point. Measuring to the stored point, even rounded, lets repeated
-        -- searches from chosen points find where the rounded value flips and so recover the exact position.
-        CASE
-            WHEN (p."HideExactLocation" OR p."AgencyId" IS NULL) THEN
-                ST_Distance(
-                    ST_SetSRID(ST_MakePoint(
-                        (floor(p."Longitude" / 0.005) * 0.005 + 0.0025)::double precision,
-                        (floor(p."Latitude" / 0.005) * 0.005 + 0.0025)::double precision), 4326)::geography,
-                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
-            ELSE
-                ST_Distance(
-                    p."GeoLocation",
-                    ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography)
-        END AS "DistanceMeters"
+        ST_Distance(
+            p."PublicGeoLocation",
+            ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
+        ) AS "DistanceMeters"
 FROM nearest p
 LEFT JOIN "UserAccounts" ua ON ua."Id" = p."OwnerId"
 LEFT JOIN LATERAL (
@@ -241,7 +248,7 @@ LEFT JOIN LATERAL (
     ORDER BY pi."IsMain" DESC, pi."SortOrder" ASC, pi."CreatedAt" ASC
     LIMIT 1
 ) main_image ON TRUE
-ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
+ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC, p."Id";
 """;
 
         var place = await ResolvePlaceFilterAsync(filter, ct);
