@@ -1,4 +1,5 @@
 // Creates (or refreshes) the logo layer and the approved named transformations of one watermark version.
+//   (a negative angle needs the = form: --angle=-30; gravity/angle/opacity/relative-width/margin default to the bottom-right design)
 //   node provision.mjs --version v1 --logo ./watermark-logo-v1.png --layer hudhudnest/watermark/logo_v1 [--dry-run]
 // Credentials come from the environment, never from arguments or files:
 //   PROVISION_CLOUD_NAME, PROVISION_API_KEY, PROVISION_API_SECRET
@@ -11,15 +12,19 @@ import { parseArgs } from 'node:util';
 const { values: a } = parseArgs({ options: {
   version: { type: 'string', default: 'v1' }, logo: { type: 'string' }, layer: { type: 'string' },
   opacity: { type: 'string', default: '85' }, 'relative-width': { type: 'string', default: '0.16' }, margin: { type: 'string', default: '0.03' },
+  gravity: { type: 'string', default: 'south_east' }, angle: { type: 'string', default: '0' },
   'confirm-cloud': { type: 'string' }, 'dry-run': { type: 'boolean', default: false } } });
 
 const WIDTHS = [480, 800, 1280, 1920];
 if (!/^[A-Za-z0-9]{1,16}$/.test(a.version)) { console.error('Invalid --version (letters and digits, up to 16).'); process.exit(2); }
 if (!a.layer || !a.logo) { console.error('--layer (public id of the logo layer) and --logo (png file) are required.'); process.exit(2); }
 
+for (const [k, re] of [['gravity', /^(south_east|south_west|north_east|north_west|south|north|east|west|center)$/], ['angle', /^-?\d{1,3}$/], ['opacity', /^\d{1,3}$/], ['relative-width', /^0?\.\d{1,3}$|^1$/], ['margin', /^0?\.\d{1,3}$|^0$/]]) {
+  if (!re.test(a[k])) { console.error(`Invalid --${k}.`); process.exit(2); } }
 const layerId = a.layer.replaceAll('/', ':');          // folders in a layer id use ':'
+const angle = a.angle === '0' ? '' : `,a_${a.angle}`;   // rotation is applied to the layer only
 const definition = (w) =>
-  `c_limit,w_${w}/l_${layerId},w_${a['relative-width']},fl_relative,o_${a.opacity}/fl_layer_apply,g_south_east,x_${a.margin},y_${a.margin}/fl_force_strip`;
+  `c_limit,w_${w}/l_${layerId},w_${a['relative-width']},fl_relative,o_${a.opacity}${angle}/fl_layer_apply,g_${a.gravity},x_${a.margin},y_${a.margin}/fl_force_strip`;
 const named = (w) => `wm_${a.version}_w${w}`;
 
 if (a['dry-run']) { for (const w of WIDTHS) console.log(`${named(w)} = ${definition(w)}`); console.log(`layer asset: ${a.layer} <- ${a.logo}`); process.exit(0); }
