@@ -277,12 +277,76 @@ public sealed class ListingImageBackfill
         var retired = false;
         if (o.RetireLegacy)
         {
+            // The public copy is shared by everything that stored the same reference: another photo row, or a social post that
+            // kept the photo URL when it was created. Removing it would break those, so it stays until nothing points at it.
+            var holder = await StillReferencedByAsync(row, ct);
+            if (holder is not null)
+                return ("migrated", $"row updated; the public legacy copy was KEPT because it is still referenced by {holder}", false, storedRef);
+
             var del = await _cloudinary.DestroyAsync(new DeletionParams(row.PublicId) { Type = "upload", Invalidate = true });
             retired = del.Error is null && (del.Result == "ok" || del.Result == "not found");
             if (!retired) return ("migrated", "row updated; the public legacy copy could NOT be retired: " + (del.Error?.Message ?? del.Result), false, storedRef);
         }
 
         return ("migrated", retired ? "authenticated copy verified, row updated, public copy retired" : "authenticated copy verified, row updated (public copy still exists)", retired, storedRef);
+    }
+
+    /// <summary>Where else the same public reference is stored (the row being migrated is excluded); null when nowhere.</summary>
+    private async Task<string?> StillReferencedByAsync(Row row, CancellationToken ct)
+    {
+        if (await _db.PropertyImages.IgnoreQueryFilters().AnyAsync(i => i.Url == row.Url && !(row.Table == "PropertyImages" && i.Id == row.Id), ct))
+            return "another property photo row";
+        if (await _db.ShortStayListingPhotos.IgnoreQueryFilters().AnyAsync(i => i.Url == row.Url && !(row.Table == "ShortStayListingPhotos" && i.Id == row.Id), ct))
+            return "another short-stay photo row";
+        if (await _db.SocialPostContents.IgnoreQueryFilters().AnyAsync(c => c.ImageUrl == row.Url, ct))
+            return "a social post (SocialPostContents.ImageUrl)";
+        return null;
+    }
+
+    /// <summary>
+    /// Undoes a backfill from its own report: every <c>migrated</c> line carries the old (public) and the new (authenticated)
+    /// reference, so the row is pointed back at the public copy. Nothing is deleted anywhere; it refuses a row whose public copy
+    /// is gone (retired), and a row that no longer holds the new reference (changed since). Dry run unless <paramref name="apply"/>.
+    /// </summary>
+    public async Task<BackfillSummary> RestoreFromReportAsync(string reportPath, bool apply, Action<BackfillItem>? progress = null, CancellationToken ct = default)
+    {
+        var total = Stopwatch.StartNew();
+        int candidates = 0, restored = 0, skipped = 0, failed = 0;
+        foreach (var line in File.ReadLines(reportPath))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            BackfillItem? item;
+            using (var doc = JsonDocument.Parse(line))
+            {
+                if (!doc.RootElement.TryGetProperty("Outcome", out var oc) || oc.GetString() != "migrated") continue;
+                item = doc.RootElement.Deserialize<BackfillItem>();
+            }
+            if (item?.OldUrl is null || item.NewUrl is null) continue;
+            candidates++;
+
+            string outcome, detail;
+            if (!LegacyUrl.IsMatch(item.OldUrl)) { outcome = "skipped"; detail = "the old reference is not a plain public original URL"; }
+            else if (await PublicStatusAsync(item.OldUrl, ct) != HttpStatusCode.OK) { outcome = "failed"; detail = "the public copy no longer answers 200 (retired or removed); the row is NOT restored"; }
+            else if (!apply) { outcome = "dry-run"; detail = "would point the row back at its public copy"; }
+            else
+            {
+                var changed = item.Table == "PropertyImages"
+                    ? await _db.PropertyImages.Where(i => i.Id == item.Id && i.Url == item.NewUrl).ExecuteUpdateAsync(s => s.SetProperty(i => i.Url, item.OldUrl), ct)
+                    : await _db.ShortStayListingPhotos.Where(i => i.Id == item.Id && i.Url == item.NewUrl).ExecuteUpdateAsync(s => s.SetProperty(i => i.Url, item.OldUrl), ct);
+                (outcome, detail) = changed == 1 ? ("restored", "row points at the public copy again") : ("skipped", "the row no longer holds the migrated reference (changed since); left alone");
+            }
+
+            progress?.Invoke(item with { Outcome = outcome, Detail = detail, Attempts = 0, Millis = 0 });
+            switch (outcome) { case "restored": restored++; break; case "failed": failed++; break; default: skipped++; break; }
+        }
+        return new BackfillSummary(apply, candidates, restored, 0, skipped, failed, 0, total.ElapsedMilliseconds);
+    }
+
+    private async Task<HttpStatusCode?> PublicStatusAsync(string url, CancellationToken ct)
+    {
+        try { return await StatusAsync(url, ct); }
+        catch (TransientBackfillException) { return null; } // unreachable now: treated as "does not answer 200", the row is not restored
     }
 
     private async Task<HttpStatusCode> StatusAsync(string url, CancellationToken ct)

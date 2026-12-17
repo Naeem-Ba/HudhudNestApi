@@ -205,6 +205,15 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
             ? StripSignature(result.SecureUrl.AbsoluteUri)
             : result.SecureUrl.AbsoluteUri;
 
+        // Defence in depth: if the provider ever answers in a shape the stripper does not understand, a still-signed original
+        // must not be stored. The asset just created is removed again and the upload is reported as failed.
+        if (deliveryType == AuthenticatedDeliveryType && storedUrl.Contains("/s--", StringComparison.Ordinal))
+        {
+            try { await _cloudinary.DestroyAsync(new DeletionParams(result.PublicId) { Type = AuthenticatedDeliveryType, Invalidate = true }); }
+            catch { /* best effort: the upload is refused either way */ }
+            return MediaUploadResult.Failed("Cloudinary returned an unexpected URL shape for the stored photo.");
+        }
+
         return MediaUploadResult.Success(storedUrl, result.PublicId);
     }
 

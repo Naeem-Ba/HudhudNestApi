@@ -296,6 +296,72 @@ public sealed class RealBackfillTests : IAsyncLifetime
         finally { File.Delete(report); }
     }
 
+    [RealFact(DisplayName = "BF-10 retire keeps the public copy that a social post still points at, and retires the others")]
+    public async Task Retire_KeepsAPublicCopy_ThatIsStillReferenced()
+    {
+        var rows = await SeedAsync(2, 0);
+        await _db.Database.ExecuteSqlRawAsync("SET session_replication_role = replica");
+        var content = HudhudNestApi.Domain.SocialDistribution.Entities.SocialPostContent.Create(
+            Guid.NewGuid(), HudhudNestApi.Domain.SocialDistribution.Enums.SocialPlatform.Facebook, "عنوان", "نص المنشور",
+            rows[0].OldUrl, "https://hudhudnest.com/property/1", null, "ar");
+        _db.SocialPostContents.Add(content);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        try
+        {
+            var s = await _runner.RunAsync(Opts(apply: true, retire: true));
+            Assert.Equal(2, s.Migrated);
+            Assert.Equal(1, s.Retired);
+            var kept = await _cld.GetResourceAsync(new GetResourceParams(rows[0].PublicId) { Type = "upload" });
+            Assert.Null(kept.Error?.Message);
+            var gone = await _cld.GetResourceAsync(new GetResourceParams(rows[1].PublicId) { Type = "upload" });
+            Assert.True(gone.StatusCode == HttpStatusCode.NotFound || gone.Error is not null, "the unreferenced public copy should be retired");
+            // both rows deliver through the authenticated copy
+            foreach (var r in rows) Assert.Equal(HttpStatusCode.OK, await Status(_delivery.GetUrl(await UrlAsync(r.Table, r.Id), r.PublicId, 480)!));
+        }
+        finally
+        {
+            await using var db = NewDb();
+            await db.SocialPostContents.IgnoreQueryFilters().Where(c => c.Id == content.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [RealFact(DisplayName = "BF-11 restore from the report puts rows back on their public copy; it refuses a retired one and a changed row, and deletes nothing")]
+    public async Task Restore_UndoesAMigration_FromItsReport()
+    {
+        var rows = await SeedAsync(4, 0);
+        var report = Path.Combine(Path.GetTempPath(), $"bf-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            Assert.Equal(4, (await _runner.RunAsync(Opts(apply: true) with { ReportPath = report })).Migrated);
+
+            // one public copy is retired afterwards, one row is changed by someone else after the migration
+            await _cld.DestroyAsync(new DeletionParams(rows[0].PublicId) { Type = "upload", Invalidate = true });
+            await _db.PropertyImages.Where(i => i.Id == rows[1].Id).ExecuteUpdateAsync(x => x.SetProperty(i => i.Url, "https://example.invalid/other.jpg"));
+
+            var dry = await _runner.RestoreFromReportAsync(report, apply: false);
+            Assert.Equal(4, dry.Candidates);
+            Assert.Equal(0, dry.Migrated);
+            Assert.NotEqual(rows[2].OldUrl, await UrlAsync(rows[2].Table, rows[2].Id));
+
+            var done = await _runner.RestoreFromReportAsync(report, apply: true);
+            Assert.Equal(2, done.Migrated);   // rows 2 and 3
+            Assert.Equal(1, done.Failed);     // row 0: the public copy is gone
+            Assert.Equal(1, done.Skipped);    // row 1: no longer holds the migrated reference
+            Assert.Equal(rows[2].OldUrl, await UrlAsync(rows[2].Table, rows[2].Id));
+            Assert.Equal(rows[3].OldUrl, await UrlAsync(rows[3].Table, rows[3].Id));
+            Assert.NotEqual(rows[0].OldUrl, await UrlAsync(rows[0].Table, rows[0].Id));
+            Assert.Equal("https://example.invalid/other.jpg", await UrlAsync(rows[1].Table, rows[1].Id));
+
+            // restored rows answer 200 on their public URL again, and the authenticated copies were not touched
+            Assert.Equal(HttpStatusCode.OK, await Status(rows[2].OldUrl));
+            var auth = await _cld.GetResourceAsync(new GetResourceParams(rows[2].PublicId) { Type = "authenticated" });
+            Assert.Null(auth.Error?.Message);
+        }
+        finally { File.Delete(report); }
+    }
+
     // Used by hand to prepare the 50-photo run with the CLI: HUDHUDNEST_BACKFILL_SEED=<file>; nothing is cleaned afterwards
     // except by ops/watermark/cleanup-test-folder.mjs.
     [Fact]

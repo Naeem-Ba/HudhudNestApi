@@ -7,7 +7,8 @@
 //
 // Configuration (never on the command line): ConnectionStrings__DefaultConnection, Cloudinary__CloudName / __ApiKey / __ApiSecret,
 // ImageDelivery__WatermarkVersion. Options: --apply --batch-size N --max-images N --max-per-minute N --max-attempts N
-//   --public-id-prefix P --retire-legacy --report PATH --confirm-cloud NAME --confirm-database NAME
+//   --public-id-prefix P --retire-legacy (needs --public-id-prefix) --report PATH --restore-from REPORT (undo, dry run unless --apply)
+//   --confirm-cloud NAME --confirm-database NAME
 // The two --confirm-* values are mandatory: they must equal the cloud and database this process is configured for.
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -71,6 +72,26 @@ var options = new ListingImageBackfillOptions
     ReportPath = Arg("report"),
 };
 if (options.RetireLegacy && !options.Apply) { Console.Error.WriteLine("--retire-legacy only makes sense with --apply."); return 2; }
+// A cloud can be shared by two environments (Staging and Production use folder roots inside one cloud): deleting public copies must
+// always be limited to the folder root of the environment being migrated.
+if (options.RetireLegacy && string.IsNullOrWhiteSpace(options.PublicIdPrefix)) { Console.Error.WriteLine("--retire-legacy requires --public-id-prefix (the folder root of this environment)."); return 2; }
+
+var restoreFrom = Arg("restore-from");
+if (restoreFrom is not null)
+{
+    if (options.RetireLegacy) { Console.Error.WriteLine("--restore-from cannot be combined with --retire-legacy."); return 2; }
+    if (!File.Exists(restoreFrom)) { Console.Error.WriteLine("Report file not found."); return 2; }
+    Console.WriteLine(options.Apply ? $"RESTORE (apply) on database '{dbName}' from the report" : $"RESTORE DRY RUN on database '{dbName}' (nothing is changed). Add --apply to act.");
+    var rn = 0;
+    var restoreSummary = await runner.RestoreFromReportAsync(restoreFrom, options.Apply, item =>
+    {
+        rn++;
+        Console.WriteLine($"{rn,5}  {item.Table,-22} {item.Id}  {item.Outcome,-10} {item.Detail}");
+    });
+    Console.WriteLine();
+    Console.WriteLine($"{(restoreSummary.Applied ? "RESTORED" : "DRY RUN")}: candidates {restoreSummary.Candidates}, restored {restoreSummary.Migrated}, skipped/dry {restoreSummary.Skipped}, failed {restoreSummary.Failed}");
+    return restoreSummary.Failed > 0 ? 1 : 0;
+}
 
 Console.WriteLine(options.Apply
     ? $"APPLY on database '{dbName}', watermark {version}, max {(options.MaxImages == 0 ? "all" : options.MaxImages.ToString())} photos, {options.MaxPerMinute}/min{(options.RetireLegacy ? ", RETIRING public legacy copies" : "")}"
