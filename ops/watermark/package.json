@@ -1,0 +1,7 @@
+{
+  "name": "hudhudnest-watermark-ops",
+  "private": true,
+  "type": "module",
+  "description": "Operational scripts for the watermarked photo delivery: provision named transformations and the logo layer, and a smoke test.",
+  "dependencies": { "cloudinary": "^2.5.0" }
+}

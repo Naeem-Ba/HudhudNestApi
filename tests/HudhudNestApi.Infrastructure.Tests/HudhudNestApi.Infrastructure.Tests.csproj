@@ -28,6 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Media\Fixtures\**" CopyToOutputDirectory="PreserveNewest" LinkBase="Media\Fixtures" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\HudhudNestApi.Domain\HudhudNestApi.Domain.csproj" />
     <ProjectReference Include="..\..\HudhudNestApi.Application\HudhudNestApi.Application.csproj" />
     <ProjectReference Include="..\..\HudhudNestApi.Infrastructure\HudhudNestApi.Infrastructure.csproj" />

@@ -13,6 +13,13 @@ namespace HudhudNestApi.Auth.Tests.Application.Handlers;
 
 public sealed class PropertyImagesHandlerTests
 {
+    // SOI + tiny APP0 + SOF0 header declaring 1600x1200: the upload path now reads the dimensions from the header.
+    private static readonly byte[] ValidJpegBytes =
+    [
+        0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0,
+        0xFF, 0xC0, 0, 11, 8, 0x04, 0xB0, 0x06, 0x40, 1, 1, 0x11, 0
+    ];
+
     [Fact(DisplayName = "Upload handler validates ownership and persists image through UnitOfWork")]
     public async Task Upload_OwnerImage_Persists_And_Uses_UnitOfWork()
     {
@@ -37,7 +44,7 @@ public sealed class PropertyImagesHandlerTests
         var expectedFolder = folderBuilder.BuildFolder(MediaEntityType.Property, property.Id, MediaCategories.Images);
 
         var storage = new Mock<IMediaStorageService>();
-        storage.Setup(x => x.UploadImageAsync(
+        storage.Setup(x => x.UploadListingImageAsync(
                 It.IsAny<Stream>(),
                 "image.jpg",
                 "image/jpeg",
@@ -59,7 +66,7 @@ public sealed class PropertyImagesHandlerTests
             new UploadPropertyImagesCommand(
                 property.Id,
                 ownerId,
-                [new UploadPropertyImageFileDto(new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]), "image.jpg", "image/jpeg", 6)]),
+                [new UploadPropertyImageFileDto(new MemoryStream(ValidJpegBytes), "image.jpg", "image/jpeg", ValidJpegBytes.Length)]),
             CancellationToken.None);
 
         Assert.Equal(PropertyImageMutationStatus.Success, result.Status);
@@ -82,7 +89,7 @@ public sealed class PropertyImagesHandlerTests
             .Returns(Task.CompletedTask);
 
         var storage = new Mock<IMediaStorageService>();
-        storage.SetupSequence(x => x.UploadImageAsync(
+        storage.SetupSequence(x => x.UploadListingImageAsync(
                 It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(MediaUploadResult.Success("https://cdn.test/1.jpg", "first"))
             .ReturnsAsync(MediaUploadResult.Failed("خدمة تخزين الصور غير متاحة حالياً."));
@@ -94,7 +101,7 @@ public sealed class PropertyImagesHandlerTests
             repository.Object, ownership.Object, storage.Object, new MediaFolderBuilder(), uow.Object);
 
         static UploadPropertyImageFileDto Jpeg() =>
-            new(new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]), "image.jpg", "image/jpeg", 6);
+            new(new MemoryStream(ValidJpegBytes), "image.jpg", "image/jpeg", ValidJpegBytes.Length);
 
         var result = await handler.Handle(
             new UploadPropertyImagesCommand(property.Id, ownerId, [Jpeg(), Jpeg()]),
