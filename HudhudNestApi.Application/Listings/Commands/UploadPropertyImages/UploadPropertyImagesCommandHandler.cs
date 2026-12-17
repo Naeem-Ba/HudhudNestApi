@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Common.Enums;
 using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Application.Common.Images;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Models;
 using HudhudNestApi.Application.Listings.DTOs;
@@ -40,6 +41,7 @@ public sealed class UploadPropertyImagesCommandHandler
     private readonly IMediaFolderBuilder _folderBuilder;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<UploadPropertyImagesCommandHandler>? _logger;
+    private readonly IImageDeliveryService? _delivery;
 
     public UploadPropertyImagesCommandHandler(
         IPropertyImageRepository images,
@@ -47,7 +49,8 @@ public sealed class UploadPropertyImagesCommandHandler
         IMediaStorageService storage,
         IMediaFolderBuilder folderBuilder,
         IUnitOfWork uow,
-        ILogger<UploadPropertyImagesCommandHandler>? logger = null)
+        ILogger<UploadPropertyImagesCommandHandler>? logger = null,
+        IImageDeliveryService? delivery = null)
     {
         _images = images;
         _ownership = ownership;
@@ -55,6 +58,7 @@ public sealed class UploadPropertyImagesCommandHandler
         _folderBuilder = folderBuilder;
         _uow = uow;
         _logger = logger;
+        _delivery = delivery;
     }
 
     public async Task<UploadPropertyImagesResult> Handle(
@@ -115,7 +119,7 @@ public sealed class UploadPropertyImagesCommandHandler
 
                 await using var content = file.Content;
 
-                var result = await _storage.UploadImageAsync(
+                var result = await _storage.UploadListingImageAsync(
                     content,
                     file.FileName,
                     file.ContentType,
@@ -141,9 +145,10 @@ public sealed class UploadPropertyImagesCommandHandler
 
                 _images.Add(image);
 
+                // What the client gets is the watermarked delivery URL, never the stored original reference.
                 uploaded.Add(new PropertyImageDto(
                     image.Id,
-                    image.Url,
+                    _delivery?.GetUrl(image.Url, image.PublicId, ImageDeliveryDefaults.DefaultWidth) ?? image.Url,
                     image.IsMain,
                     image.SortOrder));
             }
@@ -177,6 +182,11 @@ public sealed class UploadPropertyImagesCommandHandler
 
         if (!await HasValidImageSignatureAsync(file.Content, file.ContentType, cancellationToken))
             return $"File '{file.FileName}' is not a valid image file.";
+
+        // Declared size is read from the header (no decoding): an unreadable header, a tiny picture or a huge pixel
+        // count (decompression bomb) is refused before anything reaches the provider.
+        if (ImageHeaderReader.CheckLimits(ImageHeaderReader.TryRead(file.Content, file.ContentType)) is { } problem)
+            return $"File '{file.FileName}' has an unsupported image size ({problem}).";
 
         return null;
     }

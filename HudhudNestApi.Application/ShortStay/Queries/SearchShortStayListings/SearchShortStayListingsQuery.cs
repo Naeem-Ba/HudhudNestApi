@@ -15,10 +15,13 @@ public sealed class SearchShortStayListingsQueryHandler
     private readonly IShortStayListingRepository _listings;
     private readonly IListingViewRepository _views;
     private readonly IShortStayReviewRepository _reviews;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService _images;
 
     public SearchShortStayListingsQueryHandler(
-        IShortStayListingRepository listings, IListingViewRepository views, IShortStayReviewRepository reviews)
+        IShortStayListingRepository listings, IListingViewRepository views, IShortStayReviewRepository reviews,
+        HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService images)
     {
+        _images = images;
         _listings = listings;
         _views = views;
         _reviews = reviews;
@@ -39,6 +42,8 @@ public sealed class SearchShortStayListingsQueryHandler
                 .OrderBy(rt => rt.BasePricePerNight)
                 .FirstOrDefault();
 
+            var (mainPhotoUrl, mainPhotoSrcSet) = HudhudNestApi.Application.ShortStay.Mapping.ShortStayListingMappingExtensions.MainPhoto(listing, _images);
+
             return new ShortStayListingSummaryDto(
                 Id: listing.Id,
                 Title: listing.Title,
@@ -57,7 +62,8 @@ public sealed class SearchShortStayListingsQueryHandler
                     ? listing.Longitude
                     : Domain.ShortStay.Entities.ShortStayListing.ApproximateCoordinate(listing.Longitude),
                 IsPublished: listing.IsPublished,
-                MainPhotoUrl: listing.Photos.OrderBy(p => p.SortOrder).FirstOrDefault()?.Url,
+                MainPhotoUrl: mainPhotoUrl,
+                MainPhotoSrcSet: mainPhotoSrcSet,
                 AverageRating: ratings.TryGetValue(listing.Id, out var rating) ? Math.Round(rating.Average, 1) : null,
                 ReviewCount: ratings.TryGetValue(listing.Id, out var summary) ? summary.Count : 0,
                 GovernorateId: listing.GovernorateId);

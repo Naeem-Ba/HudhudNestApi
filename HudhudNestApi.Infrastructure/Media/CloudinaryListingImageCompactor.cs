@@ -1,74 +1,29 @@
-using CloudinaryDotNet;
-using CloudinaryDotNet.Actions;
-using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Common.Interfaces;
 
 namespace HudhudNestApi.Infrastructure.Media;
 
 /// <summary>
-/// Compresses a stored photo on Cloudinary by re-uploading it from its own delivery URL under the
-/// same public id with an incoming transformation: only the transformed result is stored, so the
-/// original bytes (and the storage they occupied) are replaced, not kept beside a derived copy.
-/// Width is capped and quality lowered hard: a sold or rented listing's photos are a record of the
-/// deal, not a showcase.
+/// Closed-deal photos (Sold/Rented) are no longer shrunk by re-uploading them over themselves. The earlier
+/// implementation re-uploaded the stored image under the same public id with the overwrite option set at quality 40 and
+/// 1000 px, which destroyed the original (watermark design A', decision of 2026-12-17: the original is never replaced,
+/// never lowered in quality or size, and never fetched through a public URL, which an authenticated original does not
+/// have anyway).
 ///
-/// Cannot be exercised against a real Cloudinary account from the build environment; the sweep
-/// that calls it is covered with a fake, and the first real run belongs on Staging (see the
-/// Phase 7 report).
+/// Nothing is stored here any more. The photos of a closed deal are delivered through the same approved, watermarked
+/// derivatives as every other photo (the smallest size is only a few tens of kilobytes), and any storage saving
+/// belongs to a derived copy, never to the original. The sweep still calls this so its bookkeeping
+/// (<c>ImagesCompactedAt</c>) keeps working; it is a successful no-op by design.
 /// </summary>
 public sealed class CloudinaryListingImageCompactor : IListingImageCompactor
 {
-    /// <summary>Longest side kept, in pixels.</summary>
-    internal const int MaxSidePixels = 1000;
-
-    /// <summary>Cloudinary quality (1-100) of the stored copy.</summary>
-    internal const int Quality = 40;
-
-    private readonly Cloudinary _cloudinary;
-
-    public CloudinaryListingImageCompactor(IOptions<CloudinaryOptions> options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        var value = options.Value;
-
-        if (string.IsNullOrWhiteSpace(value.CloudName) ||
-            string.IsNullOrWhiteSpace(value.ApiKey) ||
-            string.IsNullOrWhiteSpace(value.ApiSecret))
-        {
-            throw new InvalidOperationException("Cloudinary configuration is missing.");
-        }
-
-        _cloudinary = new Cloudinary(new Account(value.CloudName, value.ApiKey, value.ApiSecret));
-    }
-
-    public async Task<ImageCompactionResult> CompactAsync(
+    public Task<ImageCompactionResult> CompactAsync(
         string publicId, string currentUrl, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(publicId) || string.IsNullOrWhiteSpace(currentUrl))
-            return ImageCompactionResult.Failure("PublicId and URL are required.");
+            return Task.FromResult(ImageCompactionResult.Failure("PublicId and URL are required."));
 
         cancellationToken.ThrowIfCancellationRequested();
-
-        var uploadParams = new ImageUploadParams
-        {
-            File = new FileDescription(currentUrl),
-            PublicId = publicId,
-            Overwrite = true,
-            Invalidate = true,
-            UniqueFilename = false,
-            UseFilename = false,
-            Transformation = new Transformation()
-                .Width(MaxSidePixels).Height(MaxSidePixels).Crop("limit")
-                .Quality(Quality)
-                .Flags("force_strip")
-        };
-
-        var result = await _cloudinary.UploadAsync(uploadParams, cancellationToken);
-
-        if (result.Error is not null)
-            return ImageCompactionResult.Failure(result.Error.Message);
-
-        return ImageCompactionResult.Success(result.SecureUrl?.AbsoluteUri);
+        return Task.FromResult(ImageCompactionResult.Success());
     }
 }
 

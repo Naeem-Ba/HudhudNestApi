@@ -12,6 +12,8 @@ using HudhudNestApi.Domain.Listings;
 //   var dto = PropertyMapper.ToDto(property, asOfUtc);   // fixed clock, for tests and pages
 
 
+using HudhudNestApi.Application.Common.Images;
+using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Domain.Listings.Entities;
 
@@ -30,9 +32,12 @@ public static class PropertyMapper
     /// </summary>
     /// <param name="revealExactLocation">True only for the owner's and admins' management views. It also decides the
     /// owner's name: management views carry the full name, every public view the public name (S-10).</param>
-    public static PropertyDto ToDto(Property p, DateTime? asOfUtc = null, bool revealExactLocation = false, bool includeVideo = false)
+    /// <param name="images">The photo delivery service. Production callers always pass it: it turns the stored photo references
+    /// into watermarked, signed delivery URLs. Null leaves the stored URLs as they are (unit tests, legacy photos only).</param>
+    public static PropertyDto ToDto(Property p, DateTime? asOfUtc = null, bool revealExactLocation = false, bool includeVideo = false, IImageDeliveryService? images = null)
     {
         var dto = Map(p, asOfUtc);
+        ApplyImageDelivery(dto, p, images, withSrcSets: includeVideo);
         if (!includeVideo)
             dto.Video = null;
         if (revealExactLocation)
@@ -171,5 +176,29 @@ public static class PropertyMapper
             })
             .ToList()
     };
+
+    /// <summary>
+    /// Replaces the stored photo references with delivery URLs. Main photo at card size, every photo at page size;
+    /// srcsets only where a page needs them (details and management), so list payloads stay small.
+    /// </summary>
+    internal static void ApplyImageDelivery(PropertyDto dto, Property p, IImageDeliveryService? images, bool withSrcSets)
+    {
+        if (images is null) return;
+
+        var ordered = p.Images.OrderBy(i => i.SortOrder).ToList();
+        var main = p.Images.FirstOrDefault(i => i.IsMain);
+
+        dto.MainImageUrl = main is null ? null : images.GetUrl(main.Url, main.PublicId, ImageDeliveryDefaults.CardWidth);
+        dto.MainImageSrcSet = main is null ? null : images.GetSrcSet(main.Url, main.PublicId);
+        dto.ImageUrls = ordered
+            .Select(i => images.GetUrl(i.Url, i.PublicId, ImageDeliveryDefaults.DefaultWidth))
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Select(u => u!)
+            .ToList();
+        dto.ImageSrcSets = withSrcSets
+            ? ordered.Where(i => !string.IsNullOrWhiteSpace(images.GetUrl(i.Url, i.PublicId, ImageDeliveryDefaults.DefaultWidth)))
+                     .Select(i => images.GetSrcSet(i.Url, i.PublicId)).ToList()
+            : new List<string?>();
+    }
 }
 

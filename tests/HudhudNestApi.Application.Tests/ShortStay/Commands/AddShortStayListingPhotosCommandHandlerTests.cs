@@ -13,9 +13,8 @@ namespace HudhudNestApi.Application.Tests.ShortStay.Commands;
 
 public sealed class AddShortStayListingPhotosCommandHandlerTests
 {
-    // توقيع PNG صالح (8 بايت) بحشو حتى 12 بايت لتمرير فحص التوقيع.
-    private static readonly byte[] ValidPngBytes =
-        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+    // رأس PNG صالح (توقيع + IHDR بأبعاد معقولة): فحص الأبعاد يقرأ الرأس دون فك الترميز.
+    private static readonly byte[] ValidPngBytes = HudhudNestApi.Application.Tests.Common.ImageHeaderReaderTests.Png(1200, 800);
 
     private static ShortStayListing CreateListing(Guid ownerId) =>
         ShortStayListing.Create(ownerId, 1, "شاليه", "desc", 4, 2, 1,
@@ -174,8 +173,8 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
     {
         var owner = Guid.NewGuid();
         var listing = CreateListing(owner);
-        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0];
-        byte[] webp = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+        byte[] jpeg = HudhudNestApi.Application.Tests.Common.ImageHeaderReaderTests.Jpeg(1200, 800);
+        byte[] webp = HudhudNestApi.Application.Tests.Common.ImageHeaderReaderTests.WebpLossy(1200, 800);
 
         var urls = await Upload(HandlerFor(listing), listing, owner,
             new UploadPropertyImageFileDto(new MemoryStream(jpeg), "a.jpg", "image/jpeg", jpeg.Length),
@@ -214,6 +213,73 @@ public sealed class AddShortStayListingPhotosCommandHandlerTests
 
         Assert.Single(storage.Uploaded);
         Assert.Equal(storage.Uploaded, storage.Deleted);
+    }
+
+    // ---- Watermark design A' (2026-12-17) ----
+
+    [Theory]
+    [InlineData(60000, 60000)]   // decompression bomb: tiny file, huge declared size
+    [InlineData(12500, 800)]     // longest side over the limit
+    [InlineData(40, 40)]         // smaller than a watermark can sit on
+    public async Task Handle_Rejects_ImageWhoseDeclaredSizeIsOutsideTheLimits_BeforeAnythingIsUploaded(int w, int h)
+    {
+        var owner = Guid.NewGuid();
+        var listing = CreateListing(owner);
+        var storage = new RecordingStorage();
+        var bytes = HudhudNestApi.Application.Tests.Common.ImageHeaderReaderTests.Png(w, h);
+
+        await Assert.ThrowsAsync<DomainException>(() => Upload(HandlerFor(listing, storage), listing, owner,
+            new UploadPropertyImageFileDto(new MemoryStream(bytes), "big.png", "image/png", bytes.Length)));
+
+        Assert.Empty(storage.Uploaded);
+        Assert.Empty(listing.Photos);
+    }
+
+    [Fact]
+    public async Task Handle_UsesTheListingImageUpload_AndReturnsTheDeliveryUrlNotTheStoredReference()
+    {
+        var owner = Guid.NewGuid();
+        var listing = CreateListing(owner);
+        var storage = new ListingUploadStorage();
+        var handler = new AddShortStayListingPhotosCommandHandler(
+            new StubRepository(listing), storage, new NoOpUnitOfWork(), new FakeDelivery());
+
+        var urls = await Upload(handler, listing, owner, ValidFile());
+
+        Assert.Equal(1, storage.ListingUploads);
+        Assert.Equal(0, storage.PlainUploads);
+        Assert.Single(urls);
+        Assert.StartsWith("https://cdn.test/delivered/", urls[0]);
+        Assert.DoesNotContain("/authenticated/", urls[0]);
+        Assert.Contains("/authenticated/", listing.Photos.Single().Url); // the stored reference stays in the database only
+    }
+
+    private sealed class ListingUploadStorage : IMediaStorageService
+    {
+        public int ListingUploads { get; private set; }
+        public int PlainUploads { get; private set; }
+
+        public Task<MediaUploadResult> UploadImageAsync(Stream content, string fileName, string contentType, string folder, CancellationToken ct = default)
+        {
+            PlainUploads++;
+            return Task.FromResult(MediaUploadResult.Success("https://cdn.test/image/upload/v1/x.jpg", "pid"));
+        }
+
+        public Task<MediaUploadResult> UploadListingImageAsync(Stream content, string fileName, string contentType, string folder, CancellationToken ct = default)
+        {
+            ListingUploads++;
+            return Task.FromResult(MediaUploadResult.Success("https://cdn.test/image/authenticated/v1/pid.jpg", "pid"));
+        }
+
+        public Task DeleteImageAsync(string publicId, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class FakeDelivery : IImageDeliveryService
+    {
+        public IReadOnlyList<int> Widths => new[] { 480, 800, 1280, 1920 };
+        public bool IsManaged(string? storedUrl) => storedUrl?.Contains("/authenticated/") == true;
+        public string? GetUrl(string? storedUrl, string? publicId, int width) => $"https://cdn.test/delivered/{publicId}/w{width}";
+        public string? GetSrcSet(string? storedUrl, string? publicId) => null;
     }
 
     private sealed class RecordingStorage(int failOnCall = 0) : IMediaStorageService

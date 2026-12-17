@@ -72,7 +72,7 @@ public sealed class PriceNegotiableTests
         repo.Setup(r => r.GetPagedWithViewCountsAsync(It.IsAny<PropertyFilterDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((page, (IReadOnlyDictionary<Guid, long>)new Dictionary<Guid, long>()));
 
-        var result = await new GetPropertiesListQueryHandler(repo.Object)
+        var result = await new GetPropertiesListQueryHandler(repo.Object, new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService())
             .Handle(new GetPropertiesListQuery(new PropertyFilterDto()), CancellationToken.None);
 
         Assert.Equal(2, result.Items.Count);

@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Common.Images;
+using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.ShortStay.DTOs;
 using HudhudNestApi.Domain.ShortStay.Entities;
 using HudhudNestApi.Domain.ShortStay.Enums;
@@ -23,8 +25,8 @@ public static class ShortStayListingMappingExtensions
     /// returned here because the caller has already been authorized as the owner by the
     /// handler. Use <see cref="ToPublicDto"/> for any anonymous/guest-facing read instead.
     /// </summary>
-    public static ShortStayListingDto ToDto(this ShortStayListing listing, AccommodationType accommodationType) =>
-        BuildDto(listing, accommodationType, exposeExactLocation: true);
+    public static ShortStayListingDto ToDto(this ShortStayListing listing, AccommodationType accommodationType, IImageDeliveryService? images = null) =>
+        BuildDto(listing, accommodationType, exposeExactLocation: true, images);
 
     /// <summary>
     /// Maps for a non-owner viewer — enforces LocationVisibility.Approximate server-side by
@@ -32,10 +34,10 @@ public static class ShortStayListingMappingExtensions
     /// than relying on the frontend to hide them (spec §6: the exact location must stay
     /// unavailable to unauthorized viewers at the API level).
     /// </summary>
-    public static ShortStayListingDto ToPublicDto(this ShortStayListing listing, AccommodationType accommodationType) =>
-        BuildDto(listing, accommodationType, exposeExactLocation: listing.LocationVisibility == LocationVisibility.Exact);
+    public static ShortStayListingDto ToPublicDto(this ShortStayListing listing, AccommodationType accommodationType, IImageDeliveryService? images = null) =>
+        BuildDto(listing, accommodationType, exposeExactLocation: listing.LocationVisibility == LocationVisibility.Exact, images);
 
-    private static ShortStayListingDto BuildDto(ShortStayListing listing, AccommodationType accommodationType, bool exposeExactLocation) => new(
+    private static ShortStayListingDto BuildDto(ShortStayListing listing, AccommodationType accommodationType, bool exposeExactLocation, IImageDeliveryService? images) => new(
         Id: listing.Id,
         OwnerId: listing.OwnerId,
         PropertyId: listing.PropertyId,
@@ -79,11 +81,39 @@ public static class ShortStayListingMappingExtensions
         IsPublished: listing.IsPublished,
         PublishedAt: listing.PublishedAt,
         RoomTypes: listing.RoomTypes.Select(rt => rt.ToDto()).ToList(),
-        PhotoUrls: listing.Photos.OrderBy(p => p.SortOrder).Select(p => p.Url).ToList(),
+        PhotoUrls: PhotoUrls(listing, images),
         AmenityIds: listing.ListingAmenities.Select(a => a.AmenityId).ToList(),
         IsTakenDown: listing.IsTakenDown,
         TakenDownReason: listing.TakenDownReason,
         LocationId: exposeExactLocation ? listing.LocationId : null,
         PetsPolicy: listing.PetsPolicy.ToString(),
-        AgencyId: listing.AgencyId);
+        AgencyId: listing.AgencyId,
+        PhotoSrcSets: PhotoSrcSets(listing, images));
+
+    /// <summary>Photo URLs at page size: delivery URLs when an image service is given, else the stored references (legacy and tests).</summary>
+    private static List<string> PhotoUrls(ShortStayListing listing, IImageDeliveryService? images)
+    {
+        var ordered = listing.Photos.OrderBy(p => p.SortOrder);
+        return images is null
+            ? ordered.Select(p => p.Url).ToList()
+            : ordered.Select(p => images.GetUrl(p.Url, p.PublicId, ImageDeliveryDefaults.DefaultWidth))
+                     .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!).ToList();
+    }
+
+    private static List<string?>? PhotoSrcSets(ShortStayListing listing, IImageDeliveryService? images)
+        => images is null
+            ? null
+            : listing.Photos.OrderBy(p => p.SortOrder)
+                .Where(p => !string.IsNullOrWhiteSpace(images.GetUrl(p.Url, p.PublicId, ImageDeliveryDefaults.DefaultWidth)))
+                .Select(p => images.GetSrcSet(p.Url, p.PublicId)).ToList();
+
+    /// <summary>Card photo (800 px) and its srcset for list payloads.</summary>
+    public static (string? Url, string? SrcSet) MainPhoto(this ShortStayListing listing, IImageDeliveryService? images)
+    {
+        var first = listing.Photos.OrderBy(p => p.SortOrder).FirstOrDefault();
+        if (first is null) return (null, null);
+        return images is null
+            ? (first.Url, null)
+            : (images.GetUrl(first.Url, first.PublicId, ImageDeliveryDefaults.CardWidth), images.GetSrcSet(first.Url, first.PublicId));
+    }
 }

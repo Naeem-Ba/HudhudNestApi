@@ -170,8 +170,14 @@ public sealed class PropertyDto
     public DateTime UpdatedAt { get; set; }
 
     // Related
+    /// <summary>Watermarked delivery URL (800 px) of the main photo, or the legacy public URL until the photo is migrated.</summary>
     public string? MainImageUrl { get; set; }
+    /// <summary>Signed <c>srcset</c> (480/800/1280/1920) of the main photo; null for a legacy photo.</summary>
+    public string? MainImageSrcSet { get; set; }
+    /// <summary>Watermarked delivery URLs (1280 px) in display order.</summary>
     public List<string> ImageUrls { get; set; } = new();
+    /// <summary>Signed <c>srcset</c> per photo, parallel to <see cref="ImageUrls"/>; filled on detail and management views only.</summary>
+    public List<string?> ImageSrcSets { get; set; } = new();
     public List<AmenityDto> Amenities { get; set; } = new();
 }
 

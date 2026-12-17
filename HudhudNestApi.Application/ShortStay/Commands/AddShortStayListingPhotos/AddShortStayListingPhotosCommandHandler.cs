@@ -1,5 +1,6 @@
 using MediatR;
 using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Application.Common.Images;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.ShortStay.Interfaces;
@@ -25,13 +26,16 @@ public sealed class AddShortStayListingPhotosCommandHandler
     private readonly IShortStayListingRepository _listings;
     private readonly IMediaStorageService _storage;
     private readonly IUnitOfWork _uow;
+    private readonly IImageDeliveryService? _delivery;
 
     public AddShortStayListingPhotosCommandHandler(
-        IShortStayListingRepository listings, IMediaStorageService storage, IUnitOfWork uow)
+        IShortStayListingRepository listings, IMediaStorageService storage, IUnitOfWork uow,
+        IImageDeliveryService? delivery = null)
     {
         _listings = listings;
         _storage = storage;
         _uow = uow;
+        _delivery = delivery;
     }
 
     public async Task<IReadOnlyList<string>> Handle(AddShortStayListingPhotosCommand request, CancellationToken ct)
@@ -68,7 +72,7 @@ public sealed class AddShortStayListingPhotosCommandHandler
                 if (file.Content.CanSeek) file.Content.Position = 0;
                 await using var content = file.Content;
 
-                var result = await _storage.UploadImageAsync(content, file.FileName, file.ContentType, PhotoFolder, ct);
+                var result = await _storage.UploadListingImageAsync(content, file.FileName, file.ContentType, PhotoFolder, ct);
                 // Already-uploaded files are removed once, by the catch below.
                 if (!result.Succeeded)
                     throw new DomainException(result.ErrorMessage ?? "تعذر رفع الصورة.");
@@ -86,7 +90,8 @@ public sealed class AddShortStayListingPhotosCommandHandler
                     ShortStayListingId = listing.Id
                 });
 
-                uploadedUrls.Add(result.Url!);
+                // The client receives the watermarked delivery URL, not the stored original reference.
+                uploadedUrls.Add(_delivery?.GetUrl(result.Url, result.PublicId, ImageDeliveryDefaults.DefaultWidth) ?? result.Url!);
             }
 
             await _uow.SaveChangesAsync(ct);
@@ -117,6 +122,8 @@ public sealed class AddShortStayListingPhotosCommandHandler
             return $"امتداد الملف '{file.FileName}' غير مدعوم.";
         if (!await HasValidImageSignatureAsync(file.Content, file.ContentType, ct))
             return $"الملف '{file.FileName}' ليس ملف صورة صالحاً.";
+        if (ImageHeaderReader.CheckLimits(ImageHeaderReader.TryRead(file.Content, file.ContentType)) is not null)
+            return $"أبعاد الملف '{file.FileName}' غير مدعومة.";
         return null;
     }
 

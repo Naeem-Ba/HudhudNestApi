@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using HudhudNestApi.Application.Common.Images;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Infrastructure.Auth.Services;
 
@@ -20,6 +21,7 @@ internal static class MediaInfrastructureRegistration
             services.AddSingleton<IMediaStorageService>(sp =>
                 sp.GetRequiredService<StagingSmokeMediaStorageService>());
             services.AddSingleton<IListingImageCompactor, NoOpListingImageCompactor>();
+            services.AddSingleton<IImageDeliveryService, PassThroughImageDeliveryService>();
             return services;
         }
 
@@ -39,7 +41,15 @@ internal static class MediaInfrastructureRegistration
                 "Cloudinary:CloudName, Cloudinary:ApiKey and Cloudinary:ApiSecret are required.")
             .ValidateOnStart();
 
+        services.AddOptions<ImageDeliveryOptions>()
+            .Bind(configuration.GetSection(ImageDeliveryOptions.SectionName))
+            .Validate(
+                options => ImageDeliveryOptions.IsValidVersion(options.WatermarkVersion),
+                "ImageDelivery:WatermarkVersion must be 1-16 letters or digits (for example v1).")
+            .ValidateOnStart();
+
         services.AddHttpClient<CloudinaryMediaStorageService>();
+        services.AddSingleton<IImageDeliveryService, CloudinaryImageDeliveryService>();
         services.AddScoped<IMediaStorageService>(sp =>
             sp.GetRequiredService<CloudinaryMediaStorageService>());
         services.AddSingleton<IListingImageCompactor, CloudinaryListingImageCompactor>();
