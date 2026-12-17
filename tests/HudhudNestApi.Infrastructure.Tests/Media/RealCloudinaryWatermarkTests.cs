@@ -168,8 +168,14 @@ public sealed class RealCloudinaryWatermarkTests : IAsyncLifetime
     }
 
     [RealTheory(DisplayName = "RC-06 EXIF orientation 1..8 comes out upright (4:5 and 5:4 swap as expected)")]
-    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(4)]
-    [InlineData(5)] [InlineData(6)] [InlineData(7)] [InlineData(8)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
     public async Task ExifOrientation_IsApplied(int orientation)
     {
         var (stored, publicId) = await UploadAsync($"orient-{orientation}.jpg");
