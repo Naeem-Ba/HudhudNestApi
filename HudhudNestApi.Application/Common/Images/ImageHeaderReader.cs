@@ -91,7 +91,7 @@ public static class ImageHeaderReader
                     : null;
             case 'L': // lossless: signature 0x2F, then 14-bit (width-1) and (height-1)
                 if (h[20] != 0x2F) return null;
-                var bits = h[21] | (h[22] << 8) | (h[23] << 16) | ((long)h[24] << 24);
+                var bits = (long)h[21] | ((long)h[22] << 8) | ((long)h[23] << 16) | ((long)h[24] << 24);
                 return (((int)(bits & 0x3FFF)) + 1, ((int)((bits >> 14) & 0x3FFF)) + 1);
             case 'X': // extended: 24-bit (width-1) and (height-1)
                 return ((h[24] | (h[25] << 8) | (h[26] << 16)) + 1, (h[27] | (h[28] << 8) | (h[29] << 16)) + 1);

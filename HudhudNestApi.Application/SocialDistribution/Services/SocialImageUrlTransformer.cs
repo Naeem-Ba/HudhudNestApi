@@ -24,6 +24,7 @@ public static class SocialImageUrlTransformer
     /// watermarked JPEG from <paramref name="delivery"/>; the stored original reference is never handed over. A legacy
     /// public photo keeps the normalisation below until it is migrated.
     /// </summary>
+    [return: NotNullIfNotNull(nameof(imageUrl))]
     public static string? ForPublishing(string? imageUrl, IImageDeliveryService? delivery)
         => delivery?.GetPublishingUrl(imageUrl) ?? ForPublishing(imageUrl);
 

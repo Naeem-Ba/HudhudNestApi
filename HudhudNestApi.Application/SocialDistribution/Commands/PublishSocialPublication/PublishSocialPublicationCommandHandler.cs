@@ -301,6 +301,7 @@ public sealed class PublishSocialPublicationCommandHandler
     /// What leaves the platform is never the stored original reference: a managed photo goes out as the signed,
     /// watermarked JPEG; a legacy public photo keeps the old normalisation until it is migrated.
     /// </summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(storedUrl))]
     private string? PublicImageUrl(string? storedUrl)
         => SocialImageUrlTransformer.ForPublishing(storedUrl, _imageDelivery);
 

@@ -34,7 +34,7 @@ public sealed class ImageHeaderReaderTests
         var b = new byte[30];
         "RIFF"u8.CopyTo(b); "WEBPVP8L"u8.CopyTo(b.AsSpan(8));
         b[20] = 0x2F;
-        long bits = (w - 1) | ((long)(h - 1) << 14);
+        long bits = (long)(w - 1) | ((long)(h - 1) << 14);
         b[21] = (byte)bits; b[22] = (byte)(bits >> 8); b[23] = (byte)(bits >> 16); b[24] = (byte)(bits >> 24);
         return b;
     }

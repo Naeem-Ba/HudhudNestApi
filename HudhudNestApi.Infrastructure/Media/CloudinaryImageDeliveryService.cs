@@ -42,7 +42,7 @@ public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
            && !storedUrl.Any(char.IsWhiteSpace)
            && !IsDeliveryUrl(storedUrl);
 
-    internal static bool IsAuthenticatedUrl(string? url)
+    internal static bool IsAuthenticatedUrl([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? url)
         => !string.IsNullOrWhiteSpace(url)
            && url.Contains(ImageDeliveryDefaults.AuthenticatedSegment, StringComparison.Ordinal);
 
