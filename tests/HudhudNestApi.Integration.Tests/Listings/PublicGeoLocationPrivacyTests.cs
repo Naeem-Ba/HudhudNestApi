@@ -335,6 +335,40 @@ public sealed class PublicGeoLocationPrivacyTests : IAsyncLifetime
         Assert.Equal(cellMembers.AsEnumerable().Reverse().ToArray(), tied);
     }
 
+    [Fact(DisplayName = "A tie group larger than the read window is still paged without repeats or gaps (R-04)")]
+    public async Task Paging_IsStable_WhenTheTieGroupIsLargerThanTheWindow()
+    {
+        // 70 hidden listings in one cell: more than pageSize (2) + the 64 extra rows read, so the first read cannot see
+        // the whole tie group and the repository must widen its window.
+        var titles = new List<string>();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            for (var i = 0; i < 70; i++)
+            {
+                var title = $"{_marker} big{i:D2}";
+                var p = Property.Create(title, "وصف كافٍ للإعلان", _ownerId, ListingType.ForSale, currencyCode: "USD");
+                p.PurchasePrice = 50_000m;
+                p.Latitude = 34.8001m + (i % 10) * 0.0004m;
+                p.Longitude = 34.9001m + (i / 10) * 0.0004m;
+                db.Properties.Add(p);
+                titles.Add(title);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var all = await SearchAsync(34.80m, 34.90m, 10, pageSize: 100);
+        Assert.Equal(70, all.Count);
+
+        var paged = new List<string>();
+        for (var page = 1; page <= 35; page++)
+            paged.AddRange((await SearchAsync(34.80m, 34.90m, 10, pageSize: 2, page)).Select(i => i.Title));
+
+        Assert.Equal(70, paged.Count);
+        Assert.Equal(70, paged.Distinct().Count());
+        Assert.Equal(all.Select(i => i.Title).ToArray(), paged.ToArray());
+    }
+
     [Fact(DisplayName = "The displayed distance is measured to the public point and does not depend on the exact one (R-04)")]
     public async Task DisplayedDistance_DoesNotDependOnTheExactPoint()
     {

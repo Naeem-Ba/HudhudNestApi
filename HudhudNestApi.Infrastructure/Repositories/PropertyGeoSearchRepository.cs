@@ -28,6 +28,11 @@ namespace HudhudNestApi.Infrastructure.Repositories;
 /// </summary>
 public sealed class PropertyGeoSearchRepository : IPropertyGeoSearchRepository
 {
+    // Extra rows read beyond the page so that a group of listings at the same public distance is seen whole, and the
+    // ceiling for the retry when it is not (a cell with more listings than that is a data problem, not a search one).
+    private const int TieWindowExtra = 64;
+    private const int MaxTieWindow = 4096;
+
     private readonly AppDbContext _db;
     private readonly ILogger<PropertyGeoSearchRepository> _logger;
     private readonly IHttpContextAccessor _httpContextAccessor;
@@ -165,34 +170,40 @@ WHERE ST_DWithin(
       );
 """;
 
+        // Paging must be stable. Public points repeat (every hidden listing in a cell has the same point), so many rows tie
+        // on distance, and a plain "ORDER BY <-> LIMIT n" could return a different member of a tie on each page. So the
+        // ordered GiST scan reads a window a little larger than the page (pageSize + offset + extra), the distance of the
+        // last row that belongs on the page is the cut-off, and EVERY candidate up to that distance (ties included) is
+        // ordered by a total order (distance, newest, id). "WindowComplete" says the window reached past the tie group;
+        // when it did not (a huge tie), the caller repeats with a bigger window.
         var sql = $"""
--- Paging must be stable. Public points repeat (every hidden listing in a cell has the same point), so many rows tie on
--- distance; a plain "ORDER BY <-> LIMIT n" could then return a different member of a tie on each page. Step 1 takes the
--- ordered GiST scan for the nearest (pageSize + offset) rows only to learn how far the last one is; step 2 takes EVERY row
--- up to that distance (the radius test is index-assisted) and orders it by a total order (distance, newest, id).
-WITH knn AS MATERIALIZED (
-    SELECT ST_Distance(
+WITH cand AS MATERIALIZED (
+    SELECT p.*,
+           ST_Distance(
                p."PublicGeoLocation",
-               ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS d
+               ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS "CandDistance"
     FROM "Properties" p
     WHERE {filters}
     ORDER BY p."PublicGeoLocation" <->
              ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
-    LIMIT (@pageSize + @offset)
+    LIMIT @window
+),
+cut AS (
+    SELECT "CandDistance" AS cutoff
+    FROM cand
+    ORDER BY "CandDistance"
+    OFFSET (@pageSize + @offset - 1) LIMIT 1
+),
+meta AS (
+    SELECT (count(*) < @window OR max("CandDistance") > (SELECT cutoff FROM cut)) AS complete
+    FROM cand
 ),
 nearest AS (
-    SELECT p.*
-    FROM "Properties" p
-    WHERE {filters}
-      AND ST_DWithin(
-            p."PublicGeoLocation",
-            ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography,
-            LEAST(@radiusMeters, (SELECT max(d) FROM knn) + 0.001)
-          )
-    ORDER BY ST_Distance(
-                 p."PublicGeoLocation",
-                 ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography),
-             p."CreatedAt" DESC, p."Id"
+    SELECT c.*
+    FROM cand c
+    WHERE c."CandDistance" <= @radiusMeters
+      AND ((SELECT cutoff FROM cut) IS NULL OR c."CandDistance" <= (SELECT cutoff FROM cut))
+    ORDER BY c."CandDistance", c."CreatedAt" DESC, c."Id"
     LIMIT @pageSize OFFSET @offset
 )
 SELECT
@@ -234,10 +245,8 @@ SELECT
             ELSE trim(coalesce(ua."FirstName", ''))
         END AS "OwnerName",
         main_image."Url" AS "MainImageUrl",
-        ST_Distance(
-            p."PublicGeoLocation",
-            ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
-        ) AS "DistanceMeters"
+        p."CandDistance" AS "DistanceMeters",
+        (SELECT complete FROM meta) AS "WindowComplete"
 FROM nearest p
 LEFT JOIN "UserAccounts" ua ON ua."Id" = p."OwnerId"
 LEFT JOIN LATERAL (
@@ -263,69 +272,81 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC, p."Id";
         var totalCount = await ExecuteCountAsync(connection, countSql, filter, latitude,
             longitude, radiusMeters, pageSize, offset, rates, place, ct);
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.CommandType = CommandType.Text;
-        AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates, place);
-
         var items = new List<GeoPropertySearchResultDto>();
-        var stopwatch = Stopwatch.StartNew();
-
-        try
+        var window = pageSize + offset + TieWindowExtra;
+        while (true)
         {
-            await using var reader = await command.ExecuteReaderAsync(ct);
+            items.Clear();
+            var windowComplete = true;
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.CommandType = CommandType.Text;
+            AddParameters(command, filter, latitude, longitude, radiusMeters, pageSize, offset, rates, place);
+            AddParameter(command, "window", window, DbType.Int32);
+            var stopwatch = Stopwatch.StartNew();
 
-            while (await reader.ReadAsync(ct))
+            try
             {
-                items.Add(new GeoPropertySearchResultDto
+                await using var reader = await command.ExecuteReaderAsync(ct);
+
+                while (await reader.ReadAsync(ct))
                 {
-                    Id = reader.GetGuid(reader.GetOrdinal("Id")),
-                    Title = reader.GetString(reader.GetOrdinal("Title")),
-                    Description = reader.GetString(reader.GetOrdinal("Description")),
-                    Street = reader.GetString(reader.GetOrdinal("Street")),
-                    City = reader.GetString(reader.GetOrdinal("City")),
-                    Region = GetNullableString(reader, "Region"),
-                    CountryCode = reader.GetString(reader.GetOrdinal("CountryCode")),
-                    PostalCode = GetNullableString(reader, "PostalCode"),
-                    Latitude = GetNullableDecimal(reader, "Latitude"),
-                    Longitude = GetNullableDecimal(reader, "Longitude"),
-                    ListingType = reader.GetString(reader.GetOrdinal("ListingType")),
-                    Status = reader.GetString(reader.GetOrdinal("Status")),
-                    ColdRent = GetNullableDecimal(reader, "ColdRent"),
-                    WarmRent = GetNullableDecimal(reader, "WarmRent"),
-                    PurchasePrice = GetNullableDecimal(reader, "PurchasePrice"),
-                    CurrencyCode = reader.GetString(reader.GetOrdinal("CurrencyCode")),
-                    Rooms = GetNullableInt(reader, "Rooms"),
-                    Area = GetNullableDecimal(reader, "Area"),
-                    OwnerId = reader.GetGuid(reader.GetOrdinal("OwnerId")),
-                    OwnerName = GetNullableString(reader, "OwnerName") ?? string.Empty,
-                    MainImageUrl = GetNullableString(reader, "MainImageUrl"),
-                    IsFeatured = reader.GetBoolean(reader.GetOrdinal("IsFeatured")),
-                    FeaturedUntil = GetNullableDateTime(reader, "FeaturedUntil"),
-                    DistanceMeters = Convert.ToDouble(reader["DistanceMeters"]),
-                    CreatedAt = reader.GetDateTime(reader.GetOrdinal("CreatedAt"))
-                });
-                if (reader.GetBoolean(reader.GetOrdinal("HideExactLocation")))
-                    ApplyLocationPrivacy(items[^1]);
+                    items.Add(new GeoPropertySearchResultDto
+                    {
+                        Id = reader.GetGuid(reader.GetOrdinal("Id")),
+                        Title = reader.GetString(reader.GetOrdinal("Title")),
+                        Description = reader.GetString(reader.GetOrdinal("Description")),
+                        Street = reader.GetString(reader.GetOrdinal("Street")),
+                        City = reader.GetString(reader.GetOrdinal("City")),
+                        Region = GetNullableString(reader, "Region"),
+                        CountryCode = reader.GetString(reader.GetOrdinal("CountryCode")),
+                        PostalCode = GetNullableString(reader, "PostalCode"),
+                        Latitude = GetNullableDecimal(reader, "Latitude"),
+                        Longitude = GetNullableDecimal(reader, "Longitude"),
+                        ListingType = reader.GetString(reader.GetOrdinal("ListingType")),
+                        Status = reader.GetString(reader.GetOrdinal("Status")),
+                        ColdRent = GetNullableDecimal(reader, "ColdRent"),
+                        WarmRent = GetNullableDecimal(reader, "WarmRent"),
+                        PurchasePrice = GetNullableDecimal(reader, "PurchasePrice"),
+                        CurrencyCode = reader.GetString(reader.GetOrdinal("CurrencyCode")),
+                        Rooms = GetNullableInt(reader, "Rooms"),
+                        Area = GetNullableDecimal(reader, "Area"),
+                        OwnerId = reader.GetGuid(reader.GetOrdinal("OwnerId")),
+                        OwnerName = GetNullableString(reader, "OwnerName") ?? string.Empty,
+                        MainImageUrl = GetNullableString(reader, "MainImageUrl"),
+                        IsFeatured = reader.GetBoolean(reader.GetOrdinal("IsFeatured")),
+                        FeaturedUntil = GetNullableDateTime(reader, "FeaturedUntil"),
+                        DistanceMeters = Convert.ToDouble(reader["DistanceMeters"]),
+                        CreatedAt = reader.GetDateTime(reader.GetOrdinal("CreatedAt"))
+                    });
+                    if (reader.GetBoolean(reader.GetOrdinal("HideExactLocation")))
+                        ApplyLocationPrivacy(items[^1]);
+                    windowComplete = reader.GetBoolean(reader.GetOrdinal("WindowComplete"));
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            // Privacy: never log the caller's exact device coordinates (a precise
-            // lat/lng can pinpoint a home address). Round to ~11km so the log still
-            // helps diagnose which region a failing query targeted.
-            _logger.LogError(
-                ex,
-                "Geo property search failed near lat {LatitudeRounded}, lng {LongitudeRounded} (rounded), radius {RadiusKm} km.",
-                Math.Round(filter.Latitude!.Value, 1),
-                Math.Round(filter.Longitude!.Value, 1),
-                filter.RadiusKm);
-            throw;
-        }
-        finally
-        {
-            stopwatch.Stop();
-            RecordPerformanceDatabaseCommand(stopwatch.Elapsed);
+            catch (Exception ex)
+            {
+                // Privacy: never log the caller's exact device coordinates (a precise
+                // lat/lng can pinpoint a home address). Round to ~11km so the log still
+                // helps diagnose which region a failing query targeted.
+                _logger.LogError(
+                    ex,
+                    "Geo property search failed near lat {LatitudeRounded}, lng {LongitudeRounded} (rounded), radius {RadiusKm} km.",
+                    Math.Round(filter.Latitude!.Value, 1),
+                    Math.Round(filter.Longitude!.Value, 1),
+                    filter.RadiusKm);
+                throw;
+            }
+            finally
+            {
+                stopwatch.Stop();
+                RecordPerformanceDatabaseCommand(stopwatch.Elapsed);
+            }
+
+            // The window stopped inside a group of listings at the same distance: widen it and read again (bounded).
+            if (windowComplete || window >= MaxTieWindow)
+                break;
+            window = Math.Min(window * 4, MaxTieWindow);
         }
 
         return new PagedResult<GeoPropertySearchResultDto>
