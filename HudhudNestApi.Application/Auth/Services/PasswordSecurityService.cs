@@ -174,6 +174,8 @@ public sealed class PasswordSecurityService : IPasswordSecurityService
     /// <summary>
     /// Computes SHA-1 hash of the password.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "The Have I Been Pwned range API (k-anonymity) is defined over SHA-1. The hash only selects a public range; it protects nothing. Registered in docs/engineering/exceptions.md.")]
     private static string ComputeSha1Hash(string input)
     {
         using var sha1 = SHA1.Create();

@@ -1,0 +1,42 @@
+# Code analysis rules (gate 2 of docs/engineering/rollout.md).
+#
+# Deliberately NOT here: whitespace/indent/line-ending style, because `dotnet format
+# --verify-no-changes` in CI applies every style option found in this file and the existing code
+# was never formatted against one. Style options can be added later in a separate change.
+#
+# Only a short, selected list of analyzer rules is raised. Warnings fail the build
+# (TreatWarningsAsErrors in Directory.Build.props), so add a rule here only after its existing
+# findings are fixed or suppressed with a written reason in the code.
+#
+# Not raised on purpose (measured on 2026-12-17, noise without value): the logging-performance,
+# parameter-name and micro-optimization rules (CA1848, CA1725, CA1873, CA1861, CA1826, CA2254).
+root = true
+
+[*.cs]
+
+# Cancellation tokens must reach the callee, and come last in a signature.
+dotnet_diagnostic.CA2016.severity = warning
+dotnet_diagnostic.CA1068.severity = warning
+
+# A type that owns an IDisposable field must be disposable.
+dotnet_diagnostic.CA1001.severity = warning
+
+# Injection: SQL built from strings, and untrusted data flowing into SQL, paths, processes or XML.
+dotnet_diagnostic.CA2100.severity = warning
+dotnet_diagnostic.CA3001.severity = warning
+dotnet_diagnostic.CA3002.severity = warning
+dotnet_diagnostic.CA3003.severity = warning
+dotnet_diagnostic.CA3006.severity = warning
+
+# Weak cryptography. A legitimate use needs a SuppressMessage with a reason.
+dotnet_diagnostic.CA5350.severity = warning
+dotnet_diagnostic.CA5351.severity = warning
+
+# Tests: these rules target production code. Test classes hold their own factories and fixtures
+# (xUnit disposes them), build SQL for setup and teardown, and use SHA-1/HMAC-SHA1 to verify
+# HIBP and TOTP behaviour.
+[tests/**.cs]
+dotnet_diagnostic.CA1001.severity = none
+dotnet_diagnostic.CA2100.severity = none
+dotnet_diagnostic.CA5350.severity = none
+dotnet_diagnostic.CA2016.severity = none

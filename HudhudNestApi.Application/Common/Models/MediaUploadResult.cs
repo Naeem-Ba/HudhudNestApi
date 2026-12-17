@@ -1,4 +1,6 @@
-﻿namespace HudhudNestApi.Application.Common.Models;
+﻿using System.Diagnostics.CodeAnalysis;
+
+namespace HudhudNestApi.Application.Common.Models;
 
 /// <summary>
 /// Storage-agnostic result returned after uploading a media file.
@@ -9,6 +11,7 @@ public sealed record MediaUploadResult(
     string? PublicId,
     string? ErrorMessage)
 {
+    [MemberNotNullWhen(true, nameof(Url), nameof(PublicId))]
     public bool Succeeded => string.IsNullOrWhiteSpace(ErrorMessage)
         && !string.IsNullOrWhiteSpace(Url)
         && !string.IsNullOrWhiteSpace(PublicId);

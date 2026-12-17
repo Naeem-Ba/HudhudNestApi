@@ -237,13 +237,13 @@ public sealed class SocialLinksApiTests : LeadTestBase
         (await Admin.PutAsJsonAsync("/api/admin/site/social-links/YouTube", new { url = "https://www.youtube.com/@hudhudnest", isActive = false, sortOrder = 3 })).EnsureSuccessStatusCode();
 
         var publicLinks = await Json(await Anonymous.GetAsync("/api/site/social-links"));
-        Assert.Equal(["Facebook", "Instagram"], publicLinks.EnumerateArray().Select(l => l.GetProperty("platform").GetString()).ToArray());
+        Assert.Equal(["Facebook", "Instagram"], publicLinks.EnumerateArray().Select(l => l.GetProperty("platform").GetString()!).ToArray());
 
         // Hide one, edit another, reorder.
         (await Admin.PutAsJsonAsync("/api/admin/site/social-links/Facebook", new { url = "https://www.facebook.com/hudhudnest", isActive = false, sortOrder = 1 })).EnsureSuccessStatusCode();
         (await Admin.PutAsJsonAsync("/api/admin/site/social-links/YouTube", new { url = "https://www.youtube.com/@hudhudnest2", isActive = true, sortOrder = 0 })).EnsureSuccessStatusCode();
         publicLinks = await Json(await Anonymous.GetAsync("/api/site/social-links"));
-        Assert.Equal(["YouTube", "Instagram"], publicLinks.EnumerateArray().Select(l => l.GetProperty("platform").GetString()).ToArray());
+        Assert.Equal(["YouTube", "Instagram"], publicLinks.EnumerateArray().Select(l => l.GetProperty("platform").GetString()!).ToArray());
 
         (await Admin.PutAsJsonAsync("/api/admin/site/social-links/Instagram", new { url = "https://www.instagram.com/hudhudnest", isActive = false, sortOrder = 2 })).EnsureSuccessStatusCode();
         publicLinks = await Json(await Anonymous.GetAsync("/api/site/social-links"));

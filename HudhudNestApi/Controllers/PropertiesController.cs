@@ -32,7 +32,6 @@ using HudhudNestApi.Application.Listings.Queries.GetPropertyForManagement;
 using HudhudNestApi.Application.Listings.Queries.GetMyProperties;
 using HudhudNestApi.Application.Listings.Queries.SearchPropertiesNearby;
 using HudhudNestApi.Application.Properties.DTOs;
-using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Users.Constants;
 
 namespace HudhudNestApi.Controllers;

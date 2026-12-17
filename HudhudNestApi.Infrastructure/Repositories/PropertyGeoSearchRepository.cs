@@ -331,6 +331,8 @@ ORDER BY "DistanceMeters" ASC, p."CreatedAt" DESC;
         };
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "The SQL is assembled only from fixed strings in this class; every filter value is an NpgsqlParameter.")]
     private async Task<int> ExecuteCountAsync(
         DbConnection connection,
         string sql,

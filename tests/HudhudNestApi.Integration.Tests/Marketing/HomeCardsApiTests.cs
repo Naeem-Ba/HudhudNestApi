@@ -172,7 +172,7 @@ public sealed class HomeCardsApiTests : IAsyncLifetime
         var result = await GetCardsAsync($"?latitude={Lat}&longitude={Lng}&listingType={(int)ListingType.ForSale}");
 
         Assert.Equal(["near-300m", "mid-3km", "far-9km"], Titles(result));
-        var tiers = Slides(result).Select(s => s.GetProperty("property").GetProperty("tier").GetString()).ToArray();
+        var tiers = Slides(result).Select(s => s.GetProperty("property").GetProperty("tier").GetString()!).ToArray();
         Assert.Equal(["nearby", "nearby", "nearby"], tiers);
     }
 

@@ -5,7 +5,7 @@ Read `ENGINEERING_STANDARDS.md` before you start and check it before you open a 
 ## Checks to run locally
 
 ```
-dotnet build HudhudNestApi.sln --configuration Release
+dotnet build HudhudNestApi.sln --configuration Release   # warnings fail the build
 dotnet format HudhudNestApi.sln --verify-no-changes --no-restore
 dotnet test tests/HudhudNestApi.Architecture.Tests --configuration Release
 ```
