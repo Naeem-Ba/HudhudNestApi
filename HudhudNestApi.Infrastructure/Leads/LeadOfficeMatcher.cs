@@ -44,27 +44,27 @@ public sealed class LeadOfficeMatcher : ILeadOfficeMatcher
 
         if (request.NeighborhoodId is { } n)
         {
-            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.Neighborhood, now, ct, eligible.Where(a =>
+            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.Neighborhood, now, eligible.Where(a =>
                 a.NeighborhoodId == n
-                || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && b.NeighborhoodId == n)));
+                || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && b.NeighborhoodId == n)), ct);
         }
 
         if (request.DistrictId is { } d && chosen.Count < max)
         {
             var g = request.GovernorateId;
-            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.District, now, ct, eligible.Where(a =>
+            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.District, now, eligible.Where(a =>
                 a.DistrictId == d
                 || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && b.DistrictId == d)
-                || _db.AgencyCoverageAreas.Any(c => c.AgencyId == a.Id && c.GovernorateId == g && (c.DistrictId == null || c.DistrictId == d))));
+                || _db.AgencyCoverageAreas.Any(c => c.AgencyId == a.Id && c.GovernorateId == g && (c.DistrictId == null || c.DistrictId == d))), ct);
         }
 
         if (chosen.Count < max)
         {
             var g = request.GovernorateId;
-            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.Governorate, now, ct, eligible.Where(a =>
+            await AddLevelAsync(chosen, skip, max, LeadMatchLevel.Governorate, now, eligible.Where(a =>
                 a.GovernorateId == g
                 || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && b.GovernorateId == g)
-                || _db.AgencyCoverageAreas.Any(c => c.AgencyId == a.Id && c.GovernorateId == g)));
+                || _db.AgencyCoverageAreas.Any(c => c.AgencyId == a.Id && c.GovernorateId == g)), ct);
         }
 
         // Neighbouring governorates only when the visitor's own governorate could not supply the minimum.
@@ -73,9 +73,9 @@ public sealed class LeadOfficeMatcher : ILeadOfficeMatcher
             var neighborIds = await _neighbors.GetNeighborIdsAsync(request.GovernorateId, ct);
             if (neighborIds.Count > 0)
             {
-                await AddLevelAsync(chosen, skip, Math.Min(minimumCoverage, max), LeadMatchLevel.NeighboringGovernorate, now, ct, eligible.Where(a =>
+                await AddLevelAsync(chosen, skip, Math.Min(minimumCoverage, max), LeadMatchLevel.NeighboringGovernorate, now, eligible.Where(a =>
                     (a.GovernorateId != null && neighborIds.Contains(a.GovernorateId.Value))
-                    || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && neighborIds.Contains(b.GovernorateId))));
+                    || _db.AgencyBranches.Any(b => b.AgencyId == a.Id && !b.IsDeleted && neighborIds.Contains(b.GovernorateId))), ct);
             }
         }
 
@@ -83,8 +83,8 @@ public sealed class LeadOfficeMatcher : ILeadOfficeMatcher
     }
 
     private async Task AddLevelAsync(
-        List<LeadOfficeMatch> chosen, HashSet<Guid> skip, int limit, LeadMatchLevel level, DateTime now, CancellationToken ct,
-        IQueryable<Agency> candidates)
+        List<LeadOfficeMatch> chosen, HashSet<Guid> skip, int limit, LeadMatchLevel level, DateTime now,
+        IQueryable<Agency> candidates, CancellationToken ct)
     {
         var room = limit - chosen.Count;
         if (room <= 0) return;

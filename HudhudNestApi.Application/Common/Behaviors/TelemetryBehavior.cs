@@ -27,7 +27,7 @@ public sealed class TelemetryBehavior<TRequest, TResponse>
 
         try
         {
-            var response = await next();
+            var response = await next(cancellationToken);
             var elapsedMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
             activity?.SetTag("outcome", "success");

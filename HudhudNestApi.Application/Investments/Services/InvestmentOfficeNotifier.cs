@@ -42,7 +42,7 @@ public sealed class InvestmentOfficeNotifier
         InvestmentProject project,
         NotificationType type,
         string key,
-        (string Name, object Value)[] extra,
+        (string Name, object? Value)[] extra,
         CancellationToken ct)
     {
         try
@@ -59,7 +59,7 @@ public sealed class InvestmentOfficeNotifier
             if (creator?.AgencyId == agencyId)
                 recipients.Add(creator.Id);
 
-            var args = new List<(string, object)> { ("title", NotificationText.FromLiteral(project.Title)) };
+            var args = new List<(string Name, object? Value)> { ("title", NotificationText.FromLiteral(project.Title)) };
             args.AddRange(extra);
             var message = NotificationText.Of(key, args.ToArray());
 

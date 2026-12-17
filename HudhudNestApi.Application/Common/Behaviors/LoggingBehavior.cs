@@ -33,7 +33,7 @@ public sealed class LoggingBehavior<TRequest, TResponse>
 
         try
         {
-            response = await next();
+            response = await next(cancellationToken);
         }
         catch (Exception ex) when (IsExpectedBusinessOutcome(ex))
         {

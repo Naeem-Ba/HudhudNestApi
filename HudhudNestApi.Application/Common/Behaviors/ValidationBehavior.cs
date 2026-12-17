@@ -27,7 +27,7 @@ public sealed class ValidationBehavior<TRequest, TResponse>
     {
         // If no validators registered for this request type, skip validation
         if (!_validators.Any())
-            return await next();
+            return await next(cancellationToken);
 
         var context = new ValidationContext<TRequest>(request);
 
@@ -43,7 +43,7 @@ public sealed class ValidationBehavior<TRequest, TResponse>
         if (failures.Count != 0)
             throw new ValidationException(failures);
 
-        return await next();
+        return await next(cancellationToken);
     }
 }
 

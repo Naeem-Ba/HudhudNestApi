@@ -17,7 +17,12 @@ jobs:
     name: Encrypted PostgreSQL Backup
     runs-on: ubuntu-24.04
     environment: production-recovery
-    timeout-minutes: 1440
+    # Derived from the recovery policy, not guessed: backups run every 24 h and the restore drill rejects any backup older
+    # than the 25 h RPO (RPO_TARGET_SECONDS=90000 in database-restore-drill.yml). A run that is still going 60 minutes after
+    # its 03:17 start can no longer be a backup that meets that RPO, so it must fail loudly (alert + heartbeat "fail")
+    # instead of hanging for a day. The only duration measured here is 16 s on a small database (2026-07-28 drill); the real
+    # production duration is visible in the run history and should stay far below this limit.
+    timeout-minutes: 60
     env:
       DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL || secrets.DATABASE_URL }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}

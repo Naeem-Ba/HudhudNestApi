@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace HudhudNestApi.Infrastructure.Locations;
 
 /// <summary>Serializes calls to the provider and keeps the minimum gap the usage policy requires.</summary>
-public sealed class GeocodingThrottle
+public sealed class GeocodingThrottle : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeProvider _time;
@@ -15,6 +15,8 @@ public sealed class GeocodingThrottle
         _options = options;
         _time = time ?? TimeProvider.System;
     }
+
+    public void Dispose() => _gate.Dispose();
 
     /// <summary>Waits for the turn; null when the wait would exceed the allowed queue time. Dispose the result after the call.</summary>
     public async Task<IDisposable?> AcquireAsync(CancellationToken ct)
