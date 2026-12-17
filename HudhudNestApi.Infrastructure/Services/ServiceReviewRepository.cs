@@ -20,9 +20,10 @@ public sealed class ServiceReviewRepository : IServiceReviewRepository
         => await _db.ServiceReviews.AnyAsync(r => r.ServiceRequestId == serviceRequestId, ct);
 
     public async Task<IReadOnlyList<ServiceReview>> GetByProviderIdAsync(
-        Guid serviceProviderId, int page, int pageSize, CancellationToken ct = default,
+        Guid serviceProviderId, int page, int pageSize,
         ServiceReviewSort sort = ServiceReviewSort.Newest,
-        ServiceCategory? category = null)
+        ServiceCategory? category = null,
+        CancellationToken ct = default)
     {
         var query = _db.ServiceReviews.Where(r => r.ServiceProviderId == serviceProviderId && !r.IsHidden);
         // A category filter goes through the request each review belongs to; no other category's review can match.

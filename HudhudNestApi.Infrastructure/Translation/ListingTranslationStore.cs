@@ -325,6 +325,8 @@ public sealed class ListingTranslationStore : IListingTranslationStore
     private async Task<int> ExecuteAsync(string sql, CancellationToken ct, params NpgsqlParameter[] parameters)
         => await _db.Database.ExecuteSqlRawAsync(sql, parameters.Cast<object>().ToArray(), ct);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "Every caller passes a constant SQL string and supplies values as NpgsqlParameter.")]
     private async Task<object?> ScalarAsync(string sql, CancellationToken ct, params NpgsqlParameter[] parameters)
     {
         var connection = _db.Database.GetDbConnection();

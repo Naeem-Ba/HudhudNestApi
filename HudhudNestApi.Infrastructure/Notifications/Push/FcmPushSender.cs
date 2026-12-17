@@ -17,7 +17,7 @@ namespace HudhudNestApi.Infrastructure.Notifications.Push;
 /// short-lived access token), implemented with the platform crypto so the solution takes no new
 /// dependency. The token is cached until shortly before it expires.
 /// </summary>
-public sealed class FcmPushSender : IPushSender
+public sealed class FcmPushSender : IPushSender, IDisposable
 {
     public const string HttpClientName = "fcm";
 
@@ -41,6 +41,8 @@ public sealed class FcmPushSender : IPushSender
         _options = options.Value;
         _logger = logger;
     }
+
+    public void Dispose() => _tokenLock.Dispose();
 
     public async Task<PushSendStatus> SendAsync(string deviceToken, PushPayload payload, CancellationToken ct = default)
     {

@@ -33,7 +33,7 @@ public sealed class GetProviderReviewsQueryHandler
         var page = Math.Max(request.Page, 1);
         var pageSize = Math.Clamp(request.PageSize, 1, 50);
 
-        var reviews = await _reviews.GetByProviderIdAsync(request.ServiceProviderId, page, pageSize, ct, request.Sort, request.Category);
+        var reviews = await _reviews.GetByProviderIdAsync(request.ServiceProviderId, page, pageSize, request.Sort, request.Category, ct);
 
         var dtos = new List<ServiceReviewDto>(reviews.Count);
         foreach (var review in reviews)

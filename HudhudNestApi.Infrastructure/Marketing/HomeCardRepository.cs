@@ -67,16 +67,16 @@ public sealed class HomeCardRepository : IHomeCardRepository
             .ToListAsync(ct);
         var daily = dailyRows.OrderBy(r => r.Day).Select(r => new HomeCardDayRow(r.Day, r.Impressions, r.Clicks)).ToList();
 
-        var byLanguage = await Breakdown(events, e => e.Language, ct, k => k);
-        var byDevice = await Breakdown(events, e => e.Device, ct, k => k);
-        var byGovernorate = await Breakdown(events, e => e.GovernorateId, ct, k => k?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown");
+        var byLanguage = await Breakdown(events, e => e.Language, k => k, ct);
+        var byDevice = await Breakdown(events, e => e.Device, k => k, ct);
+        var byGovernorate = await Breakdown(events, e => e.GovernorateId, k => k?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown", ct);
 
         long impressions = daily.Sum(d => d.Impressions), clicks = daily.Sum(d => d.Clicks);
         return new HomeCardStatsDto(id, new HomeCardTotalsDto(impressions, clicks, Ctr(impressions, clicks)), daily, byLanguage, byDevice, byGovernorate);
     }
 
     private static async Task<IReadOnlyList<HomeCardStatsRow>> Breakdown<TKey>(
-        IQueryable<HomeCardEvent> events, System.Linq.Expressions.Expression<Func<HomeCardEvent, TKey>> key, CancellationToken ct, Func<TKey, string> label)
+        IQueryable<HomeCardEvent> events, System.Linq.Expressions.Expression<Func<HomeCardEvent, TKey>> key, Func<TKey, string> label, CancellationToken ct)
     {
         var rows = await events.GroupBy(key)
             .Select(g => new
