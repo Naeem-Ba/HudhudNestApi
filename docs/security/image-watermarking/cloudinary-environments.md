@@ -42,3 +42,17 @@ Where to update when the secret is rotated (new key pair; revoke the old one aft
 4. Nothing else: no repository file, workflow, `appsettings` or Render/VPS setting uses the spike credentials. The previous transcript cannot be edited, so rotation is the only remedy.
 
 Rotation of the **production** secret is a different, larger operation (VPS `api.env`, any CI secret, backup jobs) and is not part of this work; if it were ever exposed, follow `docs/operations/required-recovery-secrets.md`.
+
+## Leaving this cloud: another Cloudinary cloud, or the VPS
+
+Question from the owner (2026-12-17): if the Cloudinary cloud is changed, or the photos are kept on the VPS, does the feature keep working?
+
+What the code does today (verified in `CloudinaryImageDeliveryService`): a stored photo reference is "managed" only if it starts with `https://res.cloudinary.com/<this cloud name>/image/authenticated/`. Anything else is returned unchanged, with no signature and no watermark.
+
+| Change | What happens to photos already stored | What is needed |
+|---|---|---|
+| Same Cloudinary cloud, flag off | Unchanged legacy behaviour (public originals, no watermark). | Nothing. |
+| **A different Cloudinary cloud** (new account or a new cloud for Production) | Rows still point at the old cloud name, so they are not managed there. The page would show the old unsigned authenticated URL, which answers 401 (broken image). | Provision the new cloud (logo layer, `wm_v1_*` named transformations), copy every original into it as `authenticated` under the same public id, rewrite the stored URLs, keep the old cloud until all rows are verified. The backfill tool copies inside one cloud only; a cross-cloud copy is an extension that does not exist yet. |
+| **Photos on the VPS** | A URL that is not Cloudinary passes through untouched: the photo shows, but with no watermark and no protection. The watermark, the signing and the srcset are Cloudinary features and do not exist on the VPS. | A new `IMediaStorageService` and `IImageDeliveryService` implementation: private originals on disk, an image engine that stamps the logo (for example ImageSharp in the API, or imgproxy beside Caddy), HMAC-signed URLs, a derivative cache, backups and a migration that exports the originals from Cloudinary first. The controllers, DTOs and the Angular app would not change, because the app uses URLs as received. This is a real piece of work, not a setting. |
+
+The photos are in Cloudinary today, not on the VPS: "keeping them on the VPS" would first need an export of the originals.

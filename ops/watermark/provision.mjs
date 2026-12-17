@@ -1,5 +1,5 @@
 // Creates (or refreshes) the logo layer and the approved named transformations of one watermark version.
-//   (a negative angle needs the = form: --angle=-30; gravity/angle/opacity/relative-width/margin default to the bottom-right design)
+//   (a negative angle needs the = form: --angle=-30; gravity/angle/opacity/relative-width/margin default to the approved design: centre, -28 degrees, 48 % wide, 22 % opacity)
 //   node provision.mjs --version v1 --logo ./watermark-logo-v1.png --layer hudhudnest/watermark/logo_v1 [--dry-run]
 // Credentials come from the environment, never from arguments or files:
 //   PROVISION_CLOUD_NAME, PROVISION_API_KEY, PROVISION_API_SECRET
@@ -11,8 +11,8 @@ import { parseArgs } from 'node:util';
 
 const { values: a } = parseArgs({ options: {
   version: { type: 'string', default: 'v1' }, logo: { type: 'string' }, layer: { type: 'string' },
-  opacity: { type: 'string', default: '85' }, 'relative-width': { type: 'string', default: '0.16' }, margin: { type: 'string', default: '0.03' },
-  gravity: { type: 'string', default: 'south_east' }, angle: { type: 'string', default: '0' },
+  opacity: { type: 'string', default: '22' }, 'relative-width': { type: 'string', default: '0.48' }, margin: { type: 'string', default: '0' },
+  gravity: { type: 'string', default: 'center' }, angle: { type: 'string', default: '-28' },
   'confirm-cloud': { type: 'string' }, 'dry-run': { type: 'boolean', default: false } } });
 
 const WIDTHS = [480, 800, 1280, 1920];

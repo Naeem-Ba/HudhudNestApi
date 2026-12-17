@@ -17,7 +17,7 @@ Nothing here has been executed. Each stage needs its own approval from the owner
 ## Stage 1: flag on, new uploads only
 
 5. Set `ImageDelivery__Enabled=true` on the Staging API, only if no older API build can still serve Staging traffic (it would show a 401 for every new photo; cell M6a).
-6. Upload a property photo and a short-stay photo through the app: the page shows the logo bottom-right, the original URL is not reachable, the response carries only `t_wm_` URLs (checked with `smoke.mjs` plus the browser's network tab).
+6. Upload a property photo and a short-stay photo through the app: the page shows the logo in the centre, rotated and faint, the original URL is not reachable, the response carries only `t_wm_` URLs (checked with `smoke.mjs` plus the browser's network tab).
 7. **Gate 2:** owner review of those pages.
 
 ## Stage 2: backfill of 50 photos

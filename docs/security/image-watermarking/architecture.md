@@ -40,7 +40,7 @@ A listing photo reaches a client **only** as a watermarked, size-limited derivat
 
 ## Versions
 
-Named transformations are `wm_{version}_w{480|800|1280|1920}`: `c_limit,w_W` → logo layer (`fl_relative`, 16 % of the image width, `g_south_east`, 3 % margin, 85 % opacity) → `fl_force_strip`, with `allowed_for_strict`. `ImageDelivery:WatermarkVersion` selects the version. A new version is: provision `wm_v2_*` (new logo layer), change the setting. No photo is re-uploaded; derivatives regenerate lazily; v1 URLs already issued keep returning the v1 image (byte-identical, proven in the spike and in test RC-08). Never delete old named transformations or logo layers while any issued URL may still be cached or stored.
+Named transformations are `wm_{version}_w{480|800|1280|1920}`: `c_limit,w_W` → logo layer (`fl_relative`, 48 % of the image width, `g_center`, rotated -28 degrees, 22 % opacity; the owner approved this design on real photographs on 2026-12-17, it replaces the earlier bottom-right design) → `fl_force_strip`, with `allowed_for_strict`. `ImageDelivery:WatermarkVersion` selects the version. A new version is: provision `wm_v2_*` (new logo layer), change the setting. No photo is re-uploaded; derivatives regenerate lazily; v1 URLs already issued keep returning the v1 image (byte-identical, proven in the spike and in test RC-08). Never delete old named transformations or logo layers while any issued URL may still be cached or stored.
 
 ## Feature flag
 
