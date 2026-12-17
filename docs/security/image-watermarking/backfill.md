@@ -9,7 +9,7 @@ Moves photos stored before this work (public `upload` assets) to authenticated s
 3. Upload a byte-identical copy as `authenticated` under the same provider id (`overwrite=false`), with the synchronous eager `wm_{version}_w480`.
 4. Verify: stored `bytes` equals the downloaded length; width/height equal the header; type is `authenticated`; the signed 480 derivative answers 200; the unsigned stored reference answers **401**.
 5. Only then `UPDATE` the row to the unsigned authenticated reference, guarded by `WHERE Id = @id AND Url = @oldUrl` (a row that changed meanwhile is left alone).
-6. `--retire-legacy` (off by default): delete the public copy, only for rows already switched and verified.
+6. `--retire-legacy` (off by default, and it **requires `--public-id-prefix`**): delete the public copy, only for rows already switched and verified, and only when nothing else still points at that public reference: another property or short-stay photo row, or a social post (`SocialPostContents.ImageUrl` keeps the photo URL it was created with). A kept copy is reported (`migrated ... public copy was KEPT because it is still referenced by ...`). The prefix is mandatory because Staging and Production share one cloud: a retire without a folder root could delete the other environment's public originals.
 
 If verification fails, the copy is removed **only if this run created it**; a pre-existing authenticated asset with different bytes is never overwritten or deleted (BF-07). The public original is never touched before step 6.
 
@@ -28,10 +28,16 @@ If verification fails, the copy is removed **only if this run created it**; a pr
 | `--batch-size N` | rows read per page (keyset by Id) |
 | `--max-per-minute N` | rate limit (default 30) |
 | `--max-attempts N` | retries for transient failures (429, 5xx, timeouts) with 1 s / 4 s / 16 s backoff |
-| `--public-id-prefix P` | only photos whose provider id starts with P |
+| `--public-id-prefix P` | only photos whose provider id starts with P (mandatory with `--retire-legacy`) |
+| `--restore-from REPORT` | **undo**: points every `migrated` row of that report back at its public copy (`OldUrl`), dry run unless `--apply`. Deletes nothing. Refuses a row whose public copy no longer exists at the provider (asked of the Admin API, never of the CDN, which can keep answering 200 for a retired file) and a row that no longer holds the migrated reference. Cannot be combined with `--retire-legacy`. |
 | `--report PATH` | JSON lines, one per photo, plus a summary line |
 
 **Resume and idempotency:** a row already pointing at an authenticated copy is not a candidate, so a re-run continues with the rest and a second full run does nothing (BF-02, CLI run: `candidates 0`). Failed rows stay as they were and are reported; they are retried by the next run, not within the same one.
+
+## Tests
+
+* In CI (no network, no credentials): `FB-01..13` run the real runner and the real Cloudinary SDK against a local stand-in of the provider and the migrated test database: dry run, idempotency, limit and resume, retry and refusal and give-up, verification failures (404 derivative, public original), existing asset with other bytes, missing/huge/out-of-limit originals, skip rules, optimistic update, retire rules (social post reference, shared reference, refused delete), restore. `MS-01..08` do the same for upload and delete.
+* Opt-in on the separate test cloud: `BF-01..12` (BF-10 retire keeps a still-referenced public copy, BF-11 restore).
 
 ## Run order agreed with the owner
 
