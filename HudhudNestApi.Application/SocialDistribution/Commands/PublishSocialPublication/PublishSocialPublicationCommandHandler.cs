@@ -61,6 +61,8 @@ public sealed class PublishSocialPublicationCommandHandler
     private readonly SocialDistributionAssetGenerationOptions _assetGenerationOptions;
     private readonly ISocialDistributionSwitch? _distributionSwitch;
 
+    private readonly IImageDeliveryService? _imageDelivery;
+
     public PublishSocialPublicationCommandHandler(
         ISocialPublicationRepository publications,
         ISocialPublicationStatusHistoryRepository history,
@@ -72,8 +74,10 @@ public sealed class PublishSocialPublicationCommandHandler
         ILogger<PublishSocialPublicationCommandHandler> logger,
         IOptions<SocialDistributionRetryOptions>? retryOptions = null,
         IOptions<SocialDistributionAssetGenerationOptions>? assetGenerationOptions = null,
-        ISocialDistributionSwitch? distributionSwitch = null)
+        ISocialDistributionSwitch? distributionSwitch = null,
+        IImageDeliveryService? imageDelivery = null)
     {
+        _imageDelivery = imageDelivery;
         _publications = publications;
         _history = history;
         _accounts = accounts;
@@ -270,7 +274,7 @@ public sealed class PublishSocialPublicationCommandHandler
                     publication.Content!.Platform,
                     TemplateId: "default",
                     publication.Content.Language,
-                    ImageUrls: string.IsNullOrWhiteSpace(publication.Content.ImageUrl) ? [] : [publication.Content.ImageUrl],
+                    ImageUrls: string.IsNullOrWhiteSpace(publication.Content.ImageUrl) ? [] : [PublicImageUrl(publication.Content.ImageUrl)!],
                     Title: publication.Content.Title,
                     Body: publication.Content.Body),
                 forceRegenerate: false,
@@ -293,7 +297,15 @@ public sealed class PublishSocialPublicationCommandHandler
         }
     }
 
-    private static SocialPublishRequest BuildPublishRequest(SocialPublication publication, SocialAccount account) => new()
+    /// <summary>
+    /// What leaves the platform is never the stored original reference: a managed photo goes out as the signed,
+    /// watermarked JPEG; a legacy public photo keeps the old normalisation until it is migrated.
+    /// </summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(storedUrl))]
+    private string? PublicImageUrl(string? storedUrl)
+        => SocialImageUrlTransformer.ForPublishing(storedUrl, _imageDelivery);
+
+    private SocialPublishRequest BuildPublishRequest(SocialPublication publication, SocialAccount account) => new()
     {
         PublicationId = publication.Id,
         Platform = account.Platform,
@@ -303,7 +315,7 @@ public sealed class PublishSocialPublicationCommandHandler
         Body = publication.Content.Body,
         // Only the request handed to the publisher is normalised (JPEG, bounded width) — the stored
         // content keeps the original URL. See SocialImageUrlTransformer for why.
-        ImageUrl = SocialImageUrlTransformer.ForPublishing(publication.Content.ImageUrl),
+        ImageUrl = PublicImageUrl(publication.Content.ImageUrl),
         TargetUrl = publication.Content.TargetUrl,
         Hashtags = publication.Content.HashtagList,
         Language = publication.Content.Language,

@@ -12,11 +12,13 @@ public sealed class GetMyShortStayListingsQueryHandler
 {
     private readonly IShortStayListingRepository _listings;
     private readonly IListingViewRepository _views;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService _images;
 
-    public GetMyShortStayListingsQueryHandler(IShortStayListingRepository listings, IListingViewRepository views)
+    public GetMyShortStayListingsQueryHandler(IShortStayListingRepository listings, IListingViewRepository views, HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService images)
     {
         _listings = listings;
         _views = views;
+        _images = images;
     }
 
     public async Task<IReadOnlyList<ShortStayListingSummaryDto>> Handle(
@@ -29,12 +31,14 @@ public sealed class GetMyShortStayListingsQueryHandler
             var cheapestRoomType = listing.RoomTypes.Where(rt => rt.IsActive)
                 .OrderBy(rt => rt.BasePricePerNight).FirstOrDefault();
 
+            var (mainPhotoUrl, mainPhotoSrcSet) = HudhudNestApi.Application.ShortStay.Mapping.ShortStayListingMappingExtensions.MainPhoto(listing, _images);
+
             return new ShortStayListingSummaryDto(
                 listing.Id, listing.Title, listing.AccommodationType.Code, listing.AccommodationType.NameAr,
                 listing.Capacity, listing.Bedrooms, listing.Bathrooms, cheapestRoomType?.BasePricePerNight,
                 listing.CurrencyCode,
                 listing.City, listing.Latitude, listing.Longitude, listing.IsPublished,
-                listing.Photos.OrderBy(p => p.SortOrder).FirstOrDefault()?.Url, null, 0, listing.IsTakenDown, 0, listing.GovernorateId);
+                mainPhotoUrl, null, 0, listing.IsTakenDown, 0, listing.GovernorateId, mainPhotoSrcSet);
         }).ToList();
 
         return await _views.WithViewCountsAsync(summaries, ct);

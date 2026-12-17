@@ -16,8 +16,13 @@ public sealed class AiListingReader : IAiListingReader
     private const int MaxIds = 60;
 
     private readonly AppDbContext _db;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService _images;
 
-    public AiListingReader(AppDbContext db) => _db = db;
+    public AiListingReader(AppDbContext db, HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService images)
+    {
+        _db = db;
+        _images = images;
+    }
 
     public async Task<IReadOnlyList<PropertyDto>> GetPublicAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
@@ -33,6 +38,6 @@ public sealed class AiListingReader : IAiListingReader
             .Where(Property.PubliclyViewable(now))
             .ToListAsync(ct);
 
-        return rows.Select(p => PropertyMapper.ToDto(p, now)).ToList();
+        return rows.Select(p => PropertyMapper.ToDto(p, now, images: _images)).ToList();
     }
 }

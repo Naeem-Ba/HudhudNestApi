@@ -172,6 +172,11 @@ builder.Services
         options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
     });
 
+// Output guard of the photo watermark delivery: a stored authenticated-photo reference never leaves the API as it is.
+builder.Services.AddOptions<Microsoft.AspNetCore.Mvc.JsonOptions>()
+    .Configure<HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService>((options, images) =>
+        options.JsonSerializerOptions.Converters.Add(new HudhudNestApi.Configuration.ManagedImageUrlJsonConverter(images)));
+
 // -- 7. SignalR ------------------------------------------------
 builder.Services.AddHudhudNestApiSignalR(
     builder.Configuration,

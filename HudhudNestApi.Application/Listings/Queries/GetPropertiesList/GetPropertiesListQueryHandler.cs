@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Common.Observability;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
@@ -15,9 +16,13 @@ public sealed class GetPropertiesListQueryHandler
     : IRequestHandler<GetPropertiesListQuery, PagedResult<PropertyDto>>
 {
     private readonly IPropertyRepository _repo;
+    private readonly IImageDeliveryService _images;
 
-    public GetPropertiesListQueryHandler(IPropertyRepository repo)
-        => _repo = repo;
+    public GetPropertiesListQueryHandler(IPropertyRepository repo, IImageDeliveryService images)
+    {
+        _repo = repo;
+        _images = images;
+    }
 
     public async Task<PagedResult<PropertyDto>> Handle(
         GetPropertiesListQuery request,
@@ -33,7 +38,7 @@ public sealed class GetPropertiesListQueryHandler
         var asOfUtc = DateTime.UtcNow;
 
         var items = pagedProperties.Items
-            .Select(property => PropertyMapper.ToDto(property, asOfUtc))
+            .Select(property => PropertyMapper.ToDto(property, asOfUtc, images: _images))
             .ToList();
         foreach (var item in items)
             item.IsPriceNegotiable = null; // detail page only, never in list/card payloads

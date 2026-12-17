@@ -1,4 +1,4 @@
-using CloudinaryDotNet;
+﻿using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -12,15 +12,19 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
     private readonly Cloudinary _cloudinary;
     private readonly string? _folderPrefix;
     private readonly string _cloudName;
+    private readonly IOptionsMonitor<ImageDeliveryOptions> _delivery;
 
     public CloudinaryMediaStorageService(
         IOptions<CloudinaryOptions> options,
-        HttpClient httpClient)
+        HttpClient httpClient,
+        IOptionsMonitor<ImageDeliveryOptions> delivery)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(delivery);
 
         _httpClient = httpClient;
+        _delivery = delivery;
 
         var value = options.Value;
 
@@ -44,6 +48,15 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         _folderPrefix = string.IsNullOrWhiteSpace(value.FolderPrefix) ? null : value.FolderPrefix;
     }
 
+    /// <summary>For tests: the same service, talking to a local stand-in of the provider's API.</summary>
+    internal CloudinaryMediaStorageService(
+        IOptions<CloudinaryOptions> options,
+        HttpClient httpClient,
+        IOptionsMonitor<ImageDeliveryOptions> delivery,
+        string apiBaseAddress)
+        : this(options, httpClient, delivery)
+        => _cloudinary.Api.ApiBaseAddress = apiBaseAddress;
+
     public Task<MediaUploadResult> UploadImageAsync(
         Stream content,
         string fileName,
@@ -51,6 +64,21 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         string folder,
         CancellationToken cancellationToken = default)
         => UploadAsync(content, fileName, folder, deliveryType: null, cancellationToken);
+
+    /// <summary>
+    /// Property and short-stay photos. With <c>ImageDelivery:Enabled</c> the original is stored as <c>authenticated</c>
+    /// (no plain URL opens it) and the approved named transformation is generated while uploading, so an upload only
+    /// counts as done when the watermarked derivative exists: a photo is never published without its protected copy.
+    /// </summary>
+    public Task<MediaUploadResult> UploadListingImageAsync(
+        Stream content,
+        string fileName,
+        string contentType,
+        string folder,
+        CancellationToken cancellationToken = default)
+        => _delivery.CurrentValue.Enabled
+            ? UploadAsync(content, fileName, folder, AuthenticatedDeliveryType, cancellationToken, eagerWatermark: true)
+            : UploadAsync(content, fileName, folder, deliveryType: null, cancellationToken);
 
     /// <summary>
     /// Stores the file with Cloudinary's <c>private</c> delivery type (platform audit 2026-11-18, HN-04):
@@ -89,6 +117,7 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
     }
 
     internal const string PrivateDeliveryType = "private";
+    internal const string AuthenticatedDeliveryType = "authenticated";
 
     /// <summary>A Cloudinary delivery URL of a private asset: <c>.../image/private/...</c>.</summary>
     internal static bool IsPrivateDeliveryUrl(string? url)
@@ -100,7 +129,8 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         string fileName,
         string folder,
         string? deliveryType,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool eagerWatermark = false)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -137,6 +167,21 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         if (deliveryType is not null)
             uploadParams.Type = deliveryType;
 
+        if (eagerWatermark)
+        {
+            // Synchronous eager derivative of the smallest approved size: if the named watermark transformation is
+            // missing or broken the provider fails the upload, instead of storing a photo that cannot be shown safely.
+            var version = _delivery.CurrentValue.WatermarkVersion;
+            if (!ImageDeliveryOptions.IsValidVersion(version))
+                return MediaUploadResult.Failed("ImageDelivery:WatermarkVersion is not valid.");
+
+            uploadParams.EagerTransforms = new List<Transformation>
+            {
+                new Transformation().Named($"wm_{version}_w{HudhudNestApi.Application.Common.Images.ImageDeliveryDefaults.ThumbnailWidth}")
+            };
+            uploadParams.EagerAsync = false;
+        }
+
         ImageUploadResult result;
         try
         {
@@ -163,10 +208,27 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
                 "Cloudinary upload did not return a valid URL or PublicId.");
         }
 
-        return MediaUploadResult.Success(
-            result.SecureUrl.AbsoluteUri,
-            result.PublicId);
+        // The provider answers an authenticated upload with a SIGNED URL of the original. That is a working link to the
+        // unwatermarked file, so it must never be stored or returned: keep only the unsigned, unopenable reference.
+        var storedUrl = deliveryType == AuthenticatedDeliveryType
+            ? StripSignature(result.SecureUrl.AbsoluteUri)
+            : result.SecureUrl.AbsoluteUri;
+
+        // Defence in depth: if the provider ever answers in a shape the stripper does not understand, a still-signed original
+        // must not be stored. The asset just created is removed again and the upload is reported as failed.
+        if (deliveryType == AuthenticatedDeliveryType && storedUrl.Contains("/s--", StringComparison.Ordinal))
+        {
+            try { await _cloudinary.DestroyAsync(new DeletionParams(result.PublicId) { Type = AuthenticatedDeliveryType, Invalidate = true }); }
+            catch { /* best effort: the upload is refused either way */ }
+            return MediaUploadResult.Failed("Cloudinary returned an unexpected URL shape for the stored photo.");
+        }
+
+        return MediaUploadResult.Success(storedUrl, result.PublicId);
     }
+
+    /// <summary>Removes the <c>s--SIGNATURE--/</c> path segment of a delivery URL.</summary>
+    internal static string StripSignature(string url)
+        => System.Text.RegularExpressions.Regex.Replace(url, "/s--[A-Za-z0-9_-]+--/", "/");
 
     /// <summary>
     /// Incoming transformation applied while the file is stored: <c>fl_force_strip</c> clears EXIF, IPTC and XMP,
@@ -186,6 +248,12 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
         => ex is HttpRequestException or IOException or TimeoutException
            || (ex is OperationCanceledException && !callerToken.IsCancellationRequested);
 
+    /// <summary>
+    /// Deletes the asset and its derived copies. Listing photos may be authenticated (watermark delivery) or still
+    /// public uploads, and the id alone does not say which, so the authenticated type is tried first and the public
+    /// one after it. "not found" for both is a success (already gone); any other provider error is thrown so the
+    /// caller does not drop its record of a file that still exists.
+    /// </summary>
     public async Task DeleteImageAsync(
         string publicId,
         CancellationToken cancellationToken = default)
@@ -197,16 +265,20 @@ public sealed class CloudinaryMediaStorageService : IMediaStorageService
                 nameof(publicId));
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var result = await _cloudinary.DestroyAsync(
-            new DeletionParams(publicId));
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (result.Error is not null)
+        foreach (var type in new[] { AuthenticatedDeliveryType, "upload" })
         {
-            throw new InvalidOperationException(result.Error.Message);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var result = await _cloudinary.DestroyAsync(
+                new DeletionParams(publicId) { Type = type, Invalidate = true });
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (result.Error is not null)
+                throw new InvalidOperationException(result.Error.Message);
+
+            if (string.Equals(result.Result, "ok", StringComparison.OrdinalIgnoreCase))
+                return;
         }
     }
 

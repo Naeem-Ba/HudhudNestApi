@@ -1,4 +1,5 @@
 using MediatR;
+using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.DTOs;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Mappers;
@@ -11,11 +12,13 @@ public sealed class GetMyPropertiesQueryHandler
 {
     private readonly IPropertyRepository _repository;
     private readonly IListingViewRepository _views;
+    private readonly IImageDeliveryService _images;
 
-    public GetMyPropertiesQueryHandler(IPropertyRepository repository, IListingViewRepository views)
+    public GetMyPropertiesQueryHandler(IPropertyRepository repository, IListingViewRepository views, IImageDeliveryService images)
     {
         _repository = repository;
         _views = views;
+        _images = images;
     }
 
     public async Task<IReadOnlyList<PropertyDto>> Handle(
@@ -30,7 +33,7 @@ public sealed class GetMyPropertiesQueryHandler
         // straddle "now" are not judged against two different instants in one response.
         var asOfUtc = DateTime.UtcNow;
 
-        var dtos = properties.Select(property => PropertyMapper.ToDto(property, asOfUtc, revealExactLocation: true)).ToList();
+        var dtos = properties.Select(property => PropertyMapper.ToDto(property, asOfUtc, revealExactLocation: true, includeVideo: false, images: _images)).ToList();
         await _views.ApplyViewCountsAsync(dtos, cancellationToken);
         return dtos;
     }

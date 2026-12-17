@@ -20,11 +20,13 @@ public sealed class GetShortStayListingByIdQueryHandler
     private readonly IAccommodationTypeRepository _accommodationTypes;
     private readonly IListingViewRepository _views;
     private readonly IAgencyDirectoryReader _agencies;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService _images;
 
     public GetShortStayListingByIdQueryHandler(
         IShortStayListingRepository listings, IAccommodationTypeRepository accommodationTypes, IListingViewRepository views,
-        IAgencyDirectoryReader agencies)
+        IAgencyDirectoryReader agencies, HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService images)
     {
+        _images = images;
         _agencies = agencies;
         _listings = listings;
         _accommodationTypes = accommodationTypes;
@@ -44,7 +46,7 @@ public sealed class GetShortStayListingByIdQueryHandler
         var accommodationType = await _accommodationTypes.GetByIdAsync(listing.AccommodationTypeId, ct)
             ?? throw new NotFoundException("AccommodationType was not found.");
 
-        var dto = isOwner ? listing.ToDto(accommodationType) : listing.ToPublicDto(accommodationType);
+        var dto = isOwner ? listing.ToDto(accommodationType, _images) : listing.ToPublicDto(accommodationType, _images);
         dto = await _views.WithViewCountAsync(dto, ct);
 
         // Office card: one extra command, and only for a listing published under an office.

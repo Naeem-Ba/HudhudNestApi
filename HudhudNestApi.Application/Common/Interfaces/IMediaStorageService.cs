@@ -41,6 +41,20 @@ public interface IMediaStorageService
         CancellationToken cancellationToken = default)
         => UploadImageAsync(content, fileName, contentType, folder, cancellationToken);
 
+    /// <summary>
+    /// Stores a property or short-stay listing photo. With the watermark delivery enabled the provider keeps it as an
+    /// authenticated original that no plain URL opens; the photo is then shown only through <see cref="IImageDeliveryService"/>.
+    /// The returned URL is the stored reference, not something a client can open. A store without that support stores it
+    /// like a normal image.
+    /// </summary>
+    Task<MediaUploadResult> UploadListingImageAsync(
+        Stream content,
+        string fileName,
+        string contentType,
+        string folder,
+        CancellationToken cancellationToken = default)
+        => UploadImageAsync(content, fileName, contentType, folder, cancellationToken);
+
     /// <summary>Deletes a file stored by <see cref="UploadPrivateImageAsync"/>.</summary>
     Task DeletePrivateImageAsync(
         string publicId,

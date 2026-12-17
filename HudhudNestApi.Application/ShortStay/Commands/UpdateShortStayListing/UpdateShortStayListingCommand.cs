@@ -66,19 +66,22 @@ public sealed class UpdateShortStayListingCommandHandler
     private readonly IShortStayLocationResolver _locationResolver;
     private readonly IListingLocationApplier _locationApplier;
     private readonly IUnitOfWork _uow;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService? _images;
 
     public UpdateShortStayListingCommandHandler(
         IShortStayListingRepository listings,
         IAccommodationTypeRepository accommodationTypes,
         IShortStayLocationResolver locationResolver,
         IListingLocationApplier locationApplier,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService? images = null)
     {
         _listings = listings;
         _accommodationTypes = accommodationTypes;
         _locationResolver = locationResolver;
         _locationApplier = locationApplier;
         _uow = uow;
+        _images = images;
     }
 
     public async Task<ShortStayListingDto> Handle(UpdateShortStayListingCommand request, CancellationToken ct)
@@ -135,6 +138,6 @@ public sealed class UpdateShortStayListingCommandHandler
         var accommodationType = await _accommodationTypes.GetByIdAsync(listing.AccommodationTypeId, ct)
             ?? throw new NotFoundException("AccommodationType was not found.");
 
-        return listing.ToDto(accommodationType);
+        return listing.ToDto(accommodationType, _images);
     }
 }

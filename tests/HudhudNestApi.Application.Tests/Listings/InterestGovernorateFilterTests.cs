@@ -89,7 +89,7 @@ public sealed class InterestGovernorateFilterTests
                 PageSize = 20
             }, (IReadOnlyDictionary<Guid, long>)new Dictionary<Guid, long>()));
 
-        var result = await new GetPropertiesListQueryHandler(repo.Object).Handle(
+        var result = await new GetPropertiesListQueryHandler(repo.Object, new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService()).Handle(
             new GetPropertiesListQuery(new PropertyFilterDto { InterestGovernorateIds = "3,7" }), CancellationToken.None);
 
         Assert.Equal([true, false, false, false], result.Items.Select(i => i.MatchesInterestArea));
@@ -108,7 +108,7 @@ public sealed class InterestGovernorateFilterTests
                 PageSize = 20
             }, (IReadOnlyDictionary<Guid, long>)new Dictionary<Guid, long>()));
 
-        var result = await new GetPropertiesListQueryHandler(repo.Object)
+        var result = await new GetPropertiesListQueryHandler(repo.Object, new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService())
             .Handle(new GetPropertiesListQuery(new PropertyFilterDto()), CancellationToken.None);
 
         Assert.All(result.Items, i => Assert.False(i.MatchesInterestArea));

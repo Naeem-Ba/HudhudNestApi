@@ -98,7 +98,7 @@ public sealed class CreateShortStayListingCommandHandler
 
         var listing = await CreateWithQuotaEnforcedAsync(request, verifiedAccount, place, ct);
 
-        return listing.ToDto(accommodationType);
+        return listing.ToDto(accommodationType); // a new listing has no photos yet, so nothing to deliver
     }
 
     /// <summary>

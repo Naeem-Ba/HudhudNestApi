@@ -44,7 +44,7 @@ public sealed class PropertyPublicationWorkflowTests
         repository
             .Setup(x => x.GetByOwnerAsync(property.OwnerId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([property]);
-        var handler = new GetMyPropertiesQueryHandler(repository.Object, NoViews());
+        var handler = new GetMyPropertiesQueryHandler(repository.Object, NoViews(), new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService());
 
         var result = await handler.Handle(
             new GetMyPropertiesQuery(property.OwnerId),
@@ -60,7 +60,7 @@ public sealed class PropertyPublicationWorkflowTests
     {
         var property = CreateProperty();
         var repository = RepositoryReturning(property);
-        var handler = new GetPropertyForManagementQueryHandler(repository.Object, NoViews());
+        var handler = new GetPropertyForManagementQueryHandler(repository.Object, NoViews(), new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService());
 
         var result = await handler.Handle(
             new GetPropertyForManagementQuery(property.Id, property.OwnerId, IsAdmin: false),
@@ -75,7 +75,7 @@ public sealed class PropertyPublicationWorkflowTests
     {
         var property = CreateProperty();
         var repository = RepositoryReturning(property);
-        var handler = new GetPropertyForManagementQueryHandler(repository.Object, NoViews());
+        var handler = new GetPropertyForManagementQueryHandler(repository.Object, NoViews(), new HudhudNestApi.Application.Common.Images.PassThroughImageDeliveryService());
 
         await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(
             new GetPropertyForManagementQuery(property.Id, Guid.NewGuid(), IsAdmin: false),

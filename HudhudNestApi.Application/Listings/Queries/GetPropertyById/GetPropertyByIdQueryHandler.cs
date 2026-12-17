@@ -22,15 +22,18 @@ public sealed class GetPropertyByIdQueryHandler
     private readonly IPropertyRepository _repo;
     private readonly IListingViewRepository _views;
     private readonly IAgencyDirectoryReader _agencies;
+    private readonly HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService _images;
 
     public GetPropertyByIdQueryHandler(
         IPropertyRepository repo,
         IListingViewRepository views,
-        IAgencyDirectoryReader agencies)
+        IAgencyDirectoryReader agencies,
+        HudhudNestApi.Application.Common.Interfaces.IImageDeliveryService images)
     {
         _repo = repo;
         _views = views;
         _agencies = agencies;
+        _images = images;
     }
 
     public async Task<PropertyDto?> Handle(
@@ -41,7 +44,7 @@ public sealed class GetPropertyByIdQueryHandler
         if (property is null)
             return null;
 
-        var dto = PropertyMapper.ToDto(property, includeVideo: true);
+        var dto = PropertyMapper.ToDto(property, includeVideo: true, images: _images);
         await _views.ApplyViewCountsAsync(new[] { dto }, cancellationToken);
 
         // Office card: one extra command, and only for a listing published under an office.
