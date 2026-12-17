@@ -63,6 +63,21 @@ public sealed class DeletePropertyImageCommandHandler
         var wasMain = image.IsMain;
         var publicId = image.PublicId;
 
+        // The file goes first. A photo whose original could not be removed from the provider must stay in the database:
+        // dropping the row first would leave an unreferenced original (possibly a private, unwatermarked one) that nobody
+        // can find or retry. A missing file counts as deleted (the provider call is idempotent), so retrying is safe.
+        if (!string.IsNullOrWhiteSpace(publicId))
+        {
+            try
+            {
+                await _storage.DeleteImageAsync(publicId, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return PropertyImageMutationResult.StorageFailed("تعذّر حذف الصورة من خدمة التخزين الآن. لم يتم حذفها، حاول مرة أخرى.");
+            }
+        }
+
         // PropertyImage is soft-deleted, and IX_PropertyImages_OneMainPerProperty (unique on
         // PropertyId WHERE IsMain) does not look at IsDeleted. The removed row must therefore give
         // up IsMain first, and it must be saved BEFORE the replacement is promoted: both writes in
@@ -84,9 +99,6 @@ public sealed class DeletePropertyImageCommandHandler
                 await _uow.SaveChangesAsync(cancellationToken);
             }
         }
-
-        if (!string.IsNullOrWhiteSpace(publicId))
-            await _storage.DeleteImageAsync(publicId, cancellationToken);
 
         return PropertyImageMutationResult.Success();
     }

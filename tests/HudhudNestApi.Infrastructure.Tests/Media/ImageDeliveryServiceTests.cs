@@ -177,6 +177,67 @@ public sealed class ImageDeliveryServiceTests
     public void The_signature_of_an_upload_response_url_is_removed_before_it_is_stored(string input, string expected)
         => Assert.Equal(expected, CloudinaryMediaStorageService.StripSignature(input));
 
+    [Theory]
+    [InlineData("see https://res.cloudinary.com/democloud/image/authenticated/v1766000000/a/b.jpg thanks")]          // text that merely contains one
+    [InlineData("https://res.cloudinary.com/othercloud/image/authenticated/v1766000000/a/b.jpg")]                     // another cloud
+    [InlineData("https://res.cloudinary.com/democloud/image/authenticated/v1766000000/a b.jpg")]                      // whitespace
+    [InlineData("http://res.cloudinary.com/democloud/image/authenticated/v1766000000/a/b.jpg")]                       // not https
+    [InlineData("https://evil.example/https://res.cloudinary.com/democloud/image/authenticated/v1766000000/a/b.jpg")] // embedded
+    public void Only_a_bare_authenticated_url_of_this_cloud_is_managed(string text)
+    {
+        var svc = Create();
+        Assert.False(svc.IsManaged(text));
+        Assert.Equal(text, svc.GetUrl(text, null, 800)); // passed through untouched, never "signed"
+    }
+
+    [Fact]
+    public void PERF_01_signing_a_page_of_cards_is_cheap()
+    {
+        var svc = Create();
+        _ = svc.GetUrl(StoredAuthenticated, PublicId, 800); // warm up
+        const int pages = 500, cardsPerPage = 40;           // 20,000 signed URLs
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var p = 0; p < pages; p++)
+            for (var c = 0; c < cardsPerPage; c++)
+                Assert.NotNull(svc.GetUrl(StoredAuthenticated, PublicId, 800));
+        sw.Stop();
+        // Budget, not a benchmark: a 40-card page must add well under 50 ms to a response even on a slow CI machine.
+        Assert.True(sw.Elapsed.TotalMilliseconds / pages < 50, $"{sw.Elapsed.TotalMilliseconds / pages:F1} ms per 40-card page");
+    }
+
+    private sealed class ListLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Lines { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception) + (exception?.ToString() ?? string.Empty));
+    }
+
+    [Fact]
+    public void SEC_LOG_01_failure_paths_log_no_signature_secret_or_url_and_never_fall_back_to_the_original()
+    {
+        var logger = new ListLogger<CloudinaryImageDeliveryService>();
+        var delivery = new ImageDeliveryOptions { Enabled = true, WatermarkVersion = "bad version!" };
+        var svc = new CloudinaryImageDeliveryService(
+            Options.Create(new CloudinaryOptions { CloudName = Cloud, ApiKey = "123456789012345", ApiSecret = "fake_secret_for_tests_only_0000" }),
+            new StaticMonitor<ImageDeliveryOptions>(delivery), logger);
+
+        Assert.Null(svc.GetUrl(StoredAuthenticated, PublicId, 800));      // cannot sign: null, not the stored reference
+        Assert.Null(svc.GetSrcSet(StoredAuthenticated, PublicId));
+        Assert.Null(svc.GetPublishingUrl(StoredAuthenticated));
+
+        Assert.NotEmpty(logger.Lines);
+        foreach (var line in logger.Lines)
+        {
+            Assert.DoesNotContain("s--", line);
+            Assert.DoesNotContain("fake_secret_for_tests_only_0000", line);
+            Assert.DoesNotContain("123456789012345", line);
+            Assert.DoesNotContain("res.cloudinary.com", line);
+            Assert.DoesNotContain(PublicId, line);
+        }
+    }
+
     private sealed class StaticMonitor<T>(T value) : IOptionsMonitor<T>
     {
         public T CurrentValue => value;

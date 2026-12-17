@@ -15,6 +15,7 @@ namespace HudhudNestApi.Infrastructure.Media;
 public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
 {
     private readonly Cloudinary _cloudinary;
+    private readonly string _managedPrefix;
     private readonly IOptionsMonitor<ImageDeliveryOptions> _options;
     private readonly ILogger<CloudinaryImageDeliveryService>? _logger;
 
@@ -27,13 +28,19 @@ public sealed class CloudinaryImageDeliveryService : IImageDeliveryService
         ArgumentNullException.ThrowIfNull(options);
         var c = cloudinary.Value;
         _cloudinary = new Cloudinary(new Account(c.CloudName, c.ApiKey, c.ApiSecret)) { Api = { Secure = true } };
+        // Only an authenticated URL of THIS cloud is ours to sign; text that merely contains such a URL, or one of another cloud, is not.
+        _managedPrefix = $"https://res.cloudinary.com/{c.CloudName}{ImageDeliveryDefaults.AuthenticatedSegment}";
         _options = options;
         _logger = logger;
     }
 
     public IReadOnlyList<int> Widths => ImageDeliveryDefaults.Widths;
 
-    public bool IsManaged(string? storedUrl) => IsAuthenticatedUrl(storedUrl) && !IsDeliveryUrl(storedUrl);
+    public bool IsManaged(string? storedUrl)
+        => !string.IsNullOrWhiteSpace(storedUrl)
+           && storedUrl.StartsWith(_managedPrefix, StringComparison.Ordinal)
+           && !storedUrl.Any(char.IsWhiteSpace)
+           && !IsDeliveryUrl(storedUrl);
 
     internal static bool IsAuthenticatedUrl(string? url)
         => !string.IsNullOrWhiteSpace(url)

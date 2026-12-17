@@ -148,6 +148,31 @@ public sealed class PropertyImagesHandlerTests
         storage.Verify(x => x.DeleteImageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact(DisplayName = "WM-DEL-01: when the provider cannot delete the file, the photo stays in the database and the owner is told")]
+    public async Task Delete_WhenStorageFails_KeepsTheRowAndReportsStorageFailed()
+    {
+        var ownerId = Guid.NewGuid();
+        var property = Property.Create("Title", "Description", ownerId, ListingType.ForRent);
+        var image = new PropertyImage { PropertyId = property.Id, Url = "url", PublicId = "public-id", IsMain = true };
+        property.Images.Add(image);
+
+        var repository = new Mock<IPropertyImageRepository>();
+        repository.Setup(x => x.GetPropertyWithImagesAsync(property.Id, It.IsAny<CancellationToken>())).ReturnsAsync(property);
+        var ownership = new Mock<IPropertyOwnershipService>();
+        ownership.Setup(x => x.EnsureOwnerAsync(property.Id, ownerId, It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var storage = new Mock<IMediaStorageService>();
+        storage.Setup(x => x.DeleteImageAsync("public-id", It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("provider down"));
+        var uow = new Mock<IUnitOfWork>();
+
+        var handler = new DeletePropertyImageCommandHandler(repository.Object, ownership.Object, storage.Object, uow.Object);
+        var result = await handler.Handle(new DeletePropertyImageCommand(property.Id, image.Id, ownerId), CancellationToken.None);
+
+        Assert.Equal(PropertyImageMutationStatus.StorageFailed, result.Status);
+        repository.Verify(x => x.Remove(It.IsAny<PropertyImage>()), Times.Never);
+        uow.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        Assert.True(image.IsMain);
+    }
+
     // STG-001: the removed main image kept IsMain=true (soft delete) while the replacement was
     // promoted in the same SaveChanges, so the one-main-per-property unique index rejected it (HTTP 500).
     [Fact(DisplayName = "Delete main image clears its IsMain, saves, then promotes the next image")]

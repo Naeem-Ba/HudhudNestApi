@@ -23,7 +23,13 @@ namespace HudhudNestApi.Integration.Tests.Bookings;
 [Trait("Feature", "ShortStay")]
 public sealed class ShortStayPhotoUploadHttpTests : IClassFixture<MessagingApiTestFactory>, IAsyncLifetime
 {
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 1, 2, 3];
+    // PNG signature + IHDR declaring 1600x1200: the upload path reads the dimensions from the header (watermark work).
+    private static readonly byte[] Png =
+    [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x06, 0x40, 0, 0, 0x04, 0xB0, 8, 2, 0, 0, 0,
+        1, 2, 3
+    ];
 
     private readonly MessagingApiTestFactory _factory;
     private WebApplicationFactory<Program> _web = null!;
