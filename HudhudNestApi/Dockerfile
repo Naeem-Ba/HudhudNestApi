@@ -36,6 +36,13 @@ EXPOSE 8080
 
 COPY --from=build /app/publish .
 
+# The commit this image was built from (set by the VPS Release workflow with --build-arg). It is kept in the image's own
+# environment so /api/operational/version can report it on the VPS, and in the OCI label that deploy.sh verifies
+# before it switches traffic. Declared last so it never invalidates the layers above.
+ARG BUILD_COMMIT_SHA=""
+ENV HUDHUDNEST_BUILD_COMMIT=${BUILD_COMMIT_SHA}
+LABEL org.opencontainers.image.revision=${BUILD_COMMIT_SHA}
+
 USER $APP_UID
 
 ENTRYPOINT ["dotnet", "HudhudNestApi.dll"]

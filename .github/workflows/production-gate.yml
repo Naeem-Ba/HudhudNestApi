@@ -1618,7 +1618,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Production runs on the Hostinger VPS (since 2026-11-24); the Render production service is suspended. The Render checks
+      # below only apply while PRODUCTION_DEPLOY_TARGET is 'render', otherwise this gate would depend on a service that is
+      # off on purpose and say nothing about the real production.
+      - name: Record the VPS rollback target (production on the VPS)
+        if: ${{ vars.PRODUCTION_DEPLOY_TARGET != 'render' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A rollback target is a tag that already ran healthy on the VPS (deploy/scripts/rollback.sh reads its
+          # .deployed-tags and re-verifies the recorded digest). This gate runs on a GitHub runner and cannot see that
+          # file; the release is refused later, on the host, if no previous healthy tag exists.
+          echo "PREVIOUS_KNOWN_GOOD_DEPLOY_ID=vps:.deployed-tags (verified on the host by scripts/rollback.sh)" >> "${GITHUB_ENV}"
+
       - name: Require a previous known-good Render deploy
+        if: ${{ vars.PRODUCTION_DEPLOY_TARGET == 'render' }}
         shell: bash
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

@@ -1,3 +1,5 @@
+> **LEGACY - Render only (2026-12-17).** Production runs on the Hostinger VPS and the Render service is suspended on purpose. Do not follow this runbook during an incident: use **VPS Rollback (production API)** or `scripts/rollback.sh` as described in `deploy/RUNBOOK.md` section 4. This page applies only if `PRODUCTION_DEPLOY_TARGET` is set to `render`.
+
 # Application rollback runbook (Render)
 
 ## Model

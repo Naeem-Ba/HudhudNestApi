@@ -38,6 +38,8 @@ services:
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__KnownNetworks__0: 172.30.10.0/24
       ForwardedHeaders__ForwardLimit: "1"
+      # Written to .env by scripts/deploy.sh after it verified the pulled image; reported by /api/operational/version.
+      HUDHUDNEST_IMAGE_DIGEST: ${API_IMAGE_DIGEST:-}
     expose: ["8080"]
     networks: [edge]
     mem_limit: 1536m

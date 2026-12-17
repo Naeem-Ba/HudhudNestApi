@@ -1,0 +1,87 @@
+name: VPS Rollback (production API)
+
+# The official production rollback. Production runs on the Hostinger VPS; the Render service is suspended and must stay
+# off (a second instance on the same database is a data-safety risk), so "Rollback Production Application"
+# (rollback-production.yml) is legacy and refuses to run unless PRODUCTION_DEPLOY_TARGET is 'render'.
+#
+# What it does: asks the VPS (forced command, deploy/scripts/ci-deploy.sh -> rollback.sh) to switch the API back to the
+# previous healthy tag, or to a named tag that already ran healthy on that host. The host re-verifies the image digest
+# recorded when that tag was deployed and its OCI revision label, then waits for /health/ready. It does NOT touch the
+# database: confirm that the target version works with the current schema (deploy/RUNBOOK.md, "Rollback and migrations").
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Full git SHA that already ran healthy on the VPS (empty = the previous deployed tag)
+        required: false
+        default: ''
+        type: string
+      incident_id:
+        description: Incident or change ticket ID
+        required: true
+        type: string
+      approved_by:
+        description: Human approver identity
+        required: true
+        type: string
+      confirm_database_compatible:
+        description: I checked that the target version works with the current database schema
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-release
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Roll back the production API on the VPS
+    runs-on: ubuntu-24.04
+    environment: vps-production
+    timeout-minutes: 15
+    steps:
+      # Steps, not a job-level if:, on purpose: a skipped rollback shows up green, and during an incident that reads
+      # as "rolled back".
+      - name: Require master and explicit confirmation
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          CONFIRMED: ${{ inputs.confirm_database_compatible }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            echo "::error::Rollback must be dispatched from master (got ${GITHUB_REF})."; exit 1
+          fi
+          if [ "${CONFIRMED}" != "true" ]; then
+            echo "::error::Confirm database compatibility before rolling back."; exit 1
+          fi
+          if [ -n "${TARGET_SHA}" ] && [[ ! "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::target_sha must be a full 40-character lowercase git SHA."; exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Roll back on the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          INCIDENT_ID: ${{ inputs.incident_id }}
+          APPROVED_BY: ${{ inputs.approved_by }}
+        run: |
+          set -euo pipefail
+          echo "Rollback requested: incident='${INCIDENT_ID}' approved_by='${APPROVED_BY}' target='${TARGET_SHA:-previous}'" | tee -a "${GITHUB_STEP_SUMMARY}"
+          if [ -n "${TARGET_SHA}" ]; then
+            ssh -o BatchMode=yes "deploy@${VPS_HOST}" "rollback ${TARGET_SHA}"
+          else
+            ssh -o BatchMode=yes "deploy@${VPS_HOST}" "rollback"
+          fi

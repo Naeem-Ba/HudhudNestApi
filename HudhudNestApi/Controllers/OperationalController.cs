@@ -1,3 +1,4 @@
+using HudhudNestApi.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -41,15 +42,22 @@ public sealed class OperationalController : ControllerBase
     // Returns nothing sensitive -- no connection strings, hosts, markers or secrets.
     [HttpGet("version")]
     [Authorize(Roles = RoleNames.Admin)]
-    public IActionResult Version() => Ok(new
+    public IActionResult Version()
     {
-        environment = _environment.EnvironmentName,
-        version = _configuration["Deployment:Version"] ?? "unknown",
-        commitSha = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")
-            ?? _configuration["Deployment:CommitSha"]
-            ?? "unknown",
-        startedAtUtc = StartedAtUtc
-    });
+        // The SHA comes from the image itself (see DeploymentBuildInfo), so it can be compared with the commit that
+        // passed the Production Gate; imageDigest is the registry digest deploy.sh verified before switching.
+        var build = DeploymentBuildInfo.Resolve(_configuration);
+        return Ok(new
+        {
+            environment = _environment.EnvironmentName,
+            version = _configuration["Deployment:Version"] ?? "unknown",
+            commitSha = build.CommitSha,
+            commitShaSource = build.CommitShaSource,
+            imageDigest = build.ImageDigest,
+            commitShaConfigDisagreesWithImage = build.ConfigDisagreesWithImage,
+            startedAtUtc = StartedAtUtc
+        });
+    }
 
     [HttpGet("build-info")]
     [AllowAnonymous]
@@ -77,9 +85,7 @@ public sealed class OperationalController : ControllerBase
             // value only where RENDER_GIT_COMMIT doesn't exist (local/CI/docker-compose runs,
             // which already set Deployment__CommitSha themselves -- see
             // ci/docker-compose.production-gate.yml and performance/docker-compose.performance.yml).
-            commitSha = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT")
-                ?? _configuration["Deployment:CommitSha"]
-                ?? "unknown",
+            commitSha = DeploymentBuildInfo.Resolve(_configuration).CommitSha,
             version = _configuration["Deployment:Version"] ?? "unknown",
             startedAtUtc = StartedAtUtc,
             migration = new
