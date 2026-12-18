@@ -288,7 +288,7 @@ public sealed class ValuationApiTestFactory : WebApplicationFactory<Program>
                 return;
 
             var sql = $"TRUNCATE TABLE {string.Join(", ", tablesToTruncate)} RESTART IDENTITY CASCADE;";
-            await db.Database.ExecuteSqlRawAsync(sql);
+            await HudhudNestApi.Integration.Tests.TestInfrastructure.TruncateRetry.ExecuteAsync(db, sql);
         }
         finally
         {
