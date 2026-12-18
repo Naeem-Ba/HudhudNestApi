@@ -5,6 +5,7 @@ using Npgsql;
 using HudhudNestApi.Application.Listings.Currencies;
 using HudhudNestApi.Application.Marketing.HomeCards;
 using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Lookups.Entities;
 using HudhudNestApi.Infrastructure.Persistence;
@@ -13,8 +14,8 @@ using HudhudNestApi.Infrastructure.Repositories;
 namespace HudhudNestApi.Infrastructure.Marketing;
 
 /// <summary>
-/// Reads the listings the home engine scores. Ordering by distance happens in PostGIS (the existing GiST index on
-/// Properties.GeoLocation, nearest-first with a LIMIT), so the cost is bounded by the limit and not by the number of
+/// Reads the listings the home engine scores. Ordering by distance happens in PostGIS (the GiST index on the public point,
+/// Properties.PublicGeoLocation, nearest-first with a LIMIT), so the cost is bounded by the limit and not by the number of
 /// listings. Coordinates never leave this class: the engine only gets a distance.
 /// </summary>
 public sealed class HomeCardCandidateReader : IHomeCardCandidateReader
@@ -78,7 +79,7 @@ public sealed class HomeCardCandidateReader : IHomeCardCandidateReader
             if (own is not null) return own;
         }
 
-        // 2. The middle of the area's own on-market listings (a centroid of public listing coordinates, nothing private).
+        // 2. The middle of the area's own on-market listings (a centroid of PUBLIC listing coordinates, nothing private).
         var now = DateTime.UtcNow;
         var listings = _db.Properties.AsNoTracking().Where(Property.OnMarket(now))
             .Where(p => p.Latitude != null && p.Longitude != null);
@@ -91,8 +92,19 @@ public sealed class HomeCardCandidateReader : IHomeCardCandidateReader
         else
             return null;
 
+        // R-04: the average is taken over the PUBLIC points (cell centres for hidden listings), so an area holding a single
+        // hidden listing does not get the exact spot of that listing as its centre. Same snapping as PropertyMapReader.
+        const decimal cell = LocationPrivacy.CellDegrees;
+        const decimal halfCell = cell / 2m;
         var average = await listings.GroupBy(_ => 1)
-            .Select(x => new { Lat = x.Average(p => p.Latitude!.Value), Lng = x.Average(p => p.Longitude!.Value), Count = x.Count() })
+            .Select(x => new
+            {
+                Lat = x.Average(p => (p.HideExactLocation || p.AgencyId == null)
+                    ? Math.Floor(p.Latitude!.Value / cell) * cell + halfCell : p.Latitude!.Value),
+                Lng = x.Average(p => (p.HideExactLocation || p.AgencyId == null)
+                    ? Math.Floor(p.Longitude!.Value / cell) * cell + halfCell : p.Longitude!.Value),
+                Count = x.Count()
+            })
             .FirstOrDefaultAsync(ct);
         return average is null ? null : ((double)average.Lat, (double)average.Lng);
     }
@@ -183,25 +195,27 @@ public sealed class HomeCardCandidateReader : IHomeCardCandidateReader
         if (center is { } point)
         {
             // Nearest first, bounded by the limit: the GiST index answers this without touching the rest.
+            // R-04: on "PublicGeoLocation" (the centre of the public cell for a listing whose exact spot is hidden),
+            // because the distance decides which cards are shown and in what order.
             var nearest = $"""
                 SELECT {columns}
-                       ST_Distance(p."GeoLocation", ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS "DistanceMeters"
+                       ST_Distance(p."PublicGeoLocation", ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS "DistanceMeters"
                 FROM "Properties" p
                 {image}
-                WHERE {where} AND p."GeoLocation" IS NOT NULL
-                ORDER BY p."GeoLocation" <-> ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
+                WHERE {where} AND p."PublicGeoLocation" IS NOT NULL
+                ORDER BY p."PublicGeoLocation" <-> ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
                 LIMIT @limit
                 """;
             rows.AddRange(await Query(nearest, point.Latitude, point.Longitude, listingType, propertyTypeId, interest.Area.GovernorateId, limit, ct));
 
             var featured = $"""
                 SELECT {columns}
-                       ST_Distance(p."GeoLocation", ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS "DistanceMeters"
+                       ST_Distance(p."PublicGeoLocation", ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography) AS "DistanceMeters"
                 FROM "Properties" p
                 {image}
-                WHERE {where} AND p."GeoLocation" IS NOT NULL
+                WHERE {where} AND p."PublicGeoLocation" IS NOT NULL
                   AND p."IsFeatured" AND p."FeaturedUntil" IS NOT NULL AND p."FeaturedUntil" > now()
-                ORDER BY p."GeoLocation" <-> ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
+                ORDER BY p."PublicGeoLocation" <-> ST_SetSRID(ST_MakePoint(@lng, @lat), 4326)::geography
                 LIMIT @limit
                 """;
             rows.AddRange(await Query(featured, point.Latitude, point.Longitude, listingType, propertyTypeId, interest.Area.GovernorateId, FeaturedExtra, ct));
