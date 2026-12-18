@@ -136,7 +136,8 @@ public sealed class SocialDistributionApiTestFactory : WebApplicationFactory<Pro
 
         // Properties CASCADE also clears everything that references a listing (runs, publications,
         // images, favourites...) so the reconciliation sweep sees only this test's listings.
-        await db.Database.ExecuteSqlRawAsync(
+        await HudhudNestApi.Integration.Tests.TestInfrastructure.TruncateRetry.ExecuteAsync(
+            db,
             "TRUNCATE TABLE \"SocialPublicationDeadLetters\", \"SocialPublicationStatusHistories\", \"SocialPublications\", " +
             "\"SocialPostContents\", \"DistributionRules\", \"DistributionRuns\", \"SocialAccounts\", " +
             "\"SocialChannels\", \"SocialMediaAssets\", \"Properties\" RESTART IDENTITY CASCADE;");
