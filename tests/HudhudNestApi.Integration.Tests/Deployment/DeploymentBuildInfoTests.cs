@@ -80,6 +80,23 @@ public sealed class DeploymentBuildInfoTests
         Assert.Equal("render", onRender.CommitShaSource);
     }
 
+    [Fact(DisplayName = "On Render the platform's commit outranks a stale hand-set Deployment__CommitSha (Staging gate, 2026-12-18)")]
+    [Trait("Category", "Integration")]
+    public void Render_OutranksAStaleConfiguredValue()
+    {
+        // The Staging service still carried a commit typed in by hand months ago while Render built a newer one.
+        var result = DeploymentBuildInfo.Resolve(OtherSha, Env(("RENDER", "true"), ("RENDER_GIT_COMMIT", ImageSha)));
+        Assert.Equal(ImageSha, result.CommitSha);
+        Assert.Equal("render", result.CommitShaSource);
+
+        // Off Render (local, CI, compose) the configured value is still used.
+        Assert.Equal("config", DeploymentBuildInfo.Resolve(OtherSha, Env(("RENDER_GIT_COMMIT", ImageSha))).CommitShaSource);
+
+        // The image stays the strongest source, also on Render.
+        var baked = DeploymentBuildInfo.Resolve(OtherSha, Env(("HUDHUDNEST_BUILD_COMMIT", ImageSha), ("RENDER", "true"), ("RENDER_GIT_COMMIT", OtherSha)));
+        Assert.Equal("image", baked.CommitShaSource);
+    }
+
     [Fact(DisplayName = "Nothing known answers unknown with no source")]
     [Trait("Category", "Integration")]
     public void Nothing_IsUnknown()
