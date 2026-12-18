@@ -431,8 +431,11 @@ public sealed class StagingSmokeJourneyTests
         private async Task ImageUploadAsync()
         {
             RequireSessions();
+            // 128 x 128 solid PNG. The API refuses pictures with a side under ImageDeliveryDefaults.MinSide (100 px,
+            // a watermark would cover them), so the former 1 x 1 fixture was rejected with HTTP 400 once Staging ran
+            // that code.
             var png = Convert.FromBase64String(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z0mQAAAAASUVORK5CYII=");
+                "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAAyElEQVR42u3RMQ0AAAgEsVfEgD+8IwOGJqfgmprWYbEAAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAIAAABACAAAAQAgAAAEAAAAgBAAAAAcAEAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAAC8KEFaelDOrysqSYAAAAASUVORK5CYII=");
 
             var upload = await UploadAsync(_propertyId, png, "smoke.png", "image/png", _owner!.AccessToken);
             Expect(upload.StatusCode == HttpStatusCode.OK,
