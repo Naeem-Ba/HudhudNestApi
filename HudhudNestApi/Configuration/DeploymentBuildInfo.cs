@@ -10,8 +10,10 @@ namespace HudhudNestApi.Configuration;
 /// Sources, strongest first:
 ///  1. HUDHUDNEST_BUILD_COMMIT - baked into the image at build time from the same commit as the OCI label
 ///     org.opencontainers.image.revision. It cannot drift from the code in the image and no one edits it at deploy time.
-///  2. Deployment:CommitSha - a hand-set value kept for local/CI/docker-compose runs.
-///  3. RENDER_GIT_COMMIT - only when the process really runs on Render (RENDER=true), never on the VPS.
+///  2. RENDER_GIT_COMMIT - only when the process really runs on Render (RENDER=true), never on the VPS. Render sets it
+///     for every build, so it is what is really running; a hand-set value on a Render service goes stale (the Staging
+///     gate then saw a September commit) and must never outrank it.
+///  3. Deployment:CommitSha - a hand-set value kept for local/CI/docker-compose runs.
 /// An image or Render value that is not a 40-character hex SHA is ignored; a configured value is ignored when it is
 /// blank or the "REPLACE_WITH..." placeholder from .env.example (CI compose files set labels such as "local-smoke",
 /// which stay accepted). The answer is never a made-up version: when nothing valid exists the SHA is "unknown" and
@@ -40,8 +42,8 @@ public static partial class DeploymentBuildInfo
         var render = onRender ? Normalize(environment("RENDER_GIT_COMMIT")) : null;
 
         var (sha, source) = baked is not null ? (baked, "image")
-            : configured is not null ? (configured, "config")
             : render is not null ? (render, "render")
+            : configured is not null ? (configured, "config")
             : (Unknown, "none");
 
         var digest = environment("HUDHUDNEST_IMAGE_DIGEST")?.Trim().ToLowerInvariant();
