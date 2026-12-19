@@ -163,4 +163,71 @@ public sealed class PhoneCredentialChangeAtomicityPostgresTests : IClassFixture<
         Assert.Equal(HttpStatusCode.Unauthorized, await RefreshStatusAsync(account.Refresh));
         Assert.NotEqual(before.PhoneNumber, (await UserStateAsync(account.UserId)).PhoneNumber);
     }
+
+    private static async Task<IDisposable> HoldRowLockOnTokensAsync(Guid userId)
+    {
+        var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        var transaction = await connection.BeginTransactionAsync();
+        await using (var command = new NpgsqlCommand("""SELECT 1 FROM "RefreshTokens" WHERE "UserId" = @u FOR UPDATE""", connection, transaction))
+        {
+            command.Parameters.AddWithValue("u", userId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        return new RowLock(connection, transaction);
+    }
+
+    private sealed class RowLock(NpgsqlConnection connection, NpgsqlTransaction transaction) : IDisposable
+    {
+        public void Dispose()
+        {
+            transaction.Rollback();
+            transaction.Dispose();
+            connection.Dispose();
+        }
+    }
+
+    [Fact(DisplayName = "P3: phone password reset, a row lock makes the step that ends the sessions time out: 503 and the new password is rolled back with it")]
+    public async Task P3_PhoneReset_TimeoutWhileEndingTheSessions_RollsTheWholeResetBack()
+    {
+        var account = await RegisterAsync();
+        var send = await Post("/api/auth/phone/password-reset/send-otp", new { phoneNumber = account.Phone });
+        var verify = await Post("/api/auth/phone/password-reset/verify",
+            new { challengeId = Guid.Parse(send.Str("challengeId")!), code = _factory.Sms.LastCodeFor(account.Phone) });
+        var token = verify.Str("confirmationToken")!;
+        var before = await UserStateAsync(account.UserId);
+
+        using (await HoldRowLockOnTokensAsync(account.UserId))
+        {
+            var timedOut = await Post("/api/auth/phone/password-reset/confirm",
+                new { phoneNumber = account.Phone, confirmationToken = token, newPassword = "BrandNewPass9!" });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, timedOut.Status);
+        }
+
+        Assert.Equal(before, await UserStateAsync(account.UserId)); // not half done: the hash is still the old one
+        Assert.Equal(HttpStatusCode.OK, await RefreshStatusAsync(account.Refresh));
+    }
+
+    [Fact(DisplayName = "P4: phone number change, a row lock makes the step that ends the sessions time out: 503, the number change is rolled back with it, the code is given back")]
+    public async Task P4_PhoneChange_TimeoutWhileEndingTheSessions_RollsTheWholeChangeBack()
+    {
+        var account = await RegisterAsync();
+        var target = NewPhone();
+        var send = await Post("/api/auth/phone/change/send-otp", new { phoneNumber = target }, account.Access);
+        var challengeId = Guid.Parse(send.Str("challengeId")!);
+        var code = _factory.Sms.LastCodeFor(target)!;
+        var before = await UserStateAsync(account.UserId);
+
+        using (await HoldRowLockOnTokensAsync(account.UserId))
+        {
+            var timedOut = await Post("/api/auth/phone/change/verify", new { challengeId, code, currentPassword = Password }, account.Access);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, timedOut.Status);
+        }
+
+        Assert.Equal(before, await UserStateAsync(account.UserId)); // the old number is still the number
+        Assert.Equal(HttpStatusCode.OK, await RefreshStatusAsync(account.Refresh));
+        var retry = await Post("/api/auth/phone/change/verify", new { challengeId, code, currentPassword = Password }, account.Access);
+        Assert.Equal(HttpStatusCode.OK, retry.Status);
+    }
 }

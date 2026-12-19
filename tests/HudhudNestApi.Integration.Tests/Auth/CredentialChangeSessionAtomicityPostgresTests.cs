@@ -473,6 +473,65 @@ public sealed class CredentialChangeSessionAtomicityPostgresTests : SessionFamil
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(first.Refresh)).Status);
     }
 
+    // ───────────────────────────── G: the lock comes before the first write ─────────────────────────────
+
+    /// <summary>
+    /// While the change is blocked on the account's session lock it must not have written anything yet: the user row is
+    /// not locked by an uncommitted update (FOR UPDATE NOWAIT succeeds). A change that writes the password first and
+    /// takes the lock later would hold the user row while it waits, which is the lock order that can deadlock against the
+    /// sign-in, refresh and sign-out paths (they take the session lock first and the rows after).
+    /// </summary>
+    private async Task AssertUserRowIsNotLockedAsync()
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = new NpgsqlCommand("""SELECT 1 FROM "Users" WHERE "Id" = @u FOR UPDATE NOWAIT""", connection, transaction);
+        command.Parameters.AddWithValue("u", UserId);
+        try
+        {
+            await command.ExecuteScalarAsync();
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            Assert.Fail("the credential change had already written the user row while it was still waiting for the session lock (lock taken after the first write)");
+        }
+    }
+
+    [Fact(DisplayName = "G1: change-password waits for the session lock BEFORE it writes anything (the user row is still free while it waits)")]
+    public async Task G1_ChangePassword_TakesTheLockBeforeTheFirstWrite()
+    {
+        var session = await LoginAsync();
+        await using var holder = await SessionLockHolder.AcquireAsync(ConnectionString, UserId);
+
+        var change = ChangePasswordAsync(session.Access);
+        await holder.WaitForWaiterAsync(ConnectionString);
+        await AssertUserRowIsNotLockedAsync();
+        await holder.CommitAsync();
+
+        using var answer = await change;
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        Assert.Equal(0, await LiveCountAsync());
+    }
+
+    [Fact(DisplayName = "G2: password reset waits for the session lock BEFORE it writes anything (the user row is still free while it waits)")]
+    public async Task G2_ResetPassword_TakesTheLockBeforeTheFirstWrite()
+    {
+        var session = await LoginAsync();
+        var token = await ResetTokenAsync();
+        await using var holder = await SessionLockHolder.AcquireAsync(ConnectionString, UserId);
+
+        var reset = ResetAsync(token);
+        await holder.WaitForWaiterAsync(ConnectionString);
+        await AssertUserRowIsNotLockedAsync();
+        await holder.CommitAsync();
+
+        using var answer = await reset;
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(0, await LiveCountAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(session.Refresh)).Status);
+    }
+
     // ───────────────────────────── F: the lock is not held longer than the change needs ─────────────────────────────
 
     [Fact(DisplayName = "F: the account's session lock is not held after the request ends (success, wrong password, failure): a sign-in right after is not delayed")]
