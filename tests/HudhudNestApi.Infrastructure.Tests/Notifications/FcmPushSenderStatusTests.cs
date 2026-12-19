@@ -99,13 +99,40 @@ public sealed class FcmPushSenderStatusTests
         Assert.Equal(1, handler.PushRequests);
     }
 
-    [Theory(DisplayName = "A token Firebase says no longer exists is the only thing reported as InvalidToken (the dispatcher deletes on it)")]
-    [InlineData(404, "{\"error\":{\"status\":\"NOT_FOUND\"}}")]
-    [InlineData(404, "")]
+    // Firebase's own table (firebase.google.com/docs/cloud-messaging/error-codes): "UNREGISTERED (404): remove the token".
+    // It is the only code documented as a reason to remove one.
+    [Theory(DisplayName = "UNREGISTERED is the one answer that reports InvalidToken (the dispatcher deletes on it)")]
+    [InlineData(404, "{\"error\":{\"code\":404,\"status\":\"NOT_FOUND\",\"details\":[{\"@type\":\"type.googleapis.com/google.firebase.fcm.v1.FcmError\",\"errorCode\":\"UNREGISTERED\"}]}}")]
     [InlineData(400, "{\"error\":{\"details\":[{\"errorCode\":\"UNREGISTERED\"}]}}")]
     public async Task Unregistered_IsInvalidToken(int status, string body)
     {
         var (sender, _, _) = Build(_ => Answer((HttpStatusCode)status, body));
+
+        Assert.Equal(PushSendStatus.InvalidToken, await sender.SendAsync(FakeSecretToken, Payload()));
+    }
+
+    // Firebase: "INVALID_ARGUMENT (400): ... bad registration token, wrong package name, message too big, reserved data keys,
+    // invalid TTL ... Don't remove the token for this error alone." A payload problem must never delete a healthy device.
+    [Theory(DisplayName = "INVALID_ARGUMENT (token OR payload problem) and SENDER_ID_MISMATCH never report InvalidToken")]
+    [InlineData(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"message\":\"The registration token is not a valid FCM registration token\"}}")]
+    [InlineData(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"message\":\"Request contains an invalid argument: message too big\"}}")]
+    [InlineData(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"errorCode\":\"INVALID_ARGUMENT\"}]}}")]
+    [InlineData(403, "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"details\":[{\"errorCode\":\"SENDER_ID_MISMATCH\"}]}}")]
+    public async Task InvalidArgument_IsNotEnoughToDeleteAToken(int status, string body)
+    {
+        var (sender, _, _) = Build(_ => Answer((HttpStatusCode)status, body));
+
+        Assert.Equal(PushSendStatus.Failed, await sender.SendAsync(FakeSecretToken, Payload()));
+    }
+
+    // POLICY TO CONFIRM (audit item F-FCM-1). Today ANY 404 is InvalidToken, whether or not the body says UNREGISTERED.
+    // Firebase documents UNREGISTERED alone as the reason to remove a token; a 404 for another reason (for example a wrong
+    // project id in Push:Fcm:ProjectId, which makes every send a 404) would delete every user's device. This test pins the
+    // current behaviour so the decision is visible; when the policy is tightened it must change to expect Failed.
+    [Fact(DisplayName = "POLICY (needs a decision): a bare 404 without UNREGISTERED is reported as InvalidToken today")]
+    public async Task Policy_BareNotFound_IsInvalidToken_Today()
+    {
+        var (sender, _, _) = Build(_ => Answer(HttpStatusCode.NotFound, "{\"error\":{\"status\":\"NOT_FOUND\",\"message\":\"Requested entity was not found.\"}}"));
 
         Assert.Equal(PushSendStatus.InvalidToken, await sender.SendAsync(FakeSecretToken, Payload()));
     }
@@ -116,8 +143,8 @@ public sealed class FcmPushSenderStatusTests
     [InlineData(502)]
     [InlineData(503)]
     [InlineData(504)]
-    [InlineData(401)]
-    [InlineData(403)]
+    [InlineData(401)] // UNAUTHENTICATED / THIRD_PARTY_AUTH_ERROR
+    [InlineData(403)] // PERMISSION_DENIED
     public async Task Transient_IsFailed_NotInvalid(int status)
     {
         var (sender, _, _) = Build(_ => Answer((HttpStatusCode)status, "{\"error\":{\"status\":\"UNAVAILABLE\"}}"));
@@ -151,10 +178,15 @@ public sealed class FcmPushSenderStatusTests
         Assert.Equal(0, handler.PushRequests);
     }
 
-    [Fact]
-    public async Task TheDeviceToken_NeverReachesTheLogs_OnAnyFailure()
+    [Theory(DisplayName = "The device token and the answer's body never reach the logs, on any failure answer")]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(429)]
+    [InlineData(500)]
+    [InlineData(503)]
+    public async Task TheDeviceToken_NeverReachesTheLogs_OnAnyFailure(int status)
     {
-        var (sender, _, log) = Build(_ => Answer(HttpStatusCode.ServiceUnavailable, "echo " + FakeSecretToken));
+        var (sender, _, log) = Build(_ => Answer((HttpStatusCode)status, "echo " + FakeSecretToken));
 
         await sender.SendAsync(FakeSecretToken, Payload());
 
