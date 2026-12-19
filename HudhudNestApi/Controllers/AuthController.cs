@@ -197,6 +197,21 @@ public sealed class AuthController : ControllerBase
                 ErrorCode = LoginErrorCodes.InvalidRequest
             });
         }
+        catch (SessionLockTimeoutException)
+        {
+            // Another session operation of this account (refresh, sign-out, password change...) held the session lock for
+            // longer than the lock timeout. Nothing was issued or stored: no token, no cookie, no device binding. The
+            // person may press sign-in again; the server never retries by itself.
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new LoginResponseDto
+                {
+                    Success = false,
+                    StatusCode = 503,
+                    Message = "Sign-in could not be completed right now. Try again.",
+                    ErrorCode = LoginErrorCodes.SessionLockTimeout
+                });
+        }
         catch (Exception ex) when (HudhudNestApi.Middleware.ExceptionHandlingMiddleware.IsDatabaseUnavailable(ex))
         {
             // QA phase 19 (P19-D07): a database outage is not a login bug. Let the exception handling

@@ -560,13 +560,14 @@ public sealed class LoginCredentialRacePostgresTests : SessionFamilyPostgresTest
         Assert.Empty(await RowsAsync());
     }
 
-    [Fact(DisplayName = "G: the lock stays busy longer than lock_timeout: the login fails with a server error, no cookie and no row")]
+    [Fact(DisplayName = "G: the lock stays busy longer than lock_timeout: the login answers 503 SESSION_LOCK_TIMEOUT, no cookie and no row")]
     public async Task G_LockTimeout_NoCookieNoRow()
     {
         await using var holder = await SessionLockHolder.AcquireAsync(ConnectionString, UserId);
         using var response = await PostLoginAsync(); // waits 3 s for the lock, then fails
 
-        Assert.True((int)response.StatusCode >= 500, $"expected a server error, got {(int)response.StatusCode}");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("SESSION_LOCK_TIMEOUT", (await Json(response)).GetProperty("errorCode").GetString());
         Assert.False(SetsAnyCookie(response));
         Assert.Empty(await RowsAsync());
     }

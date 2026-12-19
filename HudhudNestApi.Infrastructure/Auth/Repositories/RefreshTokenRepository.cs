@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using HudhudNestApi.Application.Auth.Commands.Logout;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Infrastructure.Identity.Entities;
@@ -120,28 +121,43 @@ public sealed class RefreshTokenRepository
         // default of 5 a phone and a website stay signed in together; Jwt:MaxActiveSessions = 1 gives the
         // former "one device at a time" behaviour. Ended sessions are marked Superseded (not as a rotation) so a
         // later refresh from that device is answered "signed in elsewhere" and never read as token theft.
-        return await InSessionLockAsync(
-            userId,
-            async () =>
-            {
-                // The password (or other proof) was checked before the lock was taken, never inside it: hashing takes
-                // time and must not hold up the account's other session operations. What the proof was checked
-                // against is compared here, under the lock, with the account as it is now. A password change that
-                // committed in between has rotated the stamp in the same update that replaced the hash, and its
-                // revocation of live sessions runs under this same lock: either it ran already (this check then sees
-                // the new stamp and refuses) or it runs after this sign-in is stored (and ends it).
-                if (checkCredentials && !await CredentialsUnchangedAsync(userId, expectedCredentialVersion, ct))
+        try
+        {
+            return await InSessionLockAsync(
+                userId,
+                async () =>
                 {
-                    return false;
-                }
+                    // The password (or other proof) was checked before the lock was taken, never inside it: hashing takes
+                    // time and must not hold up the account's other session operations. What the proof was checked
+                    // against is compared here, under the lock, with the account as it is now. A password change that
+                    // committed in between has rotated the stamp in the same update that replaced the hash, and its
+                    // revocation of live sessions runs under this same lock: either it ran already (this check then sees
+                    // the new stamp and refuses) or it runs after this sign-in is stored (and ends it).
+                    if (checkCredentials && !await CredentialsUnchangedAsync(userId, expectedCredentialVersion, ct))
+                    {
+                        return false;
+                    }
 
-                await EndSessionsBeyondLimitAsync(userId, createdByIp, now, excludeTokenId: null, protectedFamilyId: null, ct);
+                    await EndSessionsBeyondLimitAsync(userId, createdByIp, now, excludeTokenId: null, protectedFamilyId: null, ct);
 
-                // A sign-in starts a new family: its Id is the family's Id.
-                await InsertAsync(userId, refreshToken, createdByIp, now, familyId: null, ct);
-                return true;
-            },
-            ct);
+                    // A sign-in starts a new family: its Id is the family's Id.
+                    await InsertAsync(userId, refreshToken, createdByIp, now, familyId: null, ct);
+                    return true;
+                },
+                ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            // The 3 s lock_timeout of this transaction ran out while another session operation of the same account held
+            // the lock (SQLSTATE 55P03 only: a deadlock or any other database error is not this condition and keeps
+            // propagating). The transaction is rolled back already: no token row, nothing changed. The caller answers
+            // 503 SESSION_LOCK_TIMEOUT and issues no cookie, token or device binding; it does not retry on its own.
+            _logger.LogWarning(
+                "Signing in user {UserId} did not get the account's session lock in time ({SqlState}); no session was issued.",
+                userId,
+                ex.SqlState);
+            throw new SessionLockTimeoutException("The account's session lock was not available in time; the sign-in was not applied.");
+        }
     }
 
     private async Task<bool> CredentialsUnchangedAsync(Guid userId, string? expectedCredentialVersion, CancellationToken ct)

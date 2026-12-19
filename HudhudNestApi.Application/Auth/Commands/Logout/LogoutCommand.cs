@@ -138,13 +138,20 @@ public sealed partial class LogoutCommandHandler
 }
 
 /// <summary>
-/// The sign-out could not take the account's session lock in time (another session operation of the same account was
-/// still running). Nothing was changed; the controller answers 503 so the client does not report the session as ended.
+/// A session operation could not take the account's session lock in time (another session operation of the same account was
+/// still running). Nothing was changed. Sign-out: the controller answers 503 LOGOUT_NOT_CONFIRMED so the client does not
+/// report the session as ended. Sign-in: 503 SESSION_LOCK_TIMEOUT, no session is issued.
 /// </summary>
 public sealed class SessionLockTimeoutException : Exception
 {
     public SessionLockTimeoutException()
         : base("The account's session lock was not available in time; the sign-out was not applied.")
+    {
+    }
+
+    /// <summary>The same condition met by another operation (sign-in): <paramref name="message"/> says what was not applied.</summary>
+    public SessionLockTimeoutException(string message)
+        : base(message)
     {
     }
 }
