@@ -81,20 +81,92 @@ public sealed class FcmPushSender : IPushSender, IDisposable
                 return PushSendStatus.Sent;
             }
 
+            // A device token is deleted ONLY when Firebase says, in the structured error, that this very token is
+            // gone: error.details[].errorCode == "UNREGISTERED" (documented with HTTP 404). A bare 404 is NOT that: it is
+            // what a wrong project id (Push:Fcm:ProjectId) answers for every single token, and treating it as "token
+            // gone" would delete every device row on the first notification after such a mistake.
             var error = await response.Content.ReadAsStringAsync(ct);
-            if (response.StatusCode == HttpStatusCode.NotFound || error.Contains("UNREGISTERED", StringComparison.Ordinal))
+            var detail = ReadError(error);
+            if (detail.Unregistered)
             {
                 return PushSendStatus.InvalidToken;
             }
 
-            // Status only: the response echoes the token and could echo the message.
-            _logger.LogWarning("FCM rejected a push. Status={Status}", (int)response.StatusCode);
+            // Status (and Google's fixed error code, never the body): the body echoes the token and could echo the message.
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                _logger.LogWarning(
+                    "FCM answered 404 without UNREGISTERED, so no device token was deleted. Check that Push:Fcm:ProjectId names the Firebase project the app was registered in. ErrorCode={ErrorCode}",
+                    detail.ErrorCode ?? "none");
+            }
+            else
+            {
+                _logger.LogWarning("FCM rejected a push. Status={Status}, ErrorCode={ErrorCode}", (int)response.StatusCode, detail.ErrorCode ?? "none");
+            }
+
             return PushSendStatus.Failed;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "FCM request failed.");
             return PushSendStatus.Failed;
+        }
+    }
+
+    /// <summary>What an FCM v1 error body says. Anything that is not the documented structure reads as "nothing known".</summary>
+    internal readonly record struct FcmErrorDetail(bool Unregistered, string? ErrorCode);
+
+    /// <summary>
+    /// Parses <c>{"error":{"details":[{"errorCode":"UNREGISTERED"}, ...]}}</c>. Malformed JSON, a missing or empty
+    /// <c>details</c>, entries of other shapes and unknown codes all give <c>Unregistered = false</c>; with several entries
+    /// one explicit UNREGISTERED is enough. The returned code is only ever one of Google's fixed upper-case identifiers.
+    /// </summary>
+    internal static FcmErrorDetail ReadError(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return default;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("error", out var error)
+                || error.ValueKind != JsonValueKind.Object
+                || !error.TryGetProperty("details", out var details)
+                || details.ValueKind != JsonValueKind.Array)
+            {
+                return default;
+            }
+
+            string? first = null;
+            foreach (var item in details.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty("errorCode", out var code)
+                    || code.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var value = code.GetString();
+                if (string.Equals(value, "UNREGISTERED", StringComparison.Ordinal))
+                {
+                    return new FcmErrorDetail(true, value);
+                }
+
+                if (first is null && value is { Length: > 0 and <= 40 } && value.All(c => c is >= 'A' and <= 'Z' or '_'))
+                {
+                    first = value;
+                }
+            }
+
+            return new FcmErrorDetail(false, first);
+        }
+        catch (JsonException)
+        {
+            return default;
         }
     }
 

@@ -125,16 +125,92 @@ public sealed class FcmPushSenderStatusTests
         Assert.Equal(PushSendStatus.Failed, await sender.SendAsync(FakeSecretToken, Payload()));
     }
 
-    // POLICY TO CONFIRM (audit item F-FCM-1). Today ANY 404 is InvalidToken, whether or not the body says UNREGISTERED.
-    // Firebase documents UNREGISTERED alone as the reason to remove a token; a 404 for another reason (for example a wrong
-    // project id in Push:Fcm:ProjectId, which makes every send a 404) would delete every user's device. This test pins the
-    // current behaviour so the decision is visible; when the policy is tightened it must change to expect Failed.
-    [Fact(DisplayName = "POLICY (needs a decision): a bare 404 without UNREGISTERED is reported as InvalidToken today")]
-    public async Task Policy_BareNotFound_IsInvalidToken_Today()
+    // F-FCM-1 decided: ONLY an explicit error.details[].errorCode == "UNREGISTERED" deletes a token. A bare 404 is
+    // what a wrong Push:Fcm:ProjectId answers for every send, so it must never be read as "this token is gone".
+    [Fact(DisplayName = "A bare 404 without UNREGISTERED is Failed (not InvalidToken) and the log points at Push:Fcm:ProjectId, without the token")]
+    public async Task BareNotFound_IsFailed_AndWarnsAboutTheProjectId()
     {
-        var (sender, _, _) = Build(_ => Answer(HttpStatusCode.NotFound, "{\"error\":{\"status\":\"NOT_FOUND\",\"message\":\"Requested entity was not found.\"}}"));
+        var (sender, _, log) = Build(_ => Answer(HttpStatusCode.NotFound, "{\"error\":{\"code\":404,\"status\":\"NOT_FOUND\",\"message\":\"Requested entity was not found. " + FakeSecretToken + "\"}}"));
+
+        Assert.Equal(PushSendStatus.Failed, await sender.SendAsync(FakeSecretToken, Payload()));
+        Assert.Contains(log.Lines, l => l.Contains("Push:Fcm:ProjectId", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Lines, l => l.Contains(FakeSecretToken, StringComparison.Ordinal));
+    }
+
+    // Everything that is not the documented structure reads as "nothing known": Failed, never a deletion.
+    [Theory(DisplayName = "404/400 answers that do not say UNREGISTERED in error.details[].errorCode are Failed (malformed, missing, empty, wrong shape, other code, wrong case, only in prose)")]
+    [InlineData(404, "")]
+    [InlineData(404, "   ")]
+    [InlineData(404, "<html>404 Not Found</html>")]
+    [InlineData(404, "{not json at all UNREGISTERED")]
+    [InlineData(404, "[]")]
+    [InlineData(404, "\"UNREGISTERED\"")]
+    [InlineData(404, "{}")]
+    [InlineData(404, "{\"error\":null}")]
+    [InlineData(404, "{\"error\":\"UNREGISTERED\"}")]
+    [InlineData(404, "{\"error\":{}}")]
+    [InlineData(404, "{\"error\":{\"details\":[]}}")]
+    [InlineData(404, "{\"error\":{\"details\":\"UNREGISTERED\"}}")]
+    [InlineData(404, "{\"error\":{\"details\":{\"errorCode\":\"UNREGISTERED\"}}}")]
+    [InlineData(404, "{\"error\":{\"details\":[null,1,\"UNREGISTERED\",[\"UNREGISTERED\"]]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorCode\":5}]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorCode\":null}]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorcode\":\"UNREGISTERED\"}]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorCode\":\"unregistered\"}]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorCode\":\"UNREGISTERED_SOMETHING\"}]}}")]
+    [InlineData(404, "{\"error\":{\"details\":[{\"errorCode\":\"SOMETHING_NEW\"}]}}")]
+    [InlineData(404, "{\"error\":{\"message\":\"UNREGISTERED\",\"status\":\"UNREGISTERED\"}}")]
+    [InlineData(404, "{\"message\":\"UNREGISTERED\",\"details\":[{\"errorCode\":\"UNREGISTERED\"}]}")]
+    [InlineData(400, "{not json")]
+    public async Task NotExplicitlyUnregistered_IsFailed(int status, string body)
+    {
+        var (sender, _, _) = Build(_ => Answer((HttpStatusCode)status, body));
+
+        Assert.Equal(PushSendStatus.Failed, await sender.SendAsync(FakeSecretToken, Payload()));
+    }
+
+    [Theory(DisplayName = "Several details: one explicit UNREGISTERED among them is enough, in any position; the others do not matter")]
+    [InlineData("{\"error\":{\"details\":[{\"errorCode\":\"INVALID_ARGUMENT\"},{\"errorCode\":\"UNREGISTERED\"}]}}")]
+    [InlineData("{\"error\":{\"details\":[{\"errorCode\":\"UNREGISTERED\"},{\"errorCode\":\"INVALID_ARGUMENT\"}]}}")]
+    [InlineData("{\"error\":{\"details\":[{\"@type\":\"x\",\"violations\":[]},{\"errorCode\":\"UNREGISTERED\"}]}}")]
+    [InlineData("{\"error\":{\"details\":[null,{\"errorCode\":7},{\"errorCode\":\"UNREGISTERED\"}]}}")]
+    public async Task SeveralDetails_OneUnregistered_IsInvalidToken(string body)
+    {
+        var (sender, _, _) = Build(_ => Answer(HttpStatusCode.NotFound, body));
 
         Assert.Equal(PushSendStatus.InvalidToken, await sender.SendAsync(FakeSecretToken, Payload()));
+    }
+
+    [Fact(DisplayName = "The same wrong-project mistake for many sends: every answer is Failed, so no token would ever be deleted")]
+    public async Task WrongProjectId_ManySends_NeverInvalid()
+    {
+        var (sender, handler, _) = Build(_ => Answer(HttpStatusCode.NotFound, "{\"error\":{\"code\":404,\"message\":\"Requested entity was not found.\",\"status\":\"NOT_FOUND\"}}"));
+
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(PushSendStatus.Failed, await sender.SendAsync($"{FakeSecretToken}-{i}", Payload()));
+        }
+
+        Assert.Equal(20, handler.PushRequests);
+    }
+
+    [Fact(DisplayName = "No credential reaches the logs: not the private key, the OAuth access token or the service-account e-mail, on a rejected send or a rejected OAuth exchange")]
+    public async Task NoCredential_ReachesTheLogs()
+    {
+        var (sender, handler, log) = Build(_ => Answer(HttpStatusCode.NotFound, "{\"error\":{\"status\":\"NOT_FOUND\"}}"));
+        await sender.SendAsync(FakeSecretToken, Payload());
+        handler.TokenEndpointStatus = HttpStatusCode.Unauthorized;
+        var (second, secondHandler, secondLog) = Build(_ => Answer(HttpStatusCode.OK));
+        secondHandler.TokenEndpointStatus = HttpStatusCode.Unauthorized;
+        await second.SendAsync(FakeSecretToken, Payload());
+
+        foreach (var line in log.Lines.Concat(secondLog.Lines))
+        {
+            Assert.DoesNotContain("PRIVATE KEY", line, StringComparison.Ordinal);
+            Assert.DoesNotContain("fake-access", line, StringComparison.Ordinal);
+            Assert.DoesNotContain("Bearer", line, StringComparison.Ordinal);
+            Assert.DoesNotContain(FakeSecretToken, line, StringComparison.Ordinal);
+        }
     }
 
     [Theory(DisplayName = "A transient or server-side failure is Failed, never InvalidToken, so no healthy device is removed")]
