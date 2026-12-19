@@ -164,12 +164,31 @@ public sealed class PushDispatchBudgetPostgresTests : IAsyncLifetime
         return (await db.DeviceTokens.AsNoTracking().Where(t => t.UserId == userId).Select(t => t.Token).ToListAsync()).OrderBy(x => x).ToArray();
     }
 
+    /// <summary>
+    /// How long a test waits before it declares "the budget did not end the dispatch". The budget is 1 s, so a working
+    /// dispatcher is done long before this; a dispatcher WITHOUT a working budget would otherwise leave a device that
+    /// waits for its token waiting for ever and the whole test run hanging (the old way this was only noticed, after
+    /// minutes). Now it is a failing test within seconds, with a message that says why.
+    /// </summary>
+    private static readonly TimeSpan HungGuard = TimeSpan.FromSeconds(8);
+
     private async Task<TimeSpan> DispatchAsync(Guid userId, CancellationToken ct = default)
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var watch = Stopwatch.StartNew();
-        await scope.ServiceProvider.GetRequiredService<IPushNotificationDispatcher>().DispatchAsync(userId,
-            new PushPayload("t", "b", NotificationType.NewMessage, Guid.NewGuid(), null, null), ct);
+        // The guard cancels the DISPATCH (like a caller would), so nothing is left running when it fires.
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        guard.CancelAfter(HungGuard);
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<IPushNotificationDispatcher>().DispatchAsync(userId,
+                new PushPayload("t", "b", NotificationType.NewMessage, Guid.NewGuid(), null, null), guard.Token);
+        }
+        catch (OperationCanceledException) when (guard.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            Assert.Fail($"the dispatch was still running after {HungGuard.TotalSeconds:F0} s although the budget is 1 s: the send budget does not end a device that waits for ever");
+        }
+
         return watch.Elapsed;
     }
 
