@@ -30,6 +30,18 @@ public interface ILoginIdentityService
         string password,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The same check as <see cref="VerifyPasswordWithLockoutAsync"/>, and it also returns the security stamp of the
+    /// very account row whose password hash was checked, plus the credential version of that hash (both read after the
+    /// check, so a hash upgrade done by the check itself is included). The session issuer hands the credential
+    /// version to the refresh-token store, which refuses the sign-in if the stored hash has moved on by the time it
+    /// holds the account's session lock (a password change, reset or deletion committed in between).
+    /// </summary>
+    Task<PasswordVerification> VerifyPasswordForSessionAsync(
+        Guid identityId,
+        string password,
+        CancellationToken ct = default);
+
     Task<IReadOnlyList<string>> GetRolesAsync(
         Guid identityId,
         CancellationToken ct = default);

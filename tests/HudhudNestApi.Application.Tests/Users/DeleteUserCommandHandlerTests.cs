@@ -347,6 +347,39 @@ public sealed class DeleteUserCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_CommitsTheDeletion_BeforeRevokingEverySession()
+    {
+        // The unified session lock is taken inside RevokeActiveTokensForUserAsync. If the revoke ran inside the
+        // deletion transaction the lock would be held until that (long) transaction ends and every waiting
+        // refresh/login would hit the 3 s lock_timeout. Pin the order: commit first, then revoke.
+        var userId = Guid.NewGuid();
+        var account = CreateAccount(userId, profileImagePublicId: null);
+        var identity = SucceedingIdentityMock(userId);
+        var (sut, mocks) = CreateSut(identity);
+        mocks.Login
+            .Setup(x => x.VerifyPasswordWithLockoutAsync(userId, ValidPassword, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(LoginPasswordVerificationResult.Success);
+        mocks.Accounts
+            .Setup(x => x.GetByIdAsync(userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(account);
+
+        var order = new List<string>();
+        mocks.UnitOfWork
+            .Setup(x => x.CommitTransactionAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("commit"))
+            .Returns(Task.CompletedTask);
+        mocks.RefreshTokens
+            .Setup(x => x.RevokeActiveTokensForUserAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("revoke-all"))
+            .Returns(Task.CompletedTask);
+
+        var result = await sut.Handle(new DeleteUserCommand(userId, ValidPassword, "203.0.113.7"), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(new[] { "commit", "revoke-all" }, order);
+    }
+
+    [Fact]
     public async Task Handle_DoesNotCallStorage_WhenNoAvatarWasSet()
     {
         var userId = Guid.NewGuid();

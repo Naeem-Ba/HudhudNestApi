@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using HudhudNestApi.Application.Auth.Models;
+using CredentialVersion = HudhudNestApi.Application.Auth.Models.CredentialVersion;
 using HudhudNestApi.Infrastructure.Identity.Entities;
 
 namespace HudhudNestApi.Infrastructure.Identity.Services;
@@ -23,7 +24,8 @@ internal static class IdentityAdapterMapping
             user.PhoneVerificationGraceEndsAtUtc,
             user.PhoneVerificationState,
             user.IsBanned,
-            user.LockoutEnd);
+            user.LockoutEnd,
+            CredentialVersion.Of(user.PasswordHash));
 
     public static IdentityOperationResult Result(IdentityResult result) =>
         result.Succeeded

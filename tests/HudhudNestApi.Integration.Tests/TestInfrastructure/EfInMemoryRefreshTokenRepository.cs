@@ -39,6 +39,32 @@ internal sealed class EfInMemoryRefreshTokenRepository
             ct);
     }
 
+    public async Task<bool> AddIfCredentialsUnchangedAsync(
+        Guid userId,
+        string? expectedCredentialVersion,
+        string refreshToken,
+        string? createdByIp,
+        CancellationToken ct = default)
+    {
+        // No locks on this provider (see the class summary); the same comparison, so the same answers.
+        var current = await _db.Users
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.PasswordHash, user.IsDeleted, user.IsBanned })
+            .SingleOrDefaultAsync(ct);
+
+        if (current is not { IsDeleted: false, IsBanned: false } ||
+            (expectedCredentialVersion is not null &&
+             !string.Equals(HudhudNestApi.Application.Auth.Models.CredentialVersion.Of(current.PasswordHash), expectedCredentialVersion, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        await AddAsync(userId, refreshToken, createdByIp, ct);
+        return true;
+    }
+
     public async Task AddRotatedAsync(
         RefreshTokenRecord rotatedFrom,
         string refreshToken,

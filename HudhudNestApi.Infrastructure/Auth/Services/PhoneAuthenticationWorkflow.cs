@@ -275,6 +275,15 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
                 referralOutcome = await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
                     new ReferralAttachContext("phone", journey));
             var session = await IssueSessionAsync(user, ipAddress, ct);
+            if (!session.Succeeded)
+            {
+                // The account changed between creation and the session (not expected for a brand-new account): do not
+                // commit an account whose first session was refused.
+                await transaction.RollbackAsync(ct);
+                await ReleaseAsync(challenge.Id, ct);
+                return session;
+            }
+
             await transaction.CommitAsync(ct);
             if (referralOutcome == ReferralAttachOutcome.Failed && _referrals is not null)
                 await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
@@ -647,7 +656,16 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         var roles = await _users.GetRolesAsync(user);
         var access = _tokens.GenerateAccessToken(new AccessTokenSubject(user.Id, user.Email, user.UserName, user.SecurityStamp), roles.ToArray());
         var refresh = _tokens.GenerateRefreshToken();
-        await _refreshTokens.AddAsync(user.Id, refresh, ip, ct);
+
+        // The phone, password or one-time code was checked before this point and outside the account's session lock.
+        // The credential version of the password hash the checked user was loaded with (after any hash upgrade the check
+        // made) is compared under that lock when the session is stored: a password change or reset, a deletion... that
+        // committed in between wins, and nothing is issued.
+        if (!await _refreshTokens.AddIfCredentialsUnchangedAsync(user.Id, CredentialVersion.Of(user.PasswordHash), refresh, ip, ct))
+        {
+            return Fail("PHONE_AUTH_FAILED");
+        }
+
         return new(true, AccessToken: access, RefreshToken: refresh,
             AccessTokenExpiresAtUtc: _tokens.GetAccessTokenExpiresAtUtc(), VerificationState: user.PhoneVerificationState,
             DueAtUtc: user.PhoneVerificationDueAtUtc, GraceEndsAtUtc: user.PhoneVerificationGraceEndsAtUtc);

@@ -20,6 +20,8 @@ internal sealed class SocialSessionIdentityAdapter : ILoginIdentityService
 #pragma warning restore CS0618
     public Task<LoginPasswordVerificationResult> VerifyPasswordWithLockoutAsync(Guid id, string password, CancellationToken ct = default) =>
         throw new NotSupportedException();
+    public Task<PasswordVerification> VerifyPasswordForSessionAsync(Guid id, string password, CancellationToken ct = default) =>
+        throw new NotSupportedException();
     public Task VerifyDummyPasswordAsync(CancellationToken ct = default) => Task.CompletedTask;
     public Task<bool> IsLockedOutAsync(Guid id, CancellationToken ct = default) =>
         throw new NotSupportedException();
@@ -44,6 +46,8 @@ internal sealed class PhoneSessionIdentityAdapter : ILoginIdentityService
         throw new NotSupportedException();
 #pragma warning restore CS0618
     public Task<LoginPasswordVerificationResult> VerifyPasswordWithLockoutAsync(Guid id, string password, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+    public Task<PasswordVerification> VerifyPasswordForSessionAsync(Guid id, string password, CancellationToken ct = default) =>
         throw new NotSupportedException();
     public Task VerifyDummyPasswordAsync(CancellationToken ct = default) => Task.CompletedTask;
     public Task<bool> IsLockedOutAsync(Guid id, CancellationToken ct = default) =>

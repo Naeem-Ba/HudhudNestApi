@@ -58,6 +58,17 @@ public sealed class SocialLoginSecurityTests
             .SetupGet(x => x.AccessTokenMinutes)
             .Returns(15);
 
+        // The session is stored only while the account still has the stamp it was identified with; these tests are
+        // about the sign-in rules, so the store accepts (the refusal itself is tested where the store is real).
+        _refreshTokens
+            .Setup(x => x.AddIfCredentialsUnchangedAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
         /*
          * Keep success-path tests independent from the exact token
          * implementation while still exercising the handler flow.
@@ -130,7 +141,7 @@ public sealed class SocialLoginSecurityTests
 
         AssertMethodCalled(
             _refreshTokens,
-            nameof(IRefreshTokenRepository.AddAsync));
+            nameof(IRefreshTokenRepository.AddIfCredentialsUnchangedAsync));
 
         AssertMethodNotCalled(
             _identity,
@@ -332,7 +343,7 @@ public sealed class SocialLoginSecurityTests
 
         AssertMethodCalled(
             _refreshTokens,
-            nameof(IRefreshTokenRepository.AddAsync));
+            nameof(IRefreshTokenRepository.AddIfCredentialsUnchangedAsync));
     }
 
     [Fact]
@@ -583,7 +594,7 @@ public sealed class SocialLoginSecurityTests
 
         AssertMethodNotCalled(
             _refreshTokens,
-            nameof(IRefreshTokenRepository.AddAsync));
+            nameof(IRefreshTokenRepository.AddIfCredentialsUnchangedAsync));
     }
 
     private static void AssertMethodCalled<T>(

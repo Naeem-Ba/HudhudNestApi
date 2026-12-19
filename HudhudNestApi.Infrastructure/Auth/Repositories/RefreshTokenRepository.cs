@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using HudhudNestApi.Application.Auth.Interfaces;
+using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Infrastructure.Identity.Entities;
 using HudhudNestApi.Infrastructure.Identity.Services;
 using HudhudNestApi.Infrastructure.Persistence;
@@ -93,7 +94,24 @@ public sealed class RefreshTokenRepository
         Guid userId,
         string refreshToken,
         string? createdByIp,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await AddNewSignInAsync(userId, refreshToken, createdByIp, expectedCredentialVersion: null, checkCredentials: false, ct);
+
+    public Task<bool> AddIfCredentialsUnchangedAsync(
+        Guid userId,
+        string? expectedCredentialVersion,
+        string refreshToken,
+        string? createdByIp,
+        CancellationToken ct = default) =>
+        AddNewSignInAsync(userId, refreshToken, createdByIp, expectedCredentialVersion, checkCredentials: true, ct);
+
+    private async Task<bool> AddNewSignInAsync(
+        Guid userId,
+        string refreshToken,
+        string? createdByIp,
+        string? expectedCredentialVersion,
+        bool checkCredentials,
+        CancellationToken ct)
     {
         var now =
             DateTime.UtcNow;
@@ -102,10 +120,21 @@ public sealed class RefreshTokenRepository
         // default of 5 a phone and a website stay signed in together; Jwt:MaxActiveSessions = 1 gives the
         // former "one device at a time" behaviour. Ended sessions are marked Superseded (not as a rotation) so a
         // later refresh from that device is answered "signed in elsewhere" and never read as token theft.
-        await InSessionLockAsync(
+        return await InSessionLockAsync(
             userId,
             async () =>
             {
+                // The password (or other proof) was checked before the lock was taken, never inside it: hashing takes
+                // time and must not hold up the account's other session operations. What the proof was checked
+                // against is compared here, under the lock, with the account as it is now. A password change that
+                // committed in between has rotated the stamp in the same update that replaced the hash, and its
+                // revocation of live sessions runs under this same lock: either it ran already (this check then sees
+                // the new stamp and refuses) or it runs after this sign-in is stored (and ends it).
+                if (checkCredentials && !await CredentialsUnchangedAsync(userId, expectedCredentialVersion, ct))
+                {
+                    return false;
+                }
+
                 await EndSessionsBeyondLimitAsync(userId, createdByIp, now, excludeTokenId: null, protectedFamilyId: null, ct);
 
                 // A sign-in starts a new family: its Id is the family's Id.
@@ -113,6 +142,27 @@ public sealed class RefreshTokenRepository
                 return true;
             },
             ct);
+    }
+
+    private async Task<bool> CredentialsUnchangedAsync(Guid userId, string? expectedCredentialVersion, CancellationToken ct)
+    {
+        // Straight from the database (no tracking, no query filter): the entity a caller loaded earlier in this scope
+        // is exactly the stale view being guarded against.
+        var current = await _db.Users
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.PasswordHash, user.IsDeleted, user.IsBanned })
+            .SingleOrDefaultAsync(ct);
+
+        if (current is not { IsDeleted: false, IsBanned: false })
+        {
+            return false;
+        }
+
+        // No expectation = the caller proved no credential (nothing to compare beyond the flags above).
+        return expectedCredentialVersion is null
+               || string.Equals(CredentialVersion.Of(current.PasswordHash), expectedCredentialVersion, StringComparison.Ordinal);
     }
 
     public async Task AddRotatedAsync(

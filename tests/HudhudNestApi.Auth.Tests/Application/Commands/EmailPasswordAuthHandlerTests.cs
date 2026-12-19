@@ -74,11 +74,11 @@ public sealed class LoginCommandHandlerTests
 
         identityService
             .Setup(
-                x => x.VerifyPasswordWithLockoutAsync(
+                x => x.VerifyPasswordForSessionAsync(
                     user.Id,
                     "Password123",
                     It.IsAny<CancellationToken>()))
-            .ReturnsAsync(LoginPasswordVerificationResult.Success);
+            .ReturnsAsync(new PasswordVerification(LoginPasswordVerificationResult.Success, user.SecurityStamp, CredentialVersion.Of("hash-that-was-checked")));
 
         identityService
             .Setup(
@@ -133,12 +133,13 @@ public sealed class LoginCommandHandlerTests
 
         refreshRepo
             .Setup(
-                x => x.AddAsync(
+                x => x.AddIfCredentialsUnchangedAsync(
                     user.Id,
+                    CredentialVersion.Of("hash-that-was-checked"),
                     "refresh-token",
                     "127.0.0.1",
                     It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         var jwt =
             new Mock<IJwtTokenSettings>();
@@ -211,7 +212,7 @@ public sealed class LoginCommandHandlerTests
         // Password verification must go through the lockout-aware path; CheckPasswordAsync
         // bypasses AccessFailedCount/LockoutEnd entirely.
         identityService.Verify(
-            x => x.VerifyPasswordWithLockoutAsync(
+            x => x.VerifyPasswordForSessionAsync(
                 user.Id,
                 "Password123",
                 It.IsAny<CancellationToken>()),
@@ -223,9 +224,11 @@ public sealed class LoginCommandHandlerTests
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
+        // The session is stored for the credential version of the row whose password was checked, and only if it is unchanged.
         refreshRepo.Verify(
-            x => x.AddAsync(
+            x => x.AddIfCredentialsUnchangedAsync(
                 user.Id,
+                CredentialVersion.Of("hash-that-was-checked"),
                 "refresh-token",
                 "127.0.0.1",
                 It.IsAny<CancellationToken>()),
@@ -302,11 +305,11 @@ public sealed class LoginCommandHandlerTests
 
         identityService
             .Setup(
-                x => x.VerifyPasswordWithLockoutAsync(
+                x => x.VerifyPasswordForSessionAsync(
                     user.Id,
                     "wrong",
                     It.IsAny<CancellationToken>()))
-            .ReturnsAsync(LoginPasswordVerificationResult.InvalidPassword);
+            .ReturnsAsync(new PasswordVerification(LoginPasswordVerificationResult.InvalidPassword, null));
 
         var tokenService =
             new Mock<ITokenService>();
@@ -347,7 +350,7 @@ public sealed class LoginCommandHandlerTests
             result.Message);
 
         identityService.Verify(
-            x => x.VerifyPasswordWithLockoutAsync(
+            x => x.VerifyPasswordForSessionAsync(
                 user.Id,
                 "wrong",
                 It.IsAny<CancellationToken>()),
@@ -367,8 +370,9 @@ public sealed class LoginCommandHandlerTests
             Times.Never);
 
         refreshRepo.Verify(
-            x => x.AddAsync(
+            x => x.AddIfCredentialsUnchangedAsync(
                 It.IsAny<Guid>(),
+                It.IsAny<string?>(),
                 It.IsAny<string>(),
                 It.IsAny<string?>(),
                 It.IsAny<CancellationToken>()),

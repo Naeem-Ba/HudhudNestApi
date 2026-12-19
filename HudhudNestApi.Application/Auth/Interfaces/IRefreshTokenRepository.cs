@@ -63,6 +63,22 @@ public interface IRefreshTokenRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="AddAsync"/> for a sign-in whose credentials were checked BEFORE this call (a password hash verified
+    /// outside the account's session lock). Under the lock it re-reads the account and refuses, storing nothing, when
+    /// the credentials can no longer be trusted: the credential version of the account's stored password hash is not
+    /// <paramref name="expectedCredentialVersion"/> any more (a password change, reset or deletion committed in
+    /// between), or the account was deleted or banned meanwhile. Other changes (a sign-out of another device, an
+    /// e-mail change) do not refuse the sign-in. A null expectation means the caller has no credential to compare (only
+    /// the deleted/banned check applies). Returns whether the token was stored.
+    /// </summary>
+    Task<bool> AddIfCredentialsUnchangedAsync(
+        Guid userId,
+        string? expectedCredentialVersion,
+        string refreshToken,
+        string? createdByIp,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Stores the refresh token that replaces <paramref name="rotatedFrom"/> (or answers its replay), in the same
     /// family. A token without a family gets one here. Unlike <see cref="AddAsync"/> it ends no other session
     /// because of the rotation itself: a refresh on the phone must not sign the website out.

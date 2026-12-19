@@ -22,7 +22,9 @@ public sealed record IdentityAccountSnapshot(
     DateTimeOffset? PhoneVerificationGraceEndsAtUtc = null,
     HudhudNestApi.Domain.Enums.PhoneVerificationState PhoneVerificationState = HudhudNestApi.Domain.Enums.PhoneVerificationState.NotConfigured,
     bool IsBanned = false,
-    DateTimeOffset? LockoutEndUtc = null);
+    DateTimeOffset? LockoutEndUtc = null,
+    // Fingerprint of the stored password hash at the moment the snapshot was read (see CredentialVersion). Not the hash.
+    string? CredentialVersion = null);
 
 /// <summary>
 /// Framework-neutral request for creating an identity account.

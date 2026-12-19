@@ -26,8 +26,15 @@ public abstract class SessionFamilyPostgresTestBase : IAsyncLifetime
 {
     protected const string Password = "StrongPass!123"; // SeedUserAsync's fixed throw-away password
 
-    private readonly PostgresAuthTestFactory _database = new();
+    private readonly PostgresAuthTestFactory _database;
     private WebApplicationFactory<Program>? _app;
+
+    private protected SessionFamilyPostgresTestBase(AuthFaultPlan? faults = null)
+    {
+        _database = new PostgresAuthTestFactory(faults);
+    }
+
+    private protected PostgresAuthTestFactory Database => _database;
     private HttpClient? _client;
 
     protected string Email { get; private set; } = null!;
@@ -206,7 +213,7 @@ internal sealed class SessionLockHolder : IAsyncDisposable
     }
 
     /// <summary>Returns when some other session is waiting for this account's lock (or fails after the timeout).</summary>
-    public async Task WaitForWaiterAsync(string connectionString, TimeSpan? timeout = null)
+    public async Task WaitForWaiterAsync(string connectionString, TimeSpan? timeout = null, int atLeast = 1)
     {
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(15));
         await using var probe = new NpgsqlConnection(connectionString);
@@ -220,11 +227,11 @@ internal sealed class SessionLockHolder : IAsyncDisposable
                   AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(@k, 0)
                 """, probe);
             command.Parameters.AddWithValue("k", Key(_userId));
-            if ((long)(await command.ExecuteScalarAsync())! > 0) return;
+            if ((long)(await command.ExecuteScalarAsync())! >= atLeast) return;
             await Task.Yield();
         }
 
-        throw new TimeoutException("No operation reached the account's session lock.");
+        throw new TimeoutException($"Fewer than {atLeast} operation(s) reached the account's session lock.");
     }
 
     /// <summary>What a refresh that held the lock first would have committed: T1 rotated into T2, same family.</summary>
