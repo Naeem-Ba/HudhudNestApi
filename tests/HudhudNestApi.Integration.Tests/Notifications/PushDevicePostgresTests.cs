@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.TestHost;
 using HudhudNestApi.Application.Notifications.Push;
 using HudhudNestApi.Domain.Notifications.Enums;
@@ -31,15 +32,39 @@ public sealed class PushDevicePostgresTests : IAsyncLifetime
     {
         public List<string> SentTo { get; } = new();
         public Dictionary<string, PushSendStatus> Answers { get; } = new();
+        public Dictionary<string, Exception> Throws { get; } = new();
 
         public Task<PushSendStatus> SendAsync(string deviceToken, PushPayload payload, CancellationToken ct = default)
         {
             lock (SentTo) SentTo.Add(deviceToken);
+            if (Throws.TryGetValue(deviceToken, out var failure)) throw failure;
             return Task.FromResult(Answers.TryGetValue(deviceToken, out var a) ? a : PushSendStatus.Sent);
         }
     }
 
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public List<string> Lines { get; } = new();
+        public ILogger CreateLogger(string categoryName) => new Capture(this);
+        public void Dispose() { }
+
+        private sealed class Capture : ILogger
+        {
+            private readonly CapturingLoggerProvider _owner;
+            public Capture(CapturingLoggerProvider owner) => _owner = owner;
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (_owner.Lines) _owner.Lines.Add(formatter(state, null)); // the rendered message, not the exception text
+            }
+        }
+    }
+
     private sealed record Session(HttpClient Client, string Access, string Refresh, Guid UserId);
+
+    private readonly CapturingLoggerProvider _logs = new();
 
     private readonly PostgresAuthTestFactory _database = new();
     private readonly ScriptedSender _sender = new();
@@ -49,11 +74,15 @@ public sealed class PushDevicePostgresTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _database.PrepareDatabaseAsync();
-        _app = _database.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        _app = _database.WithWebHostBuilder(b =>
         {
-            s.RemoveAll<IPushSender>();
-            s.AddSingleton<IPushSender>(_sender);
-        }));
+            b.ConfigureTestServices(s =>
+            {
+                s.AddLogging(logging => logging.AddProvider(_logs));
+                s.RemoveAll<IPushSender>();
+                s.AddSingleton<IPushSender>(_sender);
+            });
+        });
     }
 
     public Task DisposeAsync()
@@ -133,6 +162,63 @@ public sealed class PushDevicePostgresTests : IAsyncLifetime
         Assert.Equal(new[] { "tok-bystander" }, await BoundAsync(bystander.UserId));
         // And the next push no longer tries the dead one.
         Assert.Equal(new[] { "tok-alive" }, await DispatchAsync(phone.UserId));
+    }
+
+    [Theory(DisplayName = "One device's provider call blows up (crash or timeout): the account's other devices are still tried, nothing is deleted for it, and another account is unaffected")]
+    [InlineData("crash")]
+    [InlineData("timeout")]
+    public async Task OneDevicesFailure_DoesNotStopTheOtherDevices(string kind)
+    {
+        var email = await NewAccountAsync("i");
+        var first = await SignInAsync(email);
+        var second = await SignInAsync(email);
+        var third = await SignInAsync(email);
+        var bystander = await SignInAsync(await NewAccountAsync("j"));
+        await RegisterPush(first, "tok-first");
+        await RegisterPush(second, "tok-second");
+        await RegisterPush(third, "tok-third");
+        await RegisterPush(bystander, "tok-bystander");
+        _sender.Throws["tok-second"] = kind == "crash" ? new InvalidOperationException("provider crashed") : new TaskCanceledException("the provider call timed out");
+
+        var sent = await DispatchAsync(first.UserId);
+
+        Assert.Equal(new[] { "tok-first", "tok-second", "tok-third" }, sent.OrderBy(x => x).ToArray());
+        Assert.Equal(new[] { "tok-first", "tok-second", "tok-third" }, await BoundAsync(first.UserId)); // a crash proves nothing about the token
+        Assert.Equal(new[] { "tok-bystander" }, await DispatchAsync(bystander.UserId));
+    }
+
+    [Fact(DisplayName = "A crash on one device does not stop the removal of another device's dead token")]
+    public async Task CrashOnOneDevice_StillRemovesTheDeadOne()
+    {
+        var email = await NewAccountAsync("k");
+        var a = await SignInAsync(email);
+        var b = await SignInAsync(email);
+        var c = await SignInAsync(email);
+        await RegisterPush(a, "tok-gone");
+        await RegisterPush(b, "tok-crashes");
+        await RegisterPush(c, "tok-fine");
+        _sender.Answers["tok-gone"] = PushSendStatus.InvalidToken;
+        _sender.Throws["tok-crashes"] = new InvalidOperationException("provider crashed");
+
+        await DispatchAsync(a.UserId);
+
+        Assert.Equal(new[] { "tok-crashes", "tok-fine" }, await BoundAsync(a.UserId));
+    }
+
+    [Fact(DisplayName = "A device failure is logged without the device token (only a fingerprint)")]
+    public async Task DeviceFailure_IsLoggedWithoutTheToken()
+    {
+        const string secret = "fcm-secret-device-token-0123456789";
+        var s = await SignInAsync(await NewAccountAsync("m"));
+        await RegisterPush(s, secret);
+        _sender.Throws[secret] = new InvalidOperationException("provider crashed");
+
+        await DispatchAsync(s.UserId);
+
+        List<string> lines;
+        lock (_logs.Lines) lines = _logs.Lines.ToList();
+        Assert.Contains(lines, l => l.Contains("Push", StringComparison.Ordinal) && l.Contains("fail", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(lines, l => l.Contains(secret, StringComparison.Ordinal));
     }
 
     [Theory(DisplayName = "A transient failure or a disabled provider deletes no row, even when every device fails")]

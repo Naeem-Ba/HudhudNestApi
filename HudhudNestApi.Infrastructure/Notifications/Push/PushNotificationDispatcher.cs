@@ -56,7 +56,25 @@ public sealed class PushNotificationDispatcher : IPushNotificationDispatcher
             var dead = new List<Guid>();
             foreach (var t in tokens)
             {
-                var status = await _sender.SendAsync(t.Token, payload, ct);
+                PushSendStatus status;
+                try
+                {
+                    status = await _sender.SendAsync(t.Token, payload, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // One device's failure (a crash, a timeout of its own call) says nothing about the account's
+                    // other devices and nothing about this token: keep the row, tell the log, go on. Never the token.
+                    _logger.LogWarning(ex,
+                        "Push to one device failed, the account's other devices are still tried. RecipientId={RecipientId}, NotificationId={NotificationId}, Device={DeviceFingerprint}",
+                        recipientId, payload.NotificationId, PushTokenFingerprint.Of(t.Token));
+                    continue;
+                }
+
                 if (status == PushSendStatus.InvalidToken)
                 {
                     dead.Add(t.Id);
