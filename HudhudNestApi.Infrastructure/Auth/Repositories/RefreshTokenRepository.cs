@@ -748,6 +748,46 @@ public sealed class RefreshTokenRepository
         }
     }
 
+    public async Task<T> ExecuteCredentialChangeAsync<T>(
+        Guid userId,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken ct = default)
+    {
+        // Lock first, writes after, one transaction (InSessionLockAsync): either the credential and the end of every
+        // session are committed together, or nothing is. Without PostgreSQL (EF InMemory test host) there is no lock
+        // and no transaction to take, exactly like every other session operation here.
+        try
+        {
+            return await InSessionLockAsync(userId, () => action(ct), ct);
+        }
+        catch (Exception ex) when (IsSessionLockFailure(ex))
+        {
+            _logger.LogWarning(
+                "A credential change for user {UserId} did not get the account's session lock in time; nothing was changed.",
+                userId);
+
+            throw new SessionLockTimeoutException(
+                "The account's session lock was not available in time; the credential change was not applied.");
+        }
+    }
+
+    /// <summary>
+    /// A lock timeout (55P03) or a deadlock (40P01) anywhere inside the transaction, whether the provider raised it
+    /// directly or Entity Framework wrapped it. The transaction is rolled back by then, so nothing was applied.
+    /// </summary>
+    private static bool IsSessionLockFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string HashToken(
         string token)
     {

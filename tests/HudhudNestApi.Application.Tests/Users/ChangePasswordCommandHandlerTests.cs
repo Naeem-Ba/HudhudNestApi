@@ -826,6 +826,20 @@ It.Is<string?>(
                     It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
+        // A credential change runs its action at once (there is no database here); the lock-first transaction itself
+        // is proven on PostgreSQL in CredentialChangeSessionAtomicityPostgresTests.
+        refreshTokens
+            .Setup(
+                x => x.ExecuteCredentialChangeAsync<It.IsAnyType>(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Func<CancellationToken, Task<It.IsAnyType>>>(),
+                    It.IsAny<CancellationToken>()))
+            .Returns(
+                new InvocationFunc(
+                    invocation =>
+                        ((Delegate)invocation.Arguments[1]!)
+                            .DynamicInvoke(invocation.Arguments[2])!));
+
         return refreshTokens;
     }
 

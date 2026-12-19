@@ -280,6 +280,28 @@ public sealed class ExceptionHandlingMiddleware
                 message = ex.Message
             });
         }
+        catch (HudhudNestApi.Application.Auth.Commands.Logout.SessionLockTimeoutException ex)
+        {
+            // Another operation on the same account (refresh, sign-out, password change...) held the account's session
+            // lock longer than the lock timeout, or the lock was lost to a deadlock. The operation was rolled back as a
+            // whole: no session issued, no password or phone changed. It is a temporary condition, so 503 with a stable
+            // code, not a generic 500 that looks like a defect. No Retry-After: the server never retries by itself, and
+            // the person decides whether to try again. (Login and sign-out keep their own, richer answers in their
+            // controllers.)
+            _logger.LogWarning(
+                "Session lock not available for {Method} {Path}: {Message}",
+                context.Request.Method,
+                context.Request.Path,
+                ex.Message);
+
+            await WriteJson(context, StatusCodes.Status503ServiceUnavailable, new
+            {
+                title = "Service Unavailable",
+                status = StatusCodes.Status503ServiceUnavailable,
+                message = "The request could not be completed right now and nothing was changed. Try again.",
+                code = "SESSION_LOCK_TIMEOUT"
+            });
+        }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation

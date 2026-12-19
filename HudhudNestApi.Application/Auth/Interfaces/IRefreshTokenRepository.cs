@@ -130,4 +130,21 @@ public interface IRefreshTokenRepository
     Task<T> ExecuteInTransactionAsync<T>(
         Func<CancellationToken, Task<T>> action,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Runs a credential change (password change or reset, phone number change) so that it can never be half done:
+    /// ONE transaction that takes the account's session lock BEFORE its first write, runs <paramref name="action"/>
+    /// (the credential write AND <see cref="RevokeActiveTokensForUserAsync"/>, in this order) and commits both
+    /// together. If the lock, or a row lock the action needs, is not available in time (lock timeout or deadlock),
+    /// the whole transaction is rolled back and <see cref="HudhudNestApi.Application.Auth.Commands.Logout.SessionLockTimeoutException"/>
+    /// is thrown: nothing was changed, so the caller may be told to try again. Any other exception also rolls
+    /// everything back and propagates unchanged. A result the action RETURNS (for example "wrong current password")
+    /// is committed, so a counted failed attempt is kept.
+    /// The action must do database work only: no network call, no cache or message-bus call, no e-mail. Those
+    /// belong after this method returns, because the account's session lock is held until it does.
+    /// </summary>
+    Task<T> ExecuteCredentialChangeAsync<T>(
+        Guid userId,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken ct = default);
 }

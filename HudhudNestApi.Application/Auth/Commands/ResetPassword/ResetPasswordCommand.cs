@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Auth.Interfaces;
+using HudhudNestApi.Application.Auth.Models;
 
 namespace HudhudNestApi.Application.Auth.Commands.ResetPassword;
 
@@ -144,12 +145,50 @@ public sealed class ResetPasswordCommandHandler
             Uri.UnescapeDataString(
                 request.Token);
 
+        var changedAtUtc =
+            DateTime.UtcNow;
+
+        // One transaction, lock first (see ChangePasswordCommandHandler): the new password, the credential-change
+        // timestamp and the end of every earlier refresh token are committed together, or the reset is rolled back
+        // and the caller gets SessionLockTimeoutException (503) with the reset token still unused. Database work only
+        // inside; the stamp cache follows after the commit.
+        var reset =
+            await _refreshTokens
+                .ExecuteCredentialChangeAsync(
+                    identity.IdentityId,
+                    async innerCt =>
+                    {
+                        var resetResult =
+                            await _identity.ResetPasswordAsync(
+                                identity.IdentityId,
+                                token,
+                                request.NewPassword,
+                                innerCt);
+
+                        if (!resetResult.Succeeded)
+                        {
+                            return new ResetOutcome(resetResult, null);
+                        }
+
+                        var touch =
+                            await _identity.RecordCredentialChangeAsync(
+                                identity.IdentityId,
+                                changedAtUtc,
+                                innerCt);
+
+                        await _refreshTokens
+                            .RevokeActiveTokensForUserAsync(
+                                identity.IdentityId,
+                                changedAtUtc,
+                                request.IpAddress,
+                                innerCt);
+
+                        return new ResetOutcome(resetResult, touch);
+                    },
+                    ct);
+
         var result =
-            await _identity.ResetPasswordAsync(
-                identity.IdentityId,
-                token,
-                request.NewPassword,
-                ct);
+            reset.Password;
 
         if (!result.Succeeded)
         {
@@ -165,9 +204,22 @@ public sealed class ResetPasswordCommandHandler
                 result.ErrorCodes);
         }
 
+        var touchResult =
+            reset.Touch!;
+
+        if (!touchResult.Succeeded)
+        {
+            _logger.LogWarning(
+                "Credential change timestamp update failed for identity {IdentityId}. Errors: {Errors}",
+                identity.IdentityId,
+                string.Join(
+                    ", ",
+                    touchResult.Errors));
+        }
+
         /*
          * Preserve the previous behavior:
-         * explicitly rotate the security stamp after successful reset.
+         * explicitly rotate the security stamp after successful reset (after the commit: it also drops the cached stamp).
          */
         var securityStampResult =
             await _identity.UpdateSecurityStampAsync(
@@ -184,38 +236,16 @@ public sealed class ResetPasswordCommandHandler
                     securityStampResult.Errors));
         }
 
-        var changedAtUtc =
-            DateTime.UtcNow;
-
-        var touchResult =
-            await _identity.RecordCredentialChangeAsync(
-                identity.IdentityId,
-                changedAtUtc,
-                ct);
-
-        if (!touchResult.Succeeded)
-        {
-            _logger.LogWarning(
-                "Credential change timestamp update failed for identity {IdentityId}. Errors: {Errors}",
-                identity.IdentityId,
-                string.Join(
-                    ", ",
-                    touchResult.Errors));
-        }
-
-        await _refreshTokens
-            .RevokeActiveTokensForUserAsync(
-                identity.IdentityId,
-                changedAtUtc,
-                request.IpAddress,
-                ct);
-
         _logger.LogInformation(
             "Password reset succeeded for identity {IdentityId}.",
             identity.IdentityId);
 
         return ResetPasswordResult.Ok();
     }
+
+    private sealed record ResetOutcome(
+        IdentityOperationResult Password,
+        IdentityOperationResult? Touch);
 
     private static string NormalizeEmail(
         string email)

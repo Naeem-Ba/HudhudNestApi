@@ -1114,7 +1114,7 @@ public sealed class ResetPasswordCommandHandlerTests
         var handler =
             new ResetPasswordCommandHandler(
                 identityService.Object,
-                Mock.Of<IRefreshTokenRepository>(),
+                InlineCredentialChange().Object,
                 NullLogger<ResetPasswordCommandHandler>
                     .Instance);
 
@@ -1186,7 +1186,7 @@ public sealed class ResetPasswordCommandHandlerTests
                 IdentityOperationResult.Success());
 
         var refreshRepo =
-            new Mock<IRefreshTokenRepository>();
+            InlineCredentialChange();
 
         var handler =
             new ResetPasswordCommandHandler(
@@ -1251,4 +1251,28 @@ public sealed class ResetPasswordCommandHandlerTests
             IsDeleted: false,
             UserName: "naeem@example.com",
             SecurityStamp: "stamp");
+
+    /// <summary>
+    /// A repository whose credential change runs its action at once (no database here). The lock-first transaction is
+    /// proven on PostgreSQL in CredentialChangeSessionAtomicityPostgresTests.
+    /// </summary>
+    private static Mock<IRefreshTokenRepository> InlineCredentialChange()
+    {
+        var repository =
+            new Mock<IRefreshTokenRepository>();
+
+        repository
+            .Setup(
+                x => x.ExecuteCredentialChangeAsync<It.IsAnyType>(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Func<CancellationToken, Task<It.IsAnyType>>>(),
+                    It.IsAny<CancellationToken>()))
+            .Returns(
+                new InvocationFunc(
+                    invocation =>
+                        ((Delegate)invocation.Arguments[1]!)
+                            .DynamicInvoke(invocation.Arguments[2])!));
+
+        return repository;
+    }
 }

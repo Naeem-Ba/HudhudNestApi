@@ -280,6 +280,14 @@ internal sealed class EfInMemoryRefreshTokenRepository
         return action(ct);
     }
 
+    public Task<T> ExecuteCredentialChangeAsync<T>(
+        Guid userId,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken ct = default)
+    {
+        return action(ct);
+    }
+
     private async Task AddCoreAsync(
         Guid userId,
         string refreshToken,
