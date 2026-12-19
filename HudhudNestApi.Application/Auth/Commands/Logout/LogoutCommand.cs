@@ -47,41 +47,50 @@ public sealed partial class LogoutCommandHandler
         LogoutCommand request,
         CancellationToken ct)
     {
-        var userId = request.UserId;
-
-        if (userId is null)
-        {
-            // No usable access token. Only a live refresh token proves who is logging out; an
-            // unknown, revoked or expired one changes nothing (the controller still clears the
-            // cookie).
-            var stored =
-                await _refreshTokens.GetByRefreshTokenAsync(
-                    request.RefreshToken,
-                    ct);
-
-            if (stored is null ||
-                stored.IsRevoked ||
-                stored.ExpiresAt <= DateTime.UtcNow)
-            {
-                return;
-            }
-
-            userId = stored.UserId;
-        }
-
-        await UnbindDeviceAsync(userId.Value, request.PushToken, ct);
-
-        var revoked =
-            await _refreshTokens.RevokeUserTokenAsync(
-                userId.Value,
+        // The whole sign-in the presented token belongs to is ended (every live token of its family, also when the
+        // presented one was already rotated away), under the account's session lock so a refresh racing with this
+        // sign-out cannot leave a live token behind. Nothing else (device unbind, stamp, cache) runs under that lock.
+        var ended =
+            await _refreshTokens.RevokeSessionAsync(
+                request.UserId,
                 request.RefreshToken,
                 DateTime.UtcNow,
                 request.IpAddress,
                 ct);
 
+        if (ended.LockTimedOut)
+        {
+            throw new SessionLockTimeoutException();
+        }
+
+        // Bearer: the caller is known even when the refresh token is unknown or already dead (the stamp and the
+        // cache below must still follow an explicit sign-out). No Bearer: only a token that really ended a live
+        // session proves who is logging out; an unknown or already dead one changes nothing (the controller still
+        // clears the cookie).
+        Guid owner;
+
+        if (request.UserId is { } bearerUserId)
+        {
+            owner = bearerUserId;
+        }
+        else if (ended is { Found: true, RevokedCount: > 0, UserId: { } tokenOwner })
+        {
+            owner = tokenOwner;
+        }
+        else
+        {
+            return;
+        }
+
+        var userId = owner;
+
+        await UnbindDeviceAsync(userId, request.PushToken, ct);
+
+        var revoked = ended.RevokedCount > 0;
+
         var identity =
             await _identity.FindByIdAsync(
-                userId.Value,
+                userId,
                 ct);
 
         if (identity is not null &&
@@ -116,15 +125,27 @@ public sealed partial class LogoutCommandHandler
          * after an explicit logout operation.
          */
         await _securityStampCacheInvalidator.InvalidateAsync(
-            userId.Value,
+            userId,
             ct);
 
         if (revoked)
         {
             _logger.LogInformation(
                 "Identity {IdentityId} logged out, refresh token was revoked, and security-stamp cache was invalidated.",
-                userId.Value);
+                userId);
         }
+    }
+}
+
+/// <summary>
+/// The sign-out could not take the account's session lock in time (another session operation of the same account was
+/// still running). Nothing was changed; the controller answers 503 so the client does not report the session as ended.
+/// </summary>
+public sealed class SessionLockTimeoutException : Exception
+{
+    public SessionLockTimeoutException()
+        : base("The account's session lock was not available in time; the sign-out was not applied.")
+    {
     }
 }
 

@@ -137,6 +137,19 @@ public sealed class RefreshTokenCommandHandler
                now - revokedAt <= TimeSpan.FromSeconds(grace);
     }
 
+    /// <summary>
+    /// The sign-in a rotated token belongs to was ended on purpose (not stolen): the answer is the same "ended" answer a
+    /// signed-out token gets, and nothing else is revoked.
+    /// </summary>
+    private static RefreshTokenResult EndedFamilyAnswer(SessionFamilyState state)
+        => state == SessionFamilyState.Superseded
+            ? RefreshTokenResult.Unauthorized(
+                "This session ended because you signed in on another device.",
+                RefreshTokenErrorCodes.Superseded)
+            : RefreshTokenResult.Unauthorized(
+                "This session has ended.",
+                RefreshTokenErrorCodes.Revoked);
+
     public async Task<RefreshTokenResult> Handle(
         RefreshTokenCommand request,
         CancellationToken ct)
@@ -203,7 +216,20 @@ public sealed class RefreshTokenCommandHandler
                         }
 
                         // Rotated moments ago: the client most likely never received the answer (dropped
-                        // connection, app suspended mid-request) or two requests raced. Answer it again.
+                        // connection, app suspended mid-request) or two requests raced. Answer it again, but only
+                        // while the sign-in it belongs to is still alive: after a sign-out, a password change, an
+                        // account deletion or a session-limit eviction the answer would be a brand-new live session.
+                        var familyState =
+                            await _refreshTokens.GetFamilyStateAsync(
+                                stored,
+                                now,
+                                tokenCt);
+
+                        if (familyState != SessionFamilyState.Live)
+                        {
+                            return EndedFamilyAnswer(familyState);
+                        }
+
                         replayOfRotatedToken = true;
                     }
 
@@ -262,6 +288,18 @@ public sealed class RefreshTokenCommandHandler
                                         RefreshTokenErrorCodes.RotationConflict);
                             }
 
+                            // The same rule as above: another request rotated it, but the sign-in must still be alive.
+                            var familyState =
+                                await _refreshTokens.GetFamilyStateAsync(
+                                    stored,
+                                    now,
+                                    tokenCt);
+
+                            if (familyState != SessionFamilyState.Live)
+                            {
+                                return EndedFamilyAnswer(familyState);
+                            }
+
                             replayOfRotatedToken = true;
                         }
                     }
@@ -276,7 +314,7 @@ public sealed class RefreshTokenCommandHandler
 
                     // A refresh ends no other session: the phone refreshing must not sign the website out.
                     await _refreshTokens.AddRotatedAsync(
-                        stored.UserId,
+                        stored,
                         newRefreshToken,
                         request.IpAddress,
                         tokenCt);

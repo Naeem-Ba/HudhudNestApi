@@ -158,6 +158,115 @@ public sealed class DeadRefreshCookieCleanupPostgresTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
     }
 
+    // ─────────── R-04 implemented: the sign-out can ask the API to leave the cookie alone (clearCookie) ───────────
+
+    private async Task<HttpResponseMessage> LogoutWithAsync(Session session, object body)
+    {
+        // The browser sends the cookie and a Bearer; the body carries the optional flag.
+        return await PostAsync("/api/auth/logout", body, $"refresh_token={Uri.EscapeDataString(session.Refresh)}", null, session.Access);
+    }
+
+    private static string ConnectionString =>
+        Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION_STRING")
+        ?? Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
+        ?? throw new InvalidOperationException("A PostgreSQL test connection string is required.");
+
+    private async Task<bool> LiveAsync(string token)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM \"RefreshTokens\" WHERE \"TokenHash\" = @h AND NOT \"IsRevoked\"";
+        command.Parameters.AddWithValue("h", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token))));
+        return (long)(await command.ExecuteScalarAsync())! > 0;
+    }
+
+    [Theory(DisplayName = "R-04: clearCookie=false ends the session on the server but sends NO Set-Cookie at all; absent or true keeps deleting the cookie as before")]
+    [InlineData("absent", true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData("null", true)]
+    public async Task ClearCookieFlag_DecidesWhetherTheAnswerDeletesTheCookie(string flag, bool expectDeletion)
+    {
+        var session = await LoginAsync();
+        object body = flag switch
+        {
+            "true" => new { clearCookie = true },
+            "false" => new { clearCookie = false },
+            "null" => new { clearCookie = (bool?)null },
+            _ => new { },
+        };
+
+        using var response = await LogoutWithAsync(session, body);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        // The session is over on the server in every case: the flag only concerns the browser's cookie.
+        Assert.False(await LiveAsync(session.Refresh));
+        Assert.Equal(expectDeletion, IsDeletion(response, "refresh_token"));
+        if (!expectDeletion)
+        {
+            // Nothing in the answer can touch a cookie a newer sign-in has stored by the time the answer arrives.
+            Assert.False(response.Headers.Contains("Set-Cookie"), "no Set-Cookie of any kind may be sent when clearCookie=false");
+        }
+    }
+
+    [Theory(DisplayName = "R-04: clearCookie=false is honoured whatever token the request carried (dead, unknown, none) and never creates a Set-Cookie")]
+    [InlineData("dead")]
+    [InlineData("unknown")]
+    [InlineData("none")]
+    public async Task ClearCookieFalse_NeverSendsASetCookie_EvenForADeadOrUnknownToken(string kind)
+    {
+        var other = await LoginAsync();
+        await LogoutAsync(other);
+        string? cookie = kind switch
+        {
+            "dead" => $"refresh_token={Uri.EscapeDataString(other.Refresh)}",
+            "unknown" => "refresh_token=this-token-was-never-issued",
+            _ => null
+        };
+
+        using var response = await PostAsync("/api/auth/logout", new { clearCookie = false }, cookie, csrfHeader: null);
+
+        // The answer is the normal one for these inputs (204, or the CSRF refusal if a cookie is present without
+        // a token and without a Bearer): whichever it is, it must not carry a Set-Cookie.
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.True(response.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized,
+            $"unexpected status {(int)response.StatusCode}");
+    }
+
+    [Fact(DisplayName = "R-04: a late sign-out answer (clearCookie=false) arriving after a NEWER sign-in leaves the newer cookie and session alone; with the old default the same answer wipes it")]
+    public async Task LateLogoutAnswer_DoesNotTouchTheNewerSignInsCookie()
+    {
+        var first = await LoginAsync();
+        var logoutRequest = LogoutWithAsync(first, new { clearCookie = false });
+
+        // The browser meanwhile stored a new sign-in's cookie (modelled by a second login).
+        var newer = await LoginAsync();
+        using var lateAnswer = await logoutRequest;
+
+        Assert.Equal(HttpStatusCode.NoContent, lateAnswer.StatusCode);
+        // The browser applies the answer's headers to its jar: with no Set-Cookie there is nothing to apply.
+        Assert.False(lateAnswer.Headers.Contains("Set-Cookie"));
+        Assert.False(await LiveAsync(first.Refresh));
+        Assert.True(await LiveAsync(newer.Refresh), "the newer session must stay alive");
+
+        // The old default (field absent) is the counter-example that makes the flag necessary.
+        var third = await LoginAsync();
+        using var oldStyle = await LogoutWithAsync(third, new { });
+        Assert.True(IsDeletion(oldStyle, "refresh_token"));
+    }
+
+    [Fact(DisplayName = "R-04 compatibility: a client that never sends the flag (every released app) gets exactly the old behaviour, and a body with an unknown extra field is still accepted")]
+    public async Task OldClients_KeepWorking()
+    {
+        var session = await LoginAsync();
+        using var response = await LogoutWithAsync(session, new { refreshToken = session.Refresh, somethingNew = 1 });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.True(IsDeletion(response, "refresh_token"));
+        Assert.False(await LiveAsync(session.Refresh));
+    }
+
     // ─────────── what a browser that KEEPS the dead cookie (no deletion applied by the logout answer) runs into ───────────
 
     [Fact(DisplayName = "DEPENDENCY: a dead cookie that is still in the browser makes the anonymous login 403 CSRF_VALIDATION_FAILED unless the request carries an anti-forgery token")]

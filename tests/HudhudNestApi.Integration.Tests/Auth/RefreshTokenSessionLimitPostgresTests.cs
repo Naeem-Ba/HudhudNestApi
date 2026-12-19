@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,10 +76,11 @@ public sealed class RefreshTokenSessionLimitPostgresTests : IAsyncLifetime
         var userId = Guid.NewGuid();
 
         await repository.AddAsync(userId, "first-sign-in-token", "198.51.100.1");
+        var first = (await repository.GetByRefreshTokenAsync("first-sign-in-token"))!;
 
         for (var replay = 0; replay < 10; replay++)
         {
-            await repository.AddRotatedAsync(userId, $"sibling-token-{replay}", "198.51.100.1");
+            await repository.AddRotatedAsync(first, $"sibling-token-{replay}", "198.51.100.1");
         }
 
         var now = DateTime.UtcNow;
@@ -140,7 +141,7 @@ public sealed class RefreshTokenSessionLimitPostgresTests : IAsyncLifetime
                         stored.Id, DateTime.UtcNow, "198.51.100.1", $"sibling-{caller}", ct);
                 }
 
-                await repository.AddRotatedAsync(userId, $"sibling-{caller}", "198.51.100.1", ct);
+                await repository.AddRotatedAsync(stored!, $"sibling-{caller}", "198.51.100.1", ct);
                 return true;
             });
         }

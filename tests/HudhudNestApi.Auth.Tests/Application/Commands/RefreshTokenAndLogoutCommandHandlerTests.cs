@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Logging.Abstractions;
 using HudhudNestApi.Application.Auth.Commands.Logout;
 using HudhudNestApi.Application.Auth.Commands.RefreshToken;
 using HudhudNestApi.Application.Auth.Models;
@@ -63,7 +63,7 @@ public sealed class RefreshTokenCommandHandlerTests
 
         refreshTokens
             .Setup(x => x.AddRotatedAsync(
-                userId,
+                It.IsAny<RefreshTokenRecord>(),
                 NewRefreshToken,
                 IpAddress,
                 It.IsAny<CancellationToken>()))
@@ -150,7 +150,7 @@ public sealed class RefreshTokenCommandHandlerTests
             Times.Once);
 
         refreshTokens.Verify(x => x.AddRotatedAsync(
-            userId,
+                It.IsAny<RefreshTokenRecord>(),
             NewRefreshToken,
             IpAddress,
             It.IsAny<CancellationToken>()),
@@ -617,13 +617,12 @@ public sealed class LogoutCommandHandlerTests
                 IsRevoked: false));
 
         refreshTokens
-            .Setup(x => x.RevokeUserTokenAsync(
-                userId,
+            .Setup(x => x.RevokeSessionAsync((Guid?)null,
                 "refresh-token",
                 It.IsAny<DateTime>(),
                 It.IsAny<string?>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .ReturnsAsync(new SessionRevocationResult(Found: true, UserId: userId, RevokedCount: 1));
 
         var identityService =
             new Mock<ILogoutIdentityService>();
@@ -668,8 +667,8 @@ public sealed class LogoutCommandHandlerTests
                 IpAddress: "198.51.100.20"),
             CancellationToken.None);
 
-        refreshTokens.Verify(x => x.RevokeUserTokenAsync(
-            userId,
+        refreshTokens.Verify(x => x.RevokeSessionAsync(
+            (Guid?)null, // no Bearer: asked without an expected owner; the repository reports whose session it ended
             "refresh-token",
             It.IsAny<DateTime>(),
             "198.51.100.20",
@@ -707,11 +706,17 @@ public sealed class LogoutCommandHandlerTests
             _ => null
         };
 
+        // What the repository answers for such a token: nothing live was ended ('unknown' is not even found).
         refreshTokens
-            .Setup(x => x.GetByRefreshTokenAsync(
+            .Setup(x => x.RevokeSessionAsync(
+                It.IsAny<Guid?>(),
                 "refresh-token",
+                It.IsAny<DateTime>(),
+                It.IsAny<string?>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
+            .ReturnsAsync(stored is null
+                ? new SessionRevocationResult(Found: false, UserId: null, RevokedCount: 0)
+                : new SessionRevocationResult(Found: true, UserId: stored.UserId, RevokedCount: 0));
 
         var identityService =
             new Mock<ILogoutIdentityService>();
@@ -733,13 +738,15 @@ public sealed class LogoutCommandHandlerTests
                 RefreshToken: "refresh-token"),
             CancellationToken.None);
 
-        refreshTokens.Verify(x => x.RevokeUserTokenAsync(
-            It.IsAny<Guid>(),
-            It.IsAny<string>(),
+        // The sign-out is delegated to the repository (it decides under the session lock); a dead or unknown token
+        // changes nothing around it: no stamp, no cache, no device.
+        refreshTokens.Verify(x => x.RevokeSessionAsync(
+            null,
+            "refresh-token",
             It.IsAny<DateTime>(),
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()),
-            Times.Never);
+            Times.Once);
 
         identityService.Verify(x => x.UpdateSecurityStampAsync(
             It.IsAny<Guid>(),
@@ -765,13 +772,12 @@ public sealed class LogoutCommandHandlerTests
             new Mock<IRefreshTokenRepository>();
 
         refreshTokens
-            .Setup(x => x.RevokeUserTokenAsync(
-                userId,
+            .Setup(x => x.RevokeSessionAsync(userId,
                 "refresh-token",
                 It.IsAny<DateTime>(),
                 "198.51.100.20",
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .ReturnsAsync(new SessionRevocationResult(Found: false, UserId: null, RevokedCount: 0));
 
         var identityService =
             new Mock<ILogoutIdentityService>();
@@ -806,7 +812,7 @@ public sealed class LogoutCommandHandlerTests
                 "198.51.100.20"),
             CancellationToken.None);
 
-        refreshTokens.Verify(x => x.RevokeUserTokenAsync(
+        refreshTokens.Verify(x => x.RevokeSessionAsync(
             userId,
             "refresh-token",
             It.IsAny<DateTime>(),
@@ -830,8 +836,8 @@ public sealed class LogoutCommandHandlerTests
     {
         var refreshTokens = new Mock<IRefreshTokenRepository>();
         refreshTokens
-            .Setup(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Setup(x => x.RevokeSessionAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionRevocationResult(Found: true, UserId: userId, RevokedCount: 1));
 
         var identityService = new Mock<ILogoutIdentityService>();
         identityService
@@ -861,7 +867,7 @@ public sealed class LogoutCommandHandlerTests
 
         devices.Verify(x => x.UnregisterAsync(userId, "fcm-device-1", It.IsAny<CancellationToken>()), Times.Once);
         devices.Verify(x => x.RemoveAllForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        tokens.Verify(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        tokens.Verify(x => x.RevokeSessionAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact(DisplayName = "Logout without a push token touches no device row")]
@@ -886,7 +892,7 @@ public sealed class LogoutCommandHandlerTests
 
         await handler.Handle(new LogoutCommand(userId, "refresh-token", null, "fcm-device-1"), CancellationToken.None);
 
-        tokens.Verify(x => x.RevokeUserTokenAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        tokens.Verify(x => x.RevokeSessionAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact(DisplayName = "A repeated logout is safe and unbinds idempotently")]
@@ -902,13 +908,34 @@ public sealed class LogoutCommandHandlerTests
         devices.Verify(x => x.UnregisterAsync(userId, "fcm-device-1", It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Fact(DisplayName = "A sign-out that could not get the session lock in time throws SessionLockTimeoutException and changes nothing around it (no device unbind, no stamp, no cache)")]
+    public async Task LockTimeout_Throws_AndDoesNothingElse()
+    {
+        var userId = Guid.NewGuid();
+        var refreshTokens = new Mock<IRefreshTokenRepository>();
+        refreshTokens
+            .Setup(x => x.RevokeSessionAsync(userId, "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionRevocationResult(Found: true, UserId: userId, RevokedCount: 0, LockTimedOut: true));
+        var identity = new Mock<ILogoutIdentityService>();
+        var cache = new Mock<IUserSecurityStampCacheInvalidator>();
+        var devices = new Mock<IDeviceTokenService>();
+        var handler = new LogoutCommandHandler(refreshTokens.Object, identity.Object, cache.Object, devices.Object, NullLogger<LogoutCommandHandler>.Instance);
+
+        await Assert.ThrowsAsync<SessionLockTimeoutException>(() =>
+            handler.Handle(new LogoutCommand(userId, "refresh-token", null, "fcm-device-1"), CancellationToken.None));
+
+        devices.Verify(x => x.UnregisterAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        identity.Verify(x => x.UpdateSecurityStampAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        cache.Verify(x => x.InvalidateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact(DisplayName = "An anonymous logout with a dead refresh token unbinds no device")]
     public async Task AnonymousLogout_DeadToken_UnbindsNothing()
     {
         var refreshTokens = new Mock<IRefreshTokenRepository>();
         refreshTokens
-            .Setup(x => x.GetByRefreshTokenAsync("refresh-token", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RefreshTokenRecord(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddDays(1), IsRevoked: true));
+            .Setup(x => x.RevokeSessionAsync(It.IsAny<Guid?>(), "refresh-token", It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionRevocationResult(Found: true, UserId: Guid.NewGuid(), RevokedCount: 0));
         var devices = new Mock<IDeviceTokenService>();
         var handler = new LogoutCommandHandler(
             refreshTokens.Object,

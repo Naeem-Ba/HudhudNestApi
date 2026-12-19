@@ -17,12 +17,9 @@ namespace HudhudNestApi.Integration.Tests.Auth;
 /// <summary>
 /// Refresh-token rotation against sign-out on a real PostgreSQL (R-02 and the server side of R-04 of the logout audit).
 ///
-/// Two kinds of test live here, and the names say which:
-/// - plain tests state behaviour that is correct today and must stay correct;
-/// - "KNOWN DEFECT" tests pin what the server does TODAY where that is wrong. They pass on the current code on purpose, so
-///   the defect is reproducible and cannot be forgotten; the day the server is fixed (a decision that needs a design, see
-///   the audit report) they fail and must be turned into the correct expectation (the comment above each one says what).
-///   They are not skipped, not weakened and not hidden.
+/// R-02 is fixed (RefreshTokens.FamilyId, one account-wide session lock for refresh, sign-out and every mass revocation):
+/// the three tests that used to be "KNOWN DEFECT" pins (R-02a/b/c) passed while the defect existed and failed the day the fix
+/// landed; they are now the correct expectation. Nothing here is skipped or weakened.
 ///
 /// Everything is synthetic: a seeded throw-away account, no real token, no network.
 /// </summary>
@@ -170,7 +167,7 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
         Assert.InRange(await LiveCountAsync(), 1, 5); // Jwt:MaxActiveSessions default
     }
 
-    [Fact(DisplayName = "Refreshing and signing out at the same time never fails with a server error, and every outcome is a defined one")]
+    [Fact(DisplayName = "Refreshing and signing out at the same time never fails with a server error and never leaves a live token")]
     public async Task RefreshDuringLogout_NeverAServerError()
     {
         var survivors = 0;
@@ -188,16 +185,16 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
             if (refreshed.Status == HttpStatusCode.OK && await IsLiveAsync(refreshed.Session!.Refresh)) survivors++;
         }
 
-        // Not asserted: whether the refresh won the race. When it did, the rotated token outlives the sign-out
-        // (see the KNOWN DEFECT below); the count is printed so the race is visible in the test log.
+        // Whichever of the two won the account's session lock, no live token of the signed-out sign-in is left (R-02:
+        // before the family was ended as a whole, a refresh that won left a live rotated token in every round).
         _output.WriteLine($"refresh-vs-logout: {survivors} of {rounds} rounds left a live rotated token after the sign-out");
+        Assert.Equal(0, survivors);
     }
 
-    // ───────────────────────────── KNOWN DEFECTS (pinned, see the class comment) ─────────────────────────────
+    // ───────────────────────────── R-02 (were KNOWN DEFECT tests; turned into the correct expectation by the family fix) ─────────────────────────────
 
-    // Correct expectation once fixed: the rotated token T2 is NOT live after a sign-out that presented T1, and refreshing T2 is 401.
-    [Fact(DisplayName = "KNOWN DEFECT R-02a: sign-out with the token that was already rotated leaves the rotated token alive")]
-    public async Task KnownDefect_LogoutWithTheRotatedAwayToken_LeavesTheNewTokenAlive()
+    [Fact(DisplayName = "R-02a: sign-out with the token that was already rotated ends the token it was rotated into")]
+    public async Task LogoutWithTheRotatedAwayToken_EndsTheNewTokenToo()
     {
         var first = await LoginAsync();
         var second = (await RefreshAsync(first.Refresh)).Session!; // T1 -> T2
@@ -206,13 +203,13 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
         // The page still holds T1 (the refresh answer had not reached it) and signs out with it.
         Assert.Equal(HttpStatusCode.NoContent, (await LogoutAsync(first.Refresh, second.Access)).StatusCode);
 
-        Assert.True(await IsLiveAsync(second.Refresh), "today the session derived from T1 survives its sign-out");
-        Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(second.Refresh)).Status);
+        Assert.False(await IsLiveAsync(second.Refresh), "the session derived from T1 must not survive its sign-out");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(second.Refresh)).Status);
+        Assert.Equal(0, await LiveCountAsync());
     }
 
-    // Correct expectation once fixed: replaying T1 after the sign-out is refused (401) and no live token remains.
-    [Fact(DisplayName = "KNOWN DEFECT R-02b: inside the grace window a token rotated before sign-out can mint a new live session after it")]
-    public async Task KnownDefect_ReplayInsideGraceAfterLogout_ResurrectsTheSession()
+    [Fact(DisplayName = "R-02b: inside the grace window a token rotated before sign-out cannot mint a new live session after it")]
+    public async Task ReplayInsideGraceAfterLogout_DoesNotResurrectTheSession()
     {
         var first = await LoginAsync();
         var second = (await RefreshAsync(first.Refresh)).Session!; // T1 -> T2
@@ -221,13 +218,13 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
 
         var replay = await RefreshAsync(first.Refresh); // an old tab / a retry of the lost refresh answer
 
-        Assert.Equal(HttpStatusCode.OK, replay.Status);
-        Assert.True(await IsLiveAsync(replay.Session!.Refresh), "today a live session exists after the user signed out");
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.Status);
+        Assert.Equal("REFRESH_TOKEN_REVOKED", replay.Code); // an ended session, not theft
+        Assert.Equal(0, await LiveCountAsync());
     }
 
-    // Correct expectation once fixed: logging out one token of a family ends its siblings too.
-    [Fact(DisplayName = "KNOWN DEFECT R-02c: sign-out of one of two sibling tokens minted by concurrent refreshes leaves the other alive")]
-    public async Task KnownDefect_SiblingTokensOfOneRefresh_SurviveEachOthersLogout()
+    [Fact(DisplayName = "R-02c: sign-out of one of two sibling tokens minted by concurrent refreshes ends the other too")]
+    public async Task SiblingTokensOfOneRefresh_AreEndedTogether()
     {
         var first = await LoginAsync();
         var results = await Task.WhenAll(RefreshAsync(first.Refresh), RefreshAsync(first.Refresh));
@@ -237,7 +234,8 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await LogoutAsync(a.Refresh, a.Access)).StatusCode);
 
         Assert.False(await IsLiveAsync(a.Refresh));
-        Assert.True(await IsLiveAsync(b.Refresh), "today the sibling token (same sign-in, same device) stays live");
+        Assert.False(await IsLiveAsync(b.Refresh), "the sibling token (same sign-in, same device) is ended with it");
+        Assert.Equal(0, await LiveCountAsync());
     }
 
     // By design today (reuse of a rotated token after the grace window is treated as theft and ends every session of the
@@ -260,7 +258,7 @@ public sealed class RefreshFamilyLogoutPostgresTests : IAsyncLifetime
 
     // ───────────────────────────── R-04, server side: what a sign-out answer does to the browser's cookie ─────────────────────────────
 
-    [Theory(DisplayName = "R-04 (server): every sign-out answer deletes the browser's refresh cookie, whatever token it carried, even none or a dead one")]
+    [Theory(DisplayName = "R-04 (server): a sign-out WITHOUT the clearCookie flag (every released app) deletes the browser's refresh cookie, whatever token it carried, even none or a dead one")]
     [InlineData("current")]
     [InlineData("dead")]
     [InlineData("unknown")]

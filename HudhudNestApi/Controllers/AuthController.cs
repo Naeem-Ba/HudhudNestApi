@@ -358,17 +358,36 @@ public sealed class AuthController : ControllerBase
 
         if (refreshToken is not null)
         {
-            await _sender.Send(new LogoutCommand(
-                UserId: userId,
-                RefreshToken: refreshToken,
-                IpAddress: GetClientIp(),
-                PushToken: dto?.PushToken), ct);
+            try
+            {
+                await _sender.Send(new LogoutCommand(
+                    UserId: userId,
+                    RefreshToken: refreshToken,
+                    IpAddress: GetClientIp(),
+                    PushToken: dto?.PushToken), ct);
+            }
+            catch (SessionLockTimeoutException)
+            {
+                // Nothing was changed: the session is still alive on the server. Say so (the client reports "not
+                // confirmed" and may try again) and leave the cookie alone, it still identifies the live session.
+                return StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    new { code = "LOGOUT_NOT_CONFIRMED", message = "The sign-out could not be completed right now. Try again." });
+            }
         }
 
-        // Clear unconditionally: an already-expired/missing cookie costs nothing to clear
+        // Clear unconditionally by default: an already-expired/missing cookie costs nothing to clear
         // again, and the browser's session must not keep offering a token client-side has
         // no way to inspect or know is now meaningless.
-        RefreshTokenCookie.Clear(Response);
+        //
+        // clearCookie: false (sent by newer clients only) leaves the cookie alone. The answer to an old sign-out can
+        // arrive after the browser already holds the cookie of a NEWER sign-in, and a deletion sent now would wipe it.
+        // Those clients sign in again with their own anti-forgery token, so a dead cookie left behind does not block
+        // them. A client that does not send the field (every released app and web version) keeps the deletion.
+        if (dto?.ClearCookie != false)
+        {
+            RefreshTokenCookie.Clear(Response);
+        }
 
         return NoContent();
     }
@@ -519,7 +538,10 @@ public sealed record AppleLoginRequest(
 public sealed record RefreshRequest(
     string? RefreshToken = null,
     // Logout only: the app's push token, unbound together with the session. Ignored by refresh.
-    string? PushToken = null);
+    string? PushToken = null,
+    // Logout only: false = do not send the Set-Cookie that deletes the refresh cookie. Absent or true = delete (the
+    // behaviour of every client released before this field existed). Ignored by refresh.
+    bool? ClearCookie = null);
 
 public sealed record ForgotPasswordRequest(
     string Email,
