@@ -4,6 +4,7 @@ using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Infrastructure.Identity.Entities;
+using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Identity.Services;
 
@@ -13,8 +14,10 @@ public sealed class IdentityCredentialService
     private readonly IPhoneNumberLookupHasher _phoneLookupHasher;
     private readonly IPhoneNumberNormalizer _phoneNumberNormalizer;
     private readonly IUserSecurityStampCacheInvalidator _stampCache;
+    private readonly AppDbContext _db;
 
     public IdentityCredentialService(
+        AppDbContext db,
         UserManager<ApplicationUser> users,
         IPhoneNumberLookupHasher phoneLookupHasher,
         IPhoneNumberNormalizer phoneNumberNormalizer,
@@ -24,6 +27,7 @@ public sealed class IdentityCredentialService
         _phoneLookupHasher = phoneLookupHasher;
         _phoneNumberNormalizer = phoneNumberNormalizer;
         _stampCache = stampCache;
+        _db = db;
     }
 
     public async Task<IdentityOperationResult> ConfirmPhoneNumberAsync(
@@ -61,7 +65,7 @@ public sealed class IdentityCredentialService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
-        var user = await Load(id, ct);
+        var user = await LoadFreshAsync(id, ct);
         var result = Result(await _users.ResetPasswordAsync(user, token, password));
         if (!result.Succeeded)
         {
@@ -81,7 +85,7 @@ public sealed class IdentityCredentialService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(currentPassword);
         ArgumentException.ThrowIfNullOrWhiteSpace(newPassword);
-        var user = await Load(id, ct);
+        var user = await LoadFreshAsync(id, ct);
 
         // UserManager.ChangePasswordAsync verifies the current password without ever touching the
         // access-failure counter, and the endpoint has no rate-limit policy: a stolen access token
@@ -109,7 +113,7 @@ public sealed class IdentityCredentialService
     public async Task<IdentityOperationResult> RecordCredentialChangeAsync(
         Guid id, DateTime changedAtUtc, CancellationToken ct)
     {
-        var user = await Load(id, ct);
+        var user = await LoadFreshAsync(id, ct);
         user.UpdatedAt = changedAtUtc;
         return Result(await _users.UpdateAsync(user));
     }
@@ -300,6 +304,26 @@ public sealed class IdentityCredentialService
 
     private Task<ApplicationUser> Load(Guid id, CancellationToken ct) =>
         IdentityAdapterMapping.RequireAsync(_users, id, ct);
+
+    /// <summary>
+    /// The user as the database holds it NOW. UserManager.FindByIdAsync answers from the change tracker when the request
+    /// already tracked this user (the authentication of the request does), without asking the database again, so a user
+    /// read before the account's session lock was taken is not re-read after it: the password it holds, the stamp it
+    /// holds and the concurrency token it holds may all be older than a sign-in, sign-out or password change that
+    /// committed while this request waited for the lock. The credential operations that run under that lock call this
+    /// instead of <see cref="Load"/>, so "lock first, read after" is true for the data as well (finding F-10).
+    /// </summary>
+    private async Task<ApplicationUser> LoadFreshAsync(Guid id, CancellationToken ct)
+    {
+        var user = await Load(id, ct);
+        var entry = _db.Entry(user);
+        if (entry.State == EntityState.Unchanged)
+        {
+            await entry.ReloadAsync(ct);
+        }
+
+        return user;
+    }
 
     private static IdentityOperationResult Result(IdentityResult result) =>
         IdentityAdapterMapping.Result(result);
