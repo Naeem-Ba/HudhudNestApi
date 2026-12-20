@@ -62,5 +62,21 @@ class ReleaseSourcePolicyTests(unittest.TestCase):
         self.assertGreaterEqual(len(failures), 4)
 
 
+class GateRepositoryTests(unittest.TestCase):
+    def test_default_is_the_repository_the_release_runs_in(self):
+        for override in ("", "   "):
+            with self.subTest(override=override):
+                self.assertEqual(policy.gate_repository("hudhudnest/HudhudNestApi", override), "hudhudnest/HudhudNestApi")
+
+    def test_override_selects_the_source_repository(self):
+        self.assertEqual(policy.gate_repository("hudhudnest/HudhudNestApi", " Naeem-Ba/HudhudNestApi "),
+                         "Naeem-Ba/HudhudNestApi")
+
+    def test_malformed_override_is_refused_not_ignored(self):
+        for override in ("Naeem-Ba", "a/b/c", "../x", "a/b?x=1", "a b/c", "a/b;rm", "/b", "a/", "a/..", "a/."):
+            with self.subTest(override=override):
+                self.assertIsNone(policy.gate_repository("hudhudnest/HudhudNestApi", override))
+
+
 if __name__ == "__main__":
     unittest.main()
