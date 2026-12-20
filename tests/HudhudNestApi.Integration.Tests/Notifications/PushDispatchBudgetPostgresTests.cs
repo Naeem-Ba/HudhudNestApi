@@ -176,18 +176,21 @@ public sealed class PushDispatchBudgetPostgresTests : IAsyncLifetime
     {
         await using var scope = _app.Services.CreateAsyncScope();
         var watch = Stopwatch.StartNew();
-        // The guard cancels the DISPATCH (like a caller would), so nothing is left running when it fires.
+        // The guard cancels the DISPATCH (like a caller would). A sender that ignores its token never returns, so the
+        // test does not await the dispatch alone: it races it against the guard delay and fails when the guard wins.
         using var guard = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        guard.CancelAfter(HungGuard);
-        try
+        var dispatch = scope.ServiceProvider.GetRequiredService<IPushNotificationDispatcher>().DispatchAsync(userId,
+            new PushPayload("t", "b", NotificationType.NewMessage, Guid.NewGuid(), null, null), guard.Token);
+        var finished = await Task.WhenAny(dispatch, Task.Delay(HungGuard, ct));
+        if (finished != dispatch && !ct.IsCancellationRequested)
         {
-            await scope.ServiceProvider.GetRequiredService<IPushNotificationDispatcher>().DispatchAsync(userId,
-                new PushPayload("t", "b", NotificationType.NewMessage, Guid.NewGuid(), null, null), guard.Token);
-        }
-        catch (OperationCanceledException) when (guard.IsCancellationRequested && !ct.IsCancellationRequested)
-        {
+            guard.Cancel();
+            _sender.ReleaseHungCalls();
+            try { await dispatch.WaitAsync(TimeSpan.FromSeconds(5)); } catch { /* only cleaning up */ }
             Assert.Fail($"the dispatch was still running after {HungGuard.TotalSeconds:F0} s although the budget is 1 s: the send budget does not end a device that waits for ever");
         }
+
+        await dispatch;
 
         return watch.Elapsed;
     }
