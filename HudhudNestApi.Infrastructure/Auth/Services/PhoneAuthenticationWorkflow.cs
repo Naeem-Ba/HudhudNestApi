@@ -345,9 +345,16 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         user.LastLoginAt = _clock.GetUtcNow().UtcDateTime;
         // Bookkeeping only: a sign-in from another device at the same instant must not fail this one.
         await BestEffortUserUpdate.UpdateAsync(_users, _db, user);
-        await _audit.LogAsync(user.Id, AuditActions.PhoneLoginSucceeded, ipAddress,
-            newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
-        return await IssueSessionAsync(user, ipAddress, ct);
+        // "Succeeded" is written only once the session is stored: a lock timeout (503) or a credential change that won the
+        // race leaves no session, so it must not leave a "succeeded" audit row either.
+        var session = await IssueSessionAsync(user, ipAddress, ct);
+        if (session.Succeeded)
+        {
+            await _audit.LogAsync(user.Id, AuditActions.PhoneLoginSucceeded, ipAddress,
+                newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
+        }
+
+        return session;
     }
 
     public async Task<PhoneWorkflowResult> VerifyPasswordResetAsync(Guid challengeId, string code,

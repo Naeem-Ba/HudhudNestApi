@@ -164,6 +164,38 @@ public sealed class PhoneCredentialChangeAtomicityPostgresTests : IClassFixture<
         Assert.NotEqual(before.PhoneNumber, (await UserStateAsync(account.UserId)).PhoneNumber);
     }
 
+    private static async Task<long> ScalarAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    [Fact(DisplayName = "P5 (F-2/F-3): phone password sign-in, lock held past the timeout: 503 SESSION_LOCK_TIMEOUT, no cookie, no session row, NO 'PhoneLoginSucceeded' audit row; the retry after the release succeeds and is audited")]
+    public async Task P5_PhoneLogin_LockTimeout_LeavesNoSession_AndNoSuccessAudit()
+    {
+        var account = await RegisterAsync();
+        var rowsBefore = await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{account.UserId}'""");
+        var auditBefore = await ScalarAsync($"""SELECT count(*) FROM "AuditLogs" WHERE "UserId" = '{account.UserId}' AND "Action" = 'PhoneLoginSucceeded'""");
+
+        var holder = await SessionLockHolder.AcquireAsync(ConnectionString, account.UserId);
+        var timedOut = await Post("/api/auth/phone/login", new { phoneNumber = account.Phone, password = Password });
+        await holder.CommitAsync();
+        await holder.DisposeAsync();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, timedOut.Status);
+        Assert.Equal("SESSION_LOCK_TIMEOUT", timedOut.Str("code") ?? timedOut.Str("errorCode"));
+        Assert.True(string.IsNullOrEmpty(timedOut.RefreshCookie), "a refused sign-in must not set the refresh cookie");
+        Assert.Equal(rowsBefore, await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{account.UserId}'"""));
+        Assert.Equal(auditBefore, await ScalarAsync($"""SELECT count(*) FROM "AuditLogs" WHERE "UserId" = '{account.UserId}' AND "Action" = 'PhoneLoginSucceeded'"""));
+
+        var retry = await Post("/api/auth/phone/login", new { phoneNumber = account.Phone, password = Password });
+        Assert.Equal(HttpStatusCode.OK, retry.Status);
+        Assert.False(string.IsNullOrEmpty(retry.RefreshCookie));
+        Assert.Equal(auditBefore + 1, await ScalarAsync($"""SELECT count(*) FROM "AuditLogs" WHERE "UserId" = '{account.UserId}' AND "Action" = 'PhoneLoginSucceeded'"""));
+    }
+
     private static async Task<IDisposable> HoldRowLockOnTokensAsync(Guid userId)
     {
         var connection = new NpgsqlConnection(ConnectionString);
