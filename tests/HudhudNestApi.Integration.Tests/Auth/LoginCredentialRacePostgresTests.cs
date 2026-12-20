@@ -155,10 +155,10 @@ public sealed class LoginCredentialRacePostgresTests : SessionFamilyPostgresTest
         _gate.Release(); // the login proceeds to store its session and queues on the lock held by the holder
         await holder.WaitForWaiterAsync(ConnectionString);
 
-        var change = ChangePasswordAsync(existing.Access); // writes the hash + stamp at once, then queues for the revoke
+        var change = ChangePasswordAsync(existing.Access); // since F-1 it queues for the session lock BEFORE it writes anything
         await holder.WaitForWaiterAsync(ConnectionString, atLeast: 2);
 
-        // The password (and stamp) are already committed; the login's transaction runs next or after the revoke.
+        // The login queued first and stores its session; the change then writes the password and ends every session.
         await holder.CommitAsync();
         using var changed = await change;
         using var response = await login;
@@ -401,8 +401,8 @@ public sealed class LoginCredentialRacePostgresTests : SessionFamilyPostgresTest
         Assert.Equal(0, await LiveCountAsync());
     }
 
-    [Fact(DisplayName = "D: phone sign-in whose password check happened before a password change, and whose session store waits for the lock, is rejected (no session, no cookie)")]
-    public async Task D3_PhoneLogin_PasswordChangedWhileItWaitsForTheLock_IsRejected()
+    [Fact(DisplayName = "D: phone sign-in that waits for the session lock while a password change queues behind it: whatever the order, no live session survives the change")]
+    public async Task D3_PhoneLogin_PasswordChangedWhileItWaitsForTheLock_LeavesNoLiveSession()
     {
         var phone = "+9639" + Random.Shared.NextInt64(10000000, 99999999);
         var email = $"ph{Guid.NewGuid():N}@test.local";
@@ -422,17 +422,19 @@ public sealed class LoginCredentialRacePostgresTests : SessionFamilyPostgresTest
         var login = Client.PostAsJsonAsync("/api/auth/phone/login", new { phoneNumber = phone, password = Password });
         await holder.WaitForWaiterAsync(ConnectionString); // the password was verified (outside any lock); the session store waits
 
-        var change = ChangePasswordAsync(bearer); // hash + stamp commit at once, then it queues behind the login for the revoke
+        // Since F-1 the password change takes the SAME lock before it writes anything (the hash used to commit first and the
+        // change then queued for the revoke). Both now wait on the lock; the sign-in queued first, so it stores its session
+        // against the old password and the change, running second, ends it together with every other session.
+        // (The R-02g gate itself, "credentials changed after the password check", is pinned by D1/D2 and the other scenarios.)
+        var change = ChangePasswordAsync(bearer);
         await holder.WaitForWaiterAsync(ConnectionString, atLeast: 2);
-        var tokensBefore = await CountAsync("RefreshTokens", $"\"UserId\" = '{userId}'");
         await holder.CommitAsync();
         using var changed = await change;
         using var response = await login;
 
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.False(SetsAnyCookie(response));
-        Assert.Equal(tokensBefore, await CountAsync("RefreshTokens", $"\"UserId\" = '{userId}'"));
+        // Either the sign-in was refused (credentials already changed) or it was answered and its session was ended by the
+        // change: the one forbidden end state is a live session that survived a committed password change.
         Assert.Equal(0, await CountAsync("RefreshTokens", $"\"UserId\" = '{userId}' AND NOT \"IsRevoked\""));
     }
 
