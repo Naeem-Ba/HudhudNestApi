@@ -28,8 +28,8 @@ FROM (
     CASE
       WHEN :'race_kind' = 'refresh' THEN
         (SELECT count(*) FROM target_users) = 1
-        AND (SELECT count(*) FROM "RefreshTokens" WHERE "UserId" IN (SELECT "Id" FROM target_users)
-          AND NOT "IsRevoked" AND "ExpiresAt" > now()) <= 5 -- Jwt:MaxActiveSessions; replay grace may mint sibling sessions
+        AND (SELECT count(DISTINCT COALESCE("FamilyId", "Id")) FROM "RefreshTokens" WHERE "UserId" IN (SELECT "Id" FROM target_users)
+          AND NOT "IsRevoked" AND "ExpiresAt" > now()) <= 5 -- Jwt:MaxActiveSessions counts sessions (family), not tokens; replay grace mints sibling tokens of one session
       WHEN :'race_kind' = 'otp-invalid' THEN
         (SELECT count(*) FROM target_users) = 0
         AND (SELECT count(*) FROM target_otp WHERE "ConsumedAtUtc" IS NOT NULL) = 0
