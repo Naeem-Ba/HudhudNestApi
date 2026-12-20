@@ -42,8 +42,8 @@ public sealed class UnconfirmedEmailLoginTests
             .Setup(x => x.IsLockedOutAsync(UserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
         identity
-            .Setup(x => x.VerifyPasswordWithLockoutAsync(UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(password);
+            .Setup(x => x.VerifyPasswordForSessionAsync(UserId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PasswordVerification(password, "stamp"));
 
         var sessions = new Mock<IAuthenticationSessionIssuer>();
         var sender = new Mock<ISender>();

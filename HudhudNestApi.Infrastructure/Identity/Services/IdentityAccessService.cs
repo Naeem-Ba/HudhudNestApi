@@ -74,6 +74,18 @@ public sealed class IdentityAccessService
     public async Task<LoginPasswordVerificationResult> VerifyPasswordWithLockoutAsync(
         Guid id,
         string password,
+        CancellationToken ct) =>
+        (await VerifyPasswordForSessionAsync(id, password, ct)).Result;
+
+    /// <summary>
+    /// <see cref="VerifyPasswordWithLockoutAsync"/> plus the security stamp and the credential version of the row that
+    /// was checked. Both are read from the same entity AFTER the check: <c>CheckPasswordAsync</c> may upgrade an old
+    /// hash (which also rotates the stamp), so values read before the check would never match the stored ones for such
+    /// accounts.
+    /// </summary>
+    public async Task<PasswordVerification> VerifyPasswordForSessionAsync(
+        Guid id,
+        string password,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
@@ -82,13 +94,16 @@ public sealed class IdentityAccessService
         // Check if account is already locked
         if (await _users.IsLockedOutAsync(user))
         {
-            return LoginPasswordVerificationResult.LockedOut;
+            return new(LoginPasswordVerificationResult.LockedOut, null);
         }
 
         var isPasswordValid = await _users.CheckPasswordAsync(user, password);
 
         if (isPasswordValid)
         {
+            var stamp = user.SecurityStamp;
+            var credentialVersion = CredentialVersion.Of(user.PasswordHash);
+
             // Reset failed attempts on successful password verification
             if (user.AccessFailedCount > 0)
             {
@@ -98,7 +113,8 @@ public sealed class IdentityAccessService
                     BestEffortUserUpdate.DiscardPendingChange(_db, user);
                 }
             }
-            return LoginPasswordVerificationResult.Success;
+
+            return new(LoginPasswordVerificationResult.Success, stamp, credentialVersion);
         }
 
         // Increment failed attempt counter
@@ -107,10 +123,10 @@ public sealed class IdentityAccessService
         {
             BestEffortUserUpdate.DiscardPendingChange(_db, user);
             // Log but don't fail the password check; the count update failed but we should still reject
-            return LoginPasswordVerificationResult.InvalidPassword;
+            return new(LoginPasswordVerificationResult.InvalidPassword, null);
         }
 
-        return LoginPasswordVerificationResult.InvalidPassword;
+        return new(LoginPasswordVerificationResult.InvalidPassword, null);
     }
 
     /// <summary>
@@ -171,9 +187,8 @@ public sealed class IdentityAccessService
         DateTime loginAtUtc,
         CancellationToken ct)
     {
-        var user = await IdentityAdapterMapping.RequireAsync(_users, id, ct);
-        user.LastLoginAt = loginAtUtc;
-        user.UpdatedAt = loginAtUtc;
-        return IdentityAdapterMapping.Result(await BestEffortUserUpdate.UpdateAsync(_users, _db, user));
+        // Only the two bookkeeping columns are written, in one UPDATE that leaves the ConcurrencyStamp alone, so a
+        // credential change that is in progress on the same account is not refused because of it (finding F-15).
+        return await LastLoginRecorder.RecordAsync(_users, _db, id, loginAtUtc, ct);
     }
 }

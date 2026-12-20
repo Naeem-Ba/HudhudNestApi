@@ -17,6 +17,13 @@ public sealed class PushOptions
     /// <summary>The Google service-account key as JSON text.</summary>
     public string? ServiceAccountJson { get; set; }
 
+    /// <summary>
+    /// The most time one notification may spend sending to ALL of its recipient's devices together (they are tried one
+    /// after the other). When it runs out the devices not yet tried are skipped for this notification, no device token is
+    /// deleted because of it, and the in-app notification is unaffected. Default 10 seconds.
+    /// </summary>
+    public int DispatchBudgetSeconds { get; set; } = 10;
+
     public bool IsConfigured =>
         Enabled
         && !string.IsNullOrWhiteSpace(ProjectId)

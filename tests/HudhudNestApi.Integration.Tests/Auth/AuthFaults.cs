@@ -17,6 +17,12 @@ internal sealed class AuthFaultPlan
     public bool FailAddToRoleAsync { get; init; }
 
     public bool FailRefreshTokenAddAsync { get; init; }
+
+    /// <summary>
+    /// Runs right after a password was verified for a sign-in and before the session is issued: the point where a
+    /// password change can slip in. A test uses it as a deterministic pause (it awaits a gate it controls).
+    /// </summary>
+    public Func<CancellationToken, Task>? AfterPasswordVerifiedForSession { get; init; }
 }
 
 internal sealed class FaultingPureIdentityService
@@ -159,6 +165,20 @@ internal sealed class FaultingPureIdentityService
             identityId,
             password,
             ct);
+
+    public async Task<PasswordVerification> VerifyPasswordForSessionAsync(
+        Guid identityId,
+        string password,
+        CancellationToken ct = default)
+    {
+        var verified = await ((ILoginIdentityService)_inner).VerifyPasswordForSessionAsync(identityId, password, ct);
+        if (verified.Result == LoginPasswordVerificationResult.Success && _faults.AfterPasswordVerifiedForSession is { } pause)
+        {
+            await pause(ct);
+        }
+
+        return verified;
+    }
 
     public Task VerifyDummyPasswordAsync(CancellationToken ct = default)
         => ((ILoginIdentityService)_inner).VerifyDummyPasswordAsync(ct);
@@ -307,9 +327,8 @@ internal class RefreshTokenRepositoryFaultProxy
         }
 
         if (Faults.FailRefreshTokenAddAsync &&
-            targetMethod.Name.Equals(
-                "AddAsync",
-                StringComparison.Ordinal))
+            (targetMethod.Name.Equals("AddAsync", StringComparison.Ordinal) ||
+             targetMethod.Name.Equals("AddIfCredentialsUnchangedAsync", StringComparison.Ordinal)))
         {
             throw new InvalidOperationException(
                 "Injected refresh-token repository persistence failure.");

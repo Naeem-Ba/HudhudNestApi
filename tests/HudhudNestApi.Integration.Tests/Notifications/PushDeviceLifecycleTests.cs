@@ -17,7 +17,8 @@ namespace HudhudNestApi.Integration.Tests.Notifications;
 /// The push address of a device must follow the signed-in account and nothing else: sign-out unbinds that device
 /// only, a device that changes account stops ringing for the previous one, and an account with no live session
 /// receives no push at all. Runs the real pipeline (controllers, MediatR, EF, refresh tokens) with only the FCM
-/// sender replaced by a recorder.
+/// sender replaced by a recorder. The data store here is the in-memory EF provider, which cannot run the dispatcher's
+/// bulk delete of dead tokens: that path and the same lifecycle on a real database are in PushDevicePostgresTests.
 /// </summary>
 public sealed class PushDeviceLifecycleTests : IClassFixture<PhoneAuthWebApplicationFactory>
 {
@@ -25,10 +26,17 @@ public sealed class PushDeviceLifecycleTests : IClassFixture<PhoneAuthWebApplica
     {
         public List<string> SentTo { get; } = new();
 
+        /// <summary>What the (fake) provider answers per device token; everything not listed is accepted.</summary>
+        public Dictionary<string, PushSendStatus> Answers { get; } = new();
+
+        /// <summary>Device tokens for which the provider call itself blows up (a crash, not an answer).</summary>
+        public HashSet<string> Throws { get; } = new();
+
         public Task<PushSendStatus> SendAsync(string deviceToken, PushPayload payload, CancellationToken ct = default)
         {
             lock (SentTo) SentTo.Add(deviceToken);
-            return Task.FromResult(PushSendStatus.Sent);
+            if (Throws.Contains(deviceToken)) throw new InvalidOperationException("fake provider crashed");
+            return Task.FromResult(Answers.TryGetValue(deviceToken, out var answer) ? answer : PushSendStatus.Sent);
         }
     }
 
@@ -261,6 +269,68 @@ public sealed class PushDeviceLifecycleTests : IClassFixture<PhoneAuthWebApplica
         await RegisterPush(again, "tok-back-2");
 
         Assert.Equal(new[] { "tok-back-2" }, await DispatchAsync(again.UserId));
+    }
+
+    [Fact(DisplayName = "Sign-out WITHOUT a push token removes no device row at all (the device's own and the other device's stay)")]
+    [Trait("Category", "Integration")]
+    public async Task Logout_WithoutPushToken_RemovesNoDeviceRow()
+    {
+        var phone = await RegisterAccountAsync();
+        var phoneDevice = await SignInDeviceAsync(phone);
+        var tabletDevice = await SignInDeviceAsync(phone);
+        await RegisterPush(phoneDevice, "tok-phone-nt");
+        await RegisterPush(tabletDevice, "tok-tablet-nt");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Logout(phoneDevice, pushToken: null)).StatusCode);
+
+        Assert.Equal(new[] { "tok-phone-nt", "tok-tablet-nt" }, (await BoundTokensAsync(phoneDevice.UserId)).OrderBy(x => x).ToArray());
+        // The tablet is still signed in, so the account still rings (the phone too: the known limit of an old app that
+        // cannot say which device is leaving; the unbind needs the token).
+        Assert.Contains("tok-tablet-nt", await DispatchAsync(phoneDevice.UserId));
+    }
+
+    [Fact(DisplayName = "A late sign-out of the previous account cannot unbind a token that has already moved to the new account")]
+    [Trait("Category", "Security")]
+    public async Task LateLogoutOfPreviousAccount_DoesNotUnbindTheNewOwner()
+    {
+        var first = await SignInDeviceAsync(await RegisterAccountAsync());
+        var second = await SignInDeviceAsync(await RegisterAccountAsync());
+        await RegisterPush(first, "tok-handover");
+        await RegisterPush(second, "tok-handover"); // the phone now belongs to the second account
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Logout(first, "tok-handover")).StatusCode);
+
+        Assert.Equal(new[] { "tok-handover" }, await BoundTokensAsync(second.UserId));
+        Assert.Equal(new[] { "tok-handover" }, await DispatchAsync(second.UserId));
+    }
+
+    [Theory(DisplayName = "A transient provider failure, a crash or a disabled provider never deletes any device row")]
+    [InlineData("failed")]
+    [InlineData("disabled")]
+    [InlineData("crash")]
+    [Trait("Category", "Integration")]
+    public async Task TransientProblems_DeleteNothing(string kind)
+    {
+        var phone = await RegisterAccountAsync();
+        var a = await SignInDeviceAsync(phone);
+        var b = await SignInDeviceAsync(phone);
+        await RegisterPush(a, "tok-t1");
+        await RegisterPush(b, "tok-t2");
+        foreach (var token in new[] { "tok-t1", "tok-t2" })
+        {
+            switch (kind)
+            {
+                case "failed": _sender.Answers[token] = PushSendStatus.Failed; break;
+                case "disabled": _sender.Answers[token] = PushSendStatus.Disabled; break;
+                default: _sender.Throws.Add(token); break;
+            }
+        }
+
+        await DispatchAsync(a.UserId); // never throws into the caller: a push problem must not break the request that caused it
+
+        Assert.Equal(new[] { "tok-t1", "tok-t2" }, (await BoundTokensAsync(a.UserId)).OrderBy(x => x).ToArray());
+        _sender.Answers.Clear();
+        _sender.Throws.Clear();
     }
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) =>

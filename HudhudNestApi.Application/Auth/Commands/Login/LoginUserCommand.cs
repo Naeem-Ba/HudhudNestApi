@@ -116,10 +116,13 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginRes
         }
 
         // Verify password with lockout tracking
-        var passwordVerificationResult = await _identity.VerifyPasswordWithLockoutAsync(
+        // Also returns the credential version of the row whose hash was checked: the sign-in below is issued only if the
+        // account still has that hash when the session is stored (a password change that lands in between wins).
+        var verification = await _identity.VerifyPasswordForSessionAsync(
             identity.IdentityId,
             request.Password,
             cancellationToken);
+        var passwordVerificationResult = verification.Result;
 
         if (passwordVerificationResult != LoginPasswordVerificationResult.Success)
         {
@@ -170,7 +173,9 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, LoginRes
                 identity,
                 "password",
                 request.IpAddress,
-                SuccessfulLoginRecordingMode.BestEffort),
+                SuccessfulLoginRecordingMode.BestEffort,
+                verification.SecurityStamp,
+                verification.CredentialVersion),
             cancellationToken);
         return session.Succeeded
             ? LoginResult.Ok(

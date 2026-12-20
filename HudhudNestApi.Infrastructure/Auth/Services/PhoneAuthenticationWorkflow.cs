@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using HudhudNestApi.Application.Auth.Commands.Logout;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Auth.Phone;
@@ -275,6 +276,15 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
                 referralOutcome = await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
                     new ReferralAttachContext("phone", journey));
             var session = await IssueSessionAsync(user, ipAddress, ct);
+            if (!session.Succeeded)
+            {
+                // The account changed between creation and the session (not expected for a brand-new account): do not
+                // commit an account whose first session was refused.
+                await transaction.RollbackAsync(ct);
+                await ReleaseAsync(challenge.Id, ct);
+                return session;
+            }
+
             await transaction.CommitAsync(ct);
             if (referralOutcome == ReferralAttachOutcome.Failed && _referrals is not null)
                 await _referrals.AttachAtRegistrationAsync(id, referralCode, now.UtcDateTime, CancellationToken.None,
@@ -332,12 +342,19 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
                 newValue: "{\"outcome\":\"blocked\"}", ct: ct);
             return Fail("ACCOUNT_UNAVAILABLE");
         }
-        user.LastLoginAt = _clock.GetUtcNow().UtcDateTime;
-        // Bookkeeping only: a sign-in from another device at the same instant must not fail this one.
-        await BestEffortUserUpdate.UpdateAsync(_users, _db, user);
-        await _audit.LogAsync(user.Id, AuditActions.PhoneLoginSucceeded, ipAddress,
-            newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
-        return await IssueSessionAsync(user, ipAddress, ct);
+        // Bookkeeping only, and written without rotating the row's ConcurrencyStamp: a sign-in from another device at the
+        // same instant must not fail this one, and a password change in progress must not be refused because of it (F-15).
+        await LastLoginRecorder.RecordAsync(_users, _db, user.Id, _clock.GetUtcNow().UtcDateTime, ct);
+        // "Succeeded" is written only once the session is stored: a lock timeout (503) or a credential change that won the
+        // race leaves no session, so it must not leave a "succeeded" audit row either.
+        var session = await IssueSessionAsync(user, ipAddress, ct);
+        if (session.Succeeded)
+        {
+            await _audit.LogAsync(user.Id, AuditActions.PhoneLoginSucceeded, ipAddress,
+                newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
+        }
+
+        return session;
     }
 
     public async Task<PhoneWorkflowResult> VerifyPasswordResetAsync(Guid challengeId, string code,
@@ -372,17 +389,28 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
             var breachCheck = await _passwordSecurity.ValidatePasswordAsync(newPassword, PasswordCheckContext.None, ct);
             if (!breachCheck.IsValid) return PasswordFail(breachCheck.Errors);
         }
-        var reset = await _users.ResetPasswordAsync(user, confirmationToken, newPassword);
+        // One transaction, lock first (IRefreshTokenRepository.ExecuteCredentialChangeAsync): the new password and the
+        // end of every earlier refresh token are committed together or not at all, so a lock timeout can never leave
+        // the new password next to a session from before it (finding F-1). A lock timeout surfaces as
+        // SessionLockTimeoutException (503) with the reset token still unused. Database work only inside: the stamp
+        // cache (Redis) and the audit entry follow after the commit.
+        var reset = await _refreshTokens.ExecuteCredentialChangeAsync(user.Id, async innerCt =>
+        {
+            var resetResult = await _users.ResetPasswordAsync(user, confirmationToken, newPassword);
+            if (!resetResult.Succeeded) return resetResult;
+            // Proving control of the number by OTP is stronger than the failed guesses that locked the
+            // account, so the owner must be able to sign in with the new password straight away (audit F-7).
+            await _users.ResetAccessFailedCountAsync(user);
+            await _users.SetLockoutEndDateAsync(user, null);
+            await _users.UpdateSecurityStampAsync(user);
+            await _refreshTokens.RevokeActiveTokensForUserAsync(user.Id, _clock.GetUtcNow().UtcDateTime, ipAddress, innerCt);
+            return resetResult;
+        }, ct);
         if (!reset.Succeeded) return IdentityFail(reset, "PASSWORD_RESET_INVALID");
-        // Proving control of the number by OTP is stronger than the failed guesses that locked the
-        // account, so the owner must be able to sign in with the new password straight away (audit F-7).
-        await _users.ResetAccessFailedCountAsync(user);
-        await _users.SetLockoutEndDateAsync(user, null);
-        await _users.UpdateSecurityStampAsync(user);
         // Drop the cached stamp snapshot so tokens from before the reset stop working now, not in
-        // up to five minutes (security audit 2026-10-03, F-03).
+        // up to five minutes (security audit 2026-10-03, F-03). After the commit: an entry dropped earlier could be
+        // refilled with the old stamp.
         await _stampCache.InvalidateAsync(user.Id, ct);
-        await _refreshTokens.RevokeActiveTokensForUserAsync(user.Id, _clock.GetUtcNow().UtcDateTime, ipAddress, ct);
         await _audit.LogAsync(user.Id, AuditActions.PhonePasswordResetCompleted, ipAddress,
             newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
         return new(true, Message: "Password reset completed.");
@@ -437,45 +465,53 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         // The check above is only a friendly early answer: another request can take the number between it
         // and the write, and the unique index is what actually decides. Registration handles that with a
         // transaction; so does this, otherwise the loser got a 500 and a burnt code.
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        // The number, the stamp and the end of every earlier refresh token are one transaction that takes the account's
+        // session lock first (IRefreshTokenRepository.ExecuteCredentialChangeAsync): a lock timeout rolls everything
+        // back (SessionLockTimeoutException, 503) instead of leaving the new number next to a session from before it.
         try
         {
-            var now = _clock.GetUtcNow();
-            foreach (var claimant in claimants) await ReleaseUnconfirmedClaimAsync(claimant, now, ipAddress, ct);
-            // A phone-registered account's user name is derived from its number (NewVerifiedUser). Leave
-            // the old one behind and it stays reserved for good: nobody, including the number's next
-            // owner, can register it. Accounts whose user name is something else (an email) are left alone.
-            if (PhoneIdentity.HasPhoneUserName(user))
-                user.UserName = PhoneIdentity.UserNameFor(challengeHash);
-            user.PhoneNumber = challenge.NormalizedPhoneNumber;
-            user.NormalizedPhoneNumber = null;
-            user.PhoneNumberLookupHash = challengeHash;
-            user.PhoneNumberConfirmed = true;
-            SetVerified(user, _clock.GetUtcNow());
-            await ConsumeAsync(challenge.Id, ct);
-            await _users.UpdateSecurityStampAsync(user);
-            var update = await _users.UpdateAsync(user);
-            if (!update.Succeeded)
+            await _refreshTokens.ExecuteCredentialChangeAsync(user.Id, async innerCt =>
             {
-                // Identity reports a taken user name as a result, not an exception.
-                await transaction.RollbackAsync(ct);
-                await ReleaseAsync(challenge.Id, ct);
-                return Fail("PHONE_NUMBER_ALREADY_IN_USE");
-            }
-            await transaction.CommitAsync(ct);
+                var now = _clock.GetUtcNow();
+                foreach (var claimant in claimants) await ReleaseUnconfirmedClaimAsync(claimant, now, ipAddress, innerCt);
+                // A phone-registered account's user name is derived from its number (NewVerifiedUser). Leave
+                // the old one behind and it stays reserved for good: nobody, including the number's next
+                // owner, can register it. Accounts whose user name is something else (an email) are left alone.
+                if (PhoneIdentity.HasPhoneUserName(user))
+                    user.UserName = PhoneIdentity.UserNameFor(challengeHash);
+                user.PhoneNumber = challenge.NormalizedPhoneNumber;
+                user.NormalizedPhoneNumber = null;
+                user.PhoneNumberLookupHash = challengeHash;
+                user.PhoneNumberConfirmed = true;
+                SetVerified(user, _clock.GetUtcNow());
+                await ConsumeAsync(challenge.Id, innerCt);
+                await _users.UpdateSecurityStampAsync(user);
+                var update = await _users.UpdateAsync(user);
+                // Identity reports a taken user name as a result, not an exception; throwing rolls the transaction back.
+                if (!update.Succeeded) throw new PhoneNumberTakenException();
+                await _refreshTokens.RevokeActiveTokensForUserAsync(user.Id, _clock.GetUtcNow().UtcDateTime, ipAddress, innerCt);
+                return true;
+            }, ct);
         }
-        catch (DbUpdateException)
+        catch (Exception ex) when (ex is PhoneNumberTakenException or DbUpdateException)
         {
-            await transaction.RollbackAsync(ct);
             await ReleaseAsync(challenge.Id, ct);
             return Fail("PHONE_NUMBER_ALREADY_IN_USE");
         }
+        catch (SessionLockTimeoutException)
+        {
+            // Nothing was changed: give the code back so the person can try again with the same one.
+            await ReleaseAsync(challenge.Id, ct);
+            throw;
+        }
         await _stampCache.InvalidateAsync(user.Id, ct);
-        await _refreshTokens.RevokeActiveTokensForUserAsync(user.Id, _clock.GetUtcNow().UtcDateTime, ipAddress, ct);
         await _audit.LogAsync(user.Id, AuditActions.PhoneNumberChanged, ipAddress,
             newValue: "{\"outcome\":\"succeeded\"}", ct: ct);
         return new(true, Message: "Phone number changed.");
     }
+
+    /// <summary>Raised inside the phone-change transaction to roll it back when the number or user name is already taken.</summary>
+    private sealed class PhoneNumberTakenException : Exception;
 
     /// <summary>
     /// Takes an unproven number away from the account that merely typed it. Saved on its own, before the new
@@ -647,7 +683,16 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
         var roles = await _users.GetRolesAsync(user);
         var access = _tokens.GenerateAccessToken(new AccessTokenSubject(user.Id, user.Email, user.UserName, user.SecurityStamp), roles.ToArray());
         var refresh = _tokens.GenerateRefreshToken();
-        await _refreshTokens.AddAsync(user.Id, refresh, ip, ct);
+
+        // The phone, password or one-time code was checked before this point and outside the account's session lock.
+        // The credential version of the password hash the checked user was loaded with (after any hash upgrade the check
+        // made) is compared under that lock when the session is stored: a password change or reset, a deletion... that
+        // committed in between wins, and nothing is issued.
+        if (!await _refreshTokens.AddIfCredentialsUnchangedAsync(user.Id, CredentialVersion.Of(user.PasswordHash), refresh, ip, ct))
+        {
+            return Fail("PHONE_AUTH_FAILED");
+        }
+
         return new(true, AccessToken: access, RefreshToken: refresh,
             AccessTokenExpiresAtUtc: _tokens.GetAccessTokenExpiresAtUtc(), VerificationState: user.PhoneVerificationState,
             DueAtUtc: user.PhoneVerificationDueAtUtc, GraceEndsAtUtc: user.PhoneVerificationGraceEndsAtUtc);

@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Logging.Abstractions;
 using HudhudNestApi.Application.Auth.Commands.RefreshToken;
 using HudhudNestApi.Application.Auth.Models;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -84,7 +84,7 @@ public sealed class RefreshTokenSessionContinuityTests
         Assert.True(result.Success);
         Assert.Equal(NewToken, result.RefreshToken);
         Assert.Equal("new-access-token", result.AccessToken);
-        f.Tokens.Verify(x => x.AddRotatedAsync(f.UserId, NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
+        f.Tokens.Verify(x => x.AddRotatedAsync(It.IsAny<RefreshTokenRecord>(), NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
         f.Tokens.Verify(x => x.RevokeIfActiveAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         f.VerifyNothingElseWasEnded();
     }
@@ -99,7 +99,7 @@ public sealed class RefreshTokenSessionContinuityTests
         Assert.False(result.Success);
         Assert.Equal(RefreshTokenErrorCodes.ReuseDetected, result.ErrorCode);
         f.Tokens.Verify(x => x.RevokeActiveTokensForUserAsync(f.UserId, It.IsAny<DateTime>(), Ip, It.IsAny<CancellationToken>()), Times.Once);
-        f.Tokens.Verify(x => x.AddRotatedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        f.Tokens.Verify(x => x.AddRotatedAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact(DisplayName = "With the grace window switched off a replay is theft immediately")]
@@ -121,7 +121,7 @@ public sealed class RefreshTokenSessionContinuityTests
         var result = await f.RefreshAsync();
 
         Assert.True(result.Success);
-        f.Tokens.Verify(x => x.AddRotatedAsync(f.UserId, NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
+        f.Tokens.Verify(x => x.AddRotatedAsync(It.IsAny<RefreshTokenRecord>(), NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
         f.VerifyNothingElseWasEnded();
     }
 
@@ -162,7 +162,7 @@ public sealed class RefreshTokenSessionContinuityTests
         var result = await f.RefreshAsync();
 
         Assert.True(result.Success);
-        f.Tokens.Verify(x => x.AddRotatedAsync(f.UserId, NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
+        f.Tokens.Verify(x => x.AddRotatedAsync(It.IsAny<RefreshTokenRecord>(), NewToken, Ip, It.IsAny<CancellationToken>()), Times.Once);
         f.Tokens.Verify(x => x.AddAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         f.VerifyNothingElseWasEnded();
     }

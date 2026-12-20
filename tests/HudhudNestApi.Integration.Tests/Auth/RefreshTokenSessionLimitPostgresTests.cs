@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,17 +76,24 @@ public sealed class RefreshTokenSessionLimitPostgresTests : IAsyncLifetime
         var userId = Guid.NewGuid();
 
         await repository.AddAsync(userId, "first-sign-in-token", "198.51.100.1");
+        var first = (await repository.GetByRefreshTokenAsync("first-sign-in-token"))!;
 
         for (var replay = 0; replay < 10; replay++)
         {
-            await repository.AddRotatedAsync(userId, $"sibling-token-{replay}", "198.51.100.1");
+            await repository.AddRotatedAsync(first, $"sibling-token-{replay}", "198.51.100.1");
         }
 
         var now = DateTime.UtcNow;
-        var live = await context.RefreshTokens.IgnoreQueryFilters()
+        var liveRows = await context.RefreshTokens.IgnoreQueryFilters()
             .Where(t => t.UserId == userId && !t.IsRevoked && t.ExpiresAt > now)
-            .CountAsync();
-        Assert.Equal(3, live);
+            .ToListAsync();
+        // F-14 (controlled remediation 2026-12-20): the cap counts SESSIONS, not tokens. Ten replays of one token are ten
+        // sibling tokens of ONE session: that is one place of the cap, so the siblings are all live and no session that
+        // does not exist is trimmed. (Before, this asserted 3 live TOKENS, which is the token counting that ended other
+        // devices' sessions.) What must still hold: never more than MaxActiveSessions distinct sessions.
+        Assert.Single(liveRows.Select(t => t.FamilyId).Distinct());
+        Assert.Equal(11, liveRows.Count);
+        Assert.True(liveRows.Select(t => t.FamilyId).Distinct().Count() <= 3);
 
         // The newest sibling is always one of the survivors: handing out a token never ends that same token.
         var newest = await context.RefreshTokens.IgnoreQueryFilters()
@@ -140,7 +147,7 @@ public sealed class RefreshTokenSessionLimitPostgresTests : IAsyncLifetime
                         stored.Id, DateTime.UtcNow, "198.51.100.1", $"sibling-{caller}", ct);
                 }
 
-                await repository.AddRotatedAsync(userId, $"sibling-{caller}", "198.51.100.1", ct);
+                await repository.AddRotatedAsync(stored!, $"sibling-{caller}", "198.51.100.1", ct);
                 return true;
             });
         }
@@ -173,11 +180,15 @@ public sealed class RefreshTokenSessionLimitPostgresTests : IAsyncLifetime
 
             await using var verify = new AppDbContext(options);
             var now = DateTime.UtcNow;
-            var live = await verify.RefreshTokens.IgnoreQueryFilters()
+            var liveRows = await verify.RefreshTokens.IgnoreQueryFilters()
                 .Where(t => t.UserId == userId && !t.IsRevoked && t.ExpiresAt > now)
-                .CountAsync();
+                .ToListAsync();
+            var liveSessions = liveRows.Select(t => t.FamilyId ?? t.Id).Distinct().Count();
 
-            Assert.True(live <= 5, $"round {round}: {live} live sessions after {concurrency} concurrent refreshes of one token.");
+            // F-14 (controlled remediation 2026-12-20): sessions, not tokens (see RotatedReplays_NeverExceedTheSessionLimit).
+            Assert.True(liveSessions <= 5, $"round {round}: {liveSessions} live sessions after {concurrency} concurrent refreshes of one token.");
+            Assert.Equal(1, liveSessions);
+            Assert.Equal(concurrency + 1, liveRows.Count); // the winner's token and every replay's own sibling, none of them ended
         }
     }
 }

@@ -27,6 +27,13 @@ public class RefreshToken
     /// <summary>IP address that revoked this token (helps detect theft).</summary>
     public string? RevokedByIp { get; set; }
 
+    /// <summary>
+    /// The sign-in this token belongs to. A login starts a family (FamilyId = its own Id); every rotation and every
+    /// replay inside the grace window stays in the same family, so ending the session ends every member at once.
+    /// Null only for tokens issued before the column existed: they get a family at their first rotation.
+    /// </summary>
+    public Guid? FamilyId { get; set; }
+
     // FK
     public Guid UserId { get; set; }
     public ApplicationUser User { get; set; } = null!;

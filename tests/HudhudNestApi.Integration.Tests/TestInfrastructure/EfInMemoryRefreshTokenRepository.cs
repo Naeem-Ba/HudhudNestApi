@@ -35,21 +35,155 @@ internal sealed class EfInMemoryRefreshTokenRepository
             refreshToken,
             createdByIp,
             endOtherSessions: true,
+            familyId: null,
             ct);
     }
 
-    public async Task AddRotatedAsync(
+    public async Task<bool> AddIfCredentialsUnchangedAsync(
         Guid userId,
+        string? expectedCredentialVersion,
         string refreshToken,
         string? createdByIp,
         CancellationToken ct = default)
     {
+        // No locks on this provider (see the class summary); the same comparison, so the same answers.
+        var current = await _db.Users
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.PasswordHash, user.IsDeleted, user.IsBanned })
+            .SingleOrDefaultAsync(ct);
+
+        if (current is not { IsDeleted: false, IsBanned: false } ||
+            (expectedCredentialVersion is not null &&
+             !string.Equals(HudhudNestApi.Application.Auth.Models.CredentialVersion.Of(current.PasswordHash), expectedCredentialVersion, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        await AddAsync(userId, refreshToken, createdByIp, ct);
+        return true;
+    }
+
+    public async Task AddRotatedAsync(
+        RefreshTokenRecord rotatedFrom,
+        string refreshToken,
+        string? createdByIp,
+        CancellationToken ct = default)
+    {
+        var familyId = rotatedFrom.FamilyId ?? rotatedFrom.Id;
+
+        if (rotatedFrom.FamilyId is null)
+        {
+            var legacy = await _db.RefreshTokens
+                .IgnoreQueryFilters()
+                .Where(token =>
+                    token.FamilyId == null &&
+                    (token.Id == rotatedFrom.Id ||
+                     (rotatedFrom.ReplacedByTokenHash != null && token.TokenHash == rotatedFrom.ReplacedByTokenHash)))
+                .ToListAsync(ct);
+
+            foreach (var token in legacy)
+                token.FamilyId = familyId;
+        }
+
         await AddCoreAsync(
-            userId,
+            rotatedFrom.UserId,
             refreshToken,
             createdByIp,
             endOtherSessions: false,
+            familyId,
             ct);
+    }
+
+    public async Task<SessionFamilyState> GetFamilyStateAsync(
+        RefreshTokenRecord stored,
+        DateTime now,
+        CancellationToken ct = default)
+    {
+        if (stored.FamilyId is { } familyId)
+        {
+            var members = await _db.RefreshTokens
+                .IgnoreQueryFilters()
+                .Where(token => token.UserId == stored.UserId && token.FamilyId == familyId)
+                .ToListAsync(ct);
+
+            if (members.Any(token => !token.IsRevoked && token.ExpiresAt > now))
+                return SessionFamilyState.Live;
+
+            return members.Any(token => token.ReplacedByTokenHash == RefreshTokenMarkers.Superseded)
+                ? SessionFamilyState.Superseded
+                : SessionFamilyState.Revoked;
+        }
+
+        if (!string.IsNullOrEmpty(stored.ReplacedByTokenHash) &&
+            stored.ReplacedByTokenHash != RefreshTokenMarkers.Superseded)
+        {
+            var successor = await _db.RefreshTokens
+                .IgnoreQueryFilters()
+                .SingleOrDefaultAsync(
+                    token => token.UserId == stored.UserId && token.TokenHash == stored.ReplacedByTokenHash,
+                    ct);
+
+            if (successor is { IsRevoked: false } && successor.ExpiresAt > now)
+                return SessionFamilyState.Live;
+        }
+
+        return SessionFamilyState.Revoked;
+    }
+
+    public async Task<SessionRevocationResult> RevokeSessionAsync(
+        Guid? expectedUserId,
+        string refreshToken,
+        DateTime now,
+        string? revokedByIp,
+        CancellationToken ct = default)
+    {
+        var hash = HashToken(refreshToken);
+
+        var token = await _db.RefreshTokens
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(candidate => candidate.TokenHash == hash, ct);
+
+        if (token is null || (expectedUserId is not null && expectedUserId != token.UserId))
+            return new SessionRevocationResult(Found: false, UserId: null, RevokedCount: 0);
+
+        var ids = new HashSet<Guid> { token.Id };
+
+        if (token.FamilyId is null)
+        {
+            var next = token.ReplacedByTokenHash;
+            for (var hop = 0; hop < 10 && !string.IsNullOrEmpty(next) && next != RefreshTokenMarkers.Superseded; hop++)
+            {
+                var successor = await _db.RefreshTokens
+                    .IgnoreQueryFilters()
+                    .SingleOrDefaultAsync(candidate => candidate.TokenHash == next && candidate.UserId == token.UserId, ct);
+                if (successor is null || !ids.Add(successor.Id))
+                    break;
+                next = successor.ReplacedByTokenHash;
+            }
+        }
+
+        var live = await _db.RefreshTokens
+            .IgnoreQueryFilters()
+            .Where(candidate =>
+                candidate.UserId == token.UserId &&
+                !candidate.IsRevoked &&
+                candidate.ExpiresAt > now &&
+                (ids.Contains(candidate.Id) || (token.FamilyId != null && candidate.FamilyId == token.FamilyId)))
+            .ToListAsync(ct);
+
+        foreach (var member in live)
+        {
+            member.IsRevoked = true;
+            member.RevokedAt = now;
+            member.RevokedByIp = revokedByIp;
+        }
+
+        if (live.Count > 0)
+            await _db.SaveChangesAsync(ct);
+
+        return new SessionRevocationResult(Found: true, UserId: token.UserId, RevokedCount: live.Count);
     }
 
     public async Task<RefreshTokenRecord?> GetByRefreshTokenAsync(
@@ -78,7 +212,8 @@ internal sealed class EfInMemoryRefreshTokenRepository
             token.ExpiresAt,
             token.IsRevoked,
             token.RevokedAt,
-            token.ReplacedByTokenHash);
+            token.ReplacedByTokenHash,
+            token.FamilyId);
     }
 
     public async Task<bool> RevokeIfActiveAsync(
@@ -138,36 +273,15 @@ internal sealed class EfInMemoryRefreshTokenRepository
         }
     }
 
-    public async Task<bool> RevokeUserTokenAsync(
-        Guid userId,
-        string refreshToken,
-        DateTime now,
-        string? revokedByIp,
+    public Task<T> ExecuteInTransactionAsync<T>(
+        Func<CancellationToken, Task<T>> action,
         CancellationToken ct = default)
     {
-        var hash = HashToken(refreshToken);
-
-        var token = await _db.RefreshTokens
-            .IgnoreQueryFilters()
-            .SingleOrDefaultAsync(candidate =>
-                candidate.TokenHash == hash &&
-                candidate.UserId == userId &&
-                !candidate.IsRevoked &&
-                candidate.ExpiresAt > now,
-                ct);
-
-        if (token is null)
-            return false;
-
-        token.IsRevoked = true;
-        token.RevokedAt = now;
-        token.RevokedByIp = revokedByIp;
-
-        await _db.SaveChangesAsync(ct);
-        return true;
+        return action(ct);
     }
 
-    public Task<T> ExecuteInTransactionAsync<T>(
+    public Task<T> ExecuteCredentialChangeAsync<T>(
+        Guid userId,
         Func<CancellationToken, Task<T>> action,
         CancellationToken ct = default)
     {
@@ -179,6 +293,7 @@ internal sealed class EfInMemoryRefreshTokenRepository
         string refreshToken,
         string? createdByIp,
         bool endOtherSessions,
+        Guid? familyId,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
@@ -192,17 +307,20 @@ internal sealed class EfInMemoryRefreshTokenRepository
             // Same rule as the real repository: keep the newest (max - 1) other sessions.
             var keepOthers = Math.Max(0, Math.Max(1, _jwtOptions.MaxActiveSessions) - 1);
 
-            var activeTokens = (await _db.RefreshTokens
+            var live = await _db.RefreshTokens
                 .IgnoreQueryFilters()
                 .Where(token =>
                     token.UserId == userId &&
                     !token.IsRevoked &&
                     token.ExpiresAt > now)
-                .ToListAsync(ct))
-                .OrderByDescending(token => token.CreatedAt)
-                .Skip(keepOthers);
+                .ToListAsync(ct);
 
-            foreach (var token in activeTokens)
+            var evicted = live.OrderByDescending(token => token.CreatedAt).Skip(keepOthers).ToList();
+            var evictedFamilies = evicted.Where(token => token.FamilyId != null).Select(token => token.FamilyId).ToHashSet();
+
+            // Same rule as the real repository: the whole sign-in of an evicted token ends.
+            foreach (var token in live.Where(token => evicted.Contains(token) ||
+                                                      (token.FamilyId != null && evictedFamilies.Contains(token.FamilyId))))
             {
                 token.IsRevoked = true;
                 token.RevokedAt = now;
@@ -218,6 +336,7 @@ internal sealed class EfInMemoryRefreshTokenRepository
             ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenDays),
             CreatedByIp = createdByIp
         };
+        entity.FamilyId = familyId ?? entity.Id;
 
         _db.RefreshTokens.Add(entity);
 
@@ -228,19 +347,24 @@ internal sealed class EfInMemoryRefreshTokenRepository
             // Same rule as the real repository: a grace-window sibling must not push the live sessions past the limit.
             var keepOthers = Math.Max(0, Math.Max(1, _jwtOptions.MaxActiveSessions) - 1);
 
-            var excess = (await _db.RefreshTokens
+            var others = await _db.RefreshTokens
                 .IgnoreQueryFilters()
                 .Where(token =>
                     token.UserId == userId &&
                     !token.IsRevoked &&
                     token.ExpiresAt > now &&
                     token.Id != entity.Id)
-                .ToListAsync(ct))
-                .OrderByDescending(token => token.CreatedAt)
-                .Skip(keepOthers);
+                .ToListAsync(ct);
+
+            var excess = others.OrderByDescending(token => token.CreatedAt).Skip(keepOthers).ToList();
+            var excessFamilies = excess
+                .Where(token => token.FamilyId != null && token.FamilyId != entity.FamilyId)
+                .Select(token => token.FamilyId)
+                .ToHashSet();
 
             var ended = false;
-            foreach (var token in excess)
+            foreach (var token in others.Where(token => excess.Contains(token) ||
+                                                        (token.FamilyId != null && excessFamilies.Contains(token.FamilyId))))
             {
                 token.IsRevoked = true;
                 token.RevokedAt = now;

@@ -4,7 +4,9 @@ public sealed record AuthenticationSessionRequest(
     IdentityAccountSnapshot Identity,
     string AuthenticationMethod,
     string? IpAddress,
-    SuccessfulLoginRecordingMode LoginRecordingMode);
+    SuccessfulLoginRecordingMode LoginRecordingMode,
+    string? VerifiedSecurityStamp = null,
+    string? VerifiedCredentialVersion = null);
 
 public enum SuccessfulLoginRecordingMode
 {

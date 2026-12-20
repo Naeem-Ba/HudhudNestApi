@@ -53,12 +53,67 @@ public sealed class ChangePasswordCommandHandler
             return ChangePasswordResult.UserNotFound();
         }
 
-        var result =
-            await _identity.ChangePasswordAsync(
+        var changedAtUtc =
+            DateTime.UtcNow;
+
+        /*
+         * One transaction, lock first: the account's session lock is taken BEFORE the password is written, the
+         * password (and the credential-change timestamp) are written, and every refresh token from before the
+         * change is ended, all committed together. If the lock or the end of the sessions cannot be completed in
+         * time the whole change is rolled back and the caller gets SessionLockTimeoutException (503): there is
+         * never a committed new password next to a refresh token that still works (finding F-1).
+         *
+         * Database work only inside: the security-stamp cache (Redis), the audit entry and the e-mail follow
+         * after the commit, because the lock is held until the transaction ends.
+         */
+        var change =
+            await _refreshTokens.ExecuteCredentialChangeAsync(
                 identity.IdentityId,
-                request.CurrentPassword,
-                request.NewPassword,
+                async innerCt =>
+                {
+                    var changed =
+                        await _identity.ChangePasswordAsync(
+                            identity.IdentityId,
+                            request.CurrentPassword,
+                            request.NewPassword,
+                            innerCt);
+
+                    if (!changed.Succeeded)
+                    {
+                        // A returned failure is committed on purpose: a wrong current password is counted
+                        // towards the account lock-out, and that count must survive.
+                        return new PasswordChangeOutcome(changed, null);
+                    }
+
+                    /*
+                     * Preserve the previous metadata behavior without exposing
+                     * the concrete Identity entity to the Application layer.
+                     */
+                    var metadata =
+                        await _identity.RecordCredentialChangeAsync(
+                            identity.IdentityId,
+                            changedAtUtc,
+                            innerCt);
+
+                    /*
+                     * A password change must not leave pre-existing refresh tokens usable,
+                     * exactly like the reset-password flow (ResetPasswordCommandHandler) --
+                     * otherwise a session obtained before the change (e.g. by someone who
+                     * had briefly gained access) would keep working after the owner
+                     * "secures" the account by changing the password.
+                     */
+                    await _refreshTokens.RevokeActiveTokensForUserAsync(
+                        identity.IdentityId,
+                        changedAtUtc,
+                        request.IpAddress,
+                        innerCt);
+
+                    return new PasswordChangeOutcome(changed, metadata);
+                },
                 cancellationToken);
+
+        var result =
+            change.Password;
 
         if (!result.Succeeded)
         {
@@ -74,18 +129,8 @@ public sealed class ChangePasswordCommandHandler
                 result.ErrorCodes);
         }
 
-        var changedAtUtc =
-            DateTime.UtcNow;
-
-        /*
-         * Preserve the previous metadata behavior without exposing
-         * the concrete Identity entity to the Application layer.
-         */
         var metadataResult =
-            await _identity.RecordCredentialChangeAsync(
-                identity.IdentityId,
-                changedAtUtc,
-                cancellationToken);
+            change.Metadata!;
 
         if (!metadataResult.Succeeded)
         {
@@ -98,7 +143,8 @@ public sealed class ChangePasswordCommandHandler
         }
 
         /*
-         * Preserve the previous explicit security-stamp rotation.
+         * Preserve the previous explicit security-stamp rotation. It also drops the cached stamp snapshot, so it
+         * runs AFTER the commit: a cache entry dropped before the commit could be refilled with the old stamp.
          */
         var stampResult =
             await _identity.UpdateSecurityStampAsync(
@@ -114,19 +160,6 @@ public sealed class ChangePasswordCommandHandler
                     ", ",
                     stampResult.Errors));
         }
-
-        /*
-         * A password change must not leave pre-existing refresh tokens usable,
-         * exactly like the reset-password flow (ResetPasswordCommandHandler) —
-         * otherwise a session obtained before the change (e.g. by someone who
-         * had briefly gained access) would keep working after the owner
-         * "secures" the account by changing the password.
-         */
-        await _refreshTokens.RevokeActiveTokensForUserAsync(
-            identity.IdentityId,
-            changedAtUtc,
-            request.IpAddress,
-            cancellationToken);
 
         await _auditLogs.LogAsync(
             userId:
@@ -165,6 +198,10 @@ public sealed class ChangePasswordCommandHandler
 
         return ChangePasswordResult.Ok();
     }
+
+    private sealed record PasswordChangeOutcome(
+        IdentityOperationResult Password,
+        IdentityOperationResult? Metadata);
 
     /// <summary>
     /// Tells the account owner the password was changed. The dispatcher picks the language from

@@ -22,3 +22,14 @@ public enum LoginPasswordVerificationResult
     /// <summary>Account is locked due to too many failed attempts.</summary>
     LockedOut = 2
 }
+
+/// <summary>
+/// A password check together with what the checked account row looked like when its hash was read, after the check (a
+/// hash upgrade done by the check itself is therefore included): the security stamp (goes into the access token) and
+/// the credential version (see <see cref="CredentialVersion"/>; what the session store compares under the account's
+/// session lock). Both are meaningful only when <c>Result</c> is <see cref="LoginPasswordVerificationResult.Success"/>.
+/// </summary>
+public readonly record struct PasswordVerification(
+    LoginPasswordVerificationResult Result,
+    string? SecurityStamp,
+    string? CredentialVersion = null);

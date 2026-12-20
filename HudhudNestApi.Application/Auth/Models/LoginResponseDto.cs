@@ -335,5 +335,6 @@ public static class LoginErrorCodes
     public const string AccountDisabled = "ACCOUNT_DISABLED";
     public const string PasswordChangeRequired = "PASSWORD_CHANGE_REQUIRED";
     public const string ServerError = "SERVER_ERROR";
+    public const string SessionLockTimeout = "SESSION_LOCK_TIMEOUT";
     public const string EmailNotConfirmed = "EMAIL_NOT_CONFIRMED";
 }
