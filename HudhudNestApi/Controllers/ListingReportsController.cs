@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -41,7 +42,8 @@ public sealed class ListingReportsController : ControllerBase
     public async Task<IActionResult> Submit([FromBody] SubmitListingReportRequest body, CancellationToken ct)
     {
         var result = await _mediator.Send(new SubmitListingReportCommand(
-            UserId(), body.PropertyId, body.Reason, body.Details, body.ClientRequestId), ct);
+            UserId(), body.ListingId ?? body.PropertyId, body.Reason, body.Details, body.ClientRequestId,
+            body.ListingKind ?? ListingKind.Property), ct);
 
         // A replay of the same dialog's request answers 200 with the report it already created.
         return result.Created
@@ -57,8 +59,9 @@ public sealed class ListingReportsController : ControllerBase
     /// <summary>Whether the caller already has an open report on this listing.</summary>
     [HttpGet("me/open")]
     [ProducesResponseType(typeof(MyOpenReportStatusDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> OpenForListing([FromQuery] Guid propertyId, CancellationToken ct)
-        => Ok(await _mediator.Send(new GetMyOpenReportForListingQuery(UserId(), propertyId), ct));
+    public async Task<IActionResult> OpenForListing(
+        [FromQuery] Guid propertyId, [FromQuery] ListingKind listingKind = ListingKind.Property, CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetMyOpenReportForListingQuery(UserId(), propertyId, listingKind), ct));
 
     [HttpGet("me/{id:guid}")]
     [ProducesResponseType(typeof(MyListingReportDto), StatusCodes.Status200OK)]
@@ -88,7 +91,9 @@ public sealed class ListingReportsController : ControllerBase
         Guid PropertyId,
         ListingReportReason Reason,
         string? Details,
-        Guid? ClientRequestId);
+        Guid? ClientRequestId,
+        ListingKind? ListingKind = null,
+        Guid? ListingId = null);
 
     public sealed record RespondToListingReportRequest(string Message);
 }

@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Moderation;
@@ -5,6 +6,7 @@ using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Moderation.Entities;
 using HudhudNestApi.Domain.Moderation.Enums;
+using HudhudNestApi.Domain.ShortStay.Entities;
 using HudhudNestApi.Domain.Users.Constants;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Application.Common.Paging;
@@ -44,22 +46,31 @@ public sealed class ListingReportRepository : IListingReportRepository
     public Task<ListingReport?> FindByClientRequestAsync(Guid reporterUserId, Guid clientRequestId, CancellationToken ct = default)
         => _db.ListingReports.FirstOrDefaultAsync(r => r.ReporterUserId == reporterUserId && r.ClientRequestId == clientRequestId, ct);
 
-    public Task<ListingReport?> FindOpenAsync(Guid reporterUserId, Guid propertyId, CancellationToken ct = default)
-        => _db.ListingReports.FirstOrDefaultAsync(r =>
-            r.ReporterUserId == reporterUserId && r.PropertyId == propertyId && OpenStatuses.Contains(r.Status), ct);
+    /// <summary>
+    /// Reports about one listing. The id is only meaningful together with its kind: a sale/rent id is matched
+    /// against <c>PropertyId</c> and a short-stay id against <c>ShortStayListingId</c>, so the two id spaces
+    /// can never be confused, whatever the values.
+    /// </summary>
+    private IQueryable<ListingReport> ForListing(IQueryable<ListingReport> reports, ListingKind kind, Guid listingId)
+        => kind == ListingKind.ShortStay
+            ? reports.Where(r => r.ShortStayListingId == listingId)
+            : reports.Where(r => r.PropertyId == listingId);
 
-    public Task<DateTime?> LastClosedAtAsync(Guid reporterUserId, Guid propertyId, ListingReportReason reason, CancellationToken ct = default)
-        => _db.ListingReports.AsNoTracking()
-            .Where(r => r.ReporterUserId == reporterUserId && r.PropertyId == propertyId && r.Reason == reason
-                        && ClosedStatuses.Contains(r.Status))
+    public Task<ListingReport?> FindOpenAsync(Guid reporterUserId, ListingKind kind, Guid listingId, CancellationToken ct = default)
+        => ForListing(_db.ListingReports, kind, listingId)
+            .FirstOrDefaultAsync(r => r.ReporterUserId == reporterUserId && OpenStatuses.Contains(r.Status), ct);
+
+    public Task<DateTime?> LastClosedAtAsync(Guid reporterUserId, ListingKind kind, Guid listingId, ListingReportReason reason, CancellationToken ct = default)
+        => ForListing(_db.ListingReports.AsNoTracking(), kind, listingId)
+            .Where(r => r.ReporterUserId == reporterUserId && r.Reason == reason && ClosedStatuses.Contains(r.Status))
             .MaxAsync(r => r.ResolvedAt, ct);
 
     public Task<int> CountByReporterSinceAsync(Guid reporterUserId, DateTime sinceUtc, CancellationToken ct = default)
         => _db.ListingReports.CountAsync(r => r.ReporterUserId == reporterUserId && r.CreatedAt >= sinceUtc, ct);
 
-    public async Task<IReadOnlyList<ListingReport>> ListOpenForPropertyAsync(Guid propertyId, CancellationToken ct = default)
-        => await _db.ListingReports
-            .Where(r => r.PropertyId == propertyId && OpenStatuses.Contains(r.Status))
+    public async Task<IReadOnlyList<ListingReport>> ListOpenForListingAsync(ListingKind kind, Guid listingId, CancellationToken ct = default)
+        => await ForListing(_db.ListingReports, kind, listingId)
+            .Where(r => OpenStatuses.Contains(r.Status))
             .ToListAsync(ct);
 
     public async Task<(IReadOnlyList<ListingReport> Items, int Total)> ListByReporterAsync(
@@ -145,23 +156,37 @@ public sealed class ListingReportRepository : IListingReportRepository
             .ThenBy(e => e.Id)
             .ToListAsync(ct);
 
-    public async Task<IReadOnlyList<ListingReport>> ListForPropertyAsync(
-        Guid propertyId, Guid exceptReportId, int take, CancellationToken ct = default)
-        => await _db.ListingReports.AsNoTracking()
-            .Where(r => r.PropertyId == propertyId && r.Id != exceptReportId)
+    public async Task<IReadOnlyList<ListingReport>> ListForListingAsync(
+        ListingKind kind, Guid listingId, Guid exceptReportId, int take, CancellationToken ct = default)
+        => await ForListing(_db.ListingReports.AsNoTracking(), kind, listingId)
+            .Where(r => r.Id != exceptReportId)
             .OrderByDescending(r => r.CreatedAt)
             .Take(take)
             .ToListAsync(ct);
 
-    public Task<ReportableListing?> GetReportableListingAsync(Guid propertyId, DateTime utcNow, CancellationToken ct = default)
-        => _db.Properties.AsNoTracking()
-            .Where(p => p.Id == propertyId)
+    public Task<ReportableListing?> GetReportableListingAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default)
+    {
+        // A short stay is reportable while a visitor can open it: published and not deleted (the default query
+        // filter hides deleted rows; a take-down also unpublishes). Same idea as Property.PubliclyViewable.
+        if (kind == ListingKind.ShortStay)
+            return _db.ShortStayListings.AsNoTracking()
+                .Where(l => l.Id == listingId && l.IsPublished)
+                .Select(l => new ReportableListing(l.Id, l.Title, l.OwnerId))
+                .FirstOrDefaultAsync(ct);
+
+        return _db.Properties.AsNoTracking()
+            .Where(p => p.Id == listingId)
             .Where(Property.PubliclyViewable(utcNow))
             .Select(p => new ReportableListing(p.Id, p.Title, p.OwnerId))
             .FirstOrDefaultAsync(ct);
+    }
 
-    public async Task<ListingSnapshot?> GetListingSnapshotAsync(Guid propertyId, DateTime utcNow, CancellationToken ct = default)
+    public async Task<ListingSnapshot?> GetListingSnapshotAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default)
     {
+        if (kind == ListingKind.ShortStay)
+            return await ShortStaySnapshotAsync(listingId, ct);
+
+        var propertyId = listingId;
         var p = await _db.Properties.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == propertyId, ct);
         if (p is null)
@@ -171,8 +196,38 @@ public sealed class ListingReportRepository : IListingReportRepository
         var price = p.ListingType == ListingType.ForSale ? p.PurchasePrice : p.ColdRent ?? p.WarmRent ?? p.PurchasePrice;
 
         return new ListingSnapshot(
-            p.Id, p.Title, p.OwnerId, p.ListingType, p.Status.ToString(), p.IsPublished, p.IsTakenDown,
+            p.Id, p.Title, p.OwnerId, ListingKind.Property, p.ListingType, p.Status.ToString(), p.IsPublished, p.IsTakenDown,
             p.TakenDownReason, p.IsDeleted, visible, price, p.CurrencyCode, p.City, p.PublishedAt, p.ExpiresAt);
+    }
+
+    private async Task<ListingSnapshot?> ShortStaySnapshotAsync(Guid listingId, CancellationToken ct)
+    {
+        var l = await _db.ShortStayListings.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.Id == listingId)
+            .Select(x => new
+            {
+                x.Id,
+                x.Title,
+                x.OwnerId,
+                x.IsPublished,
+                x.TakenDownAt,
+                x.TakenDownReason,
+                x.IsDeleted,
+                x.CurrencyCode,
+                x.City,
+                x.PublishedAt,
+                FromPrice = x.RoomTypes.Where(rt => rt.IsActive).Select(rt => (decimal?)rt.BasePricePerNight).Min(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (l is null)
+            return null;
+
+        var takenDown = l.TakenDownAt != null;
+        var visible = !l.IsDeleted && l.IsPublished;
+        var status = l.IsDeleted ? "Deleted" : takenDown ? "TakenDown" : l.IsPublished ? "Published" : "Unpublished";
+        return new ListingSnapshot(
+            l.Id, l.Title, l.OwnerId, ListingKind.ShortStay, null, status, l.IsPublished, takenDown,
+            l.TakenDownReason, l.IsDeleted, visible, l.FromPrice, l.CurrencyCode, l.City, l.PublishedAt, null);
     }
 
     public async Task<(int Total, int Dismissed)> GetReporterHistoryAsync(Guid reporterUserId, CancellationToken ct = default)
@@ -227,15 +282,17 @@ public sealed class ListingReportRepository : IListingReportRepository
 
     private IQueryable<ReportWithListing> Joined() =>
         from r in _db.ListingReports.AsNoTracking()
-        join p in _db.Properties.IgnoreQueryFilters().AsNoTracking() on r.PropertyId equals p.Id into listings
+        join p in _db.Properties.IgnoreQueryFilters().AsNoTracking() on r.PropertyId equals (Guid?)p.Id into listings
         from p in listings.DefaultIfEmpty()
+        join s in _db.ShortStayListings.IgnoreQueryFilters().AsNoTracking() on r.ShortStayListingId equals (Guid?)s.Id into stays
+        from s in stays.DefaultIfEmpty()
         select new ReportWithListing
         {
             Report = r,
-            Title = p == null ? null : p.Title,
+            Title = p != null ? p.Title : s != null ? s.Title : null,
             ListingType = p == null ? null : (ListingType?)p.ListingType,
-            Deleted = p == null ? null : (bool?)p.IsDeleted,
-            TakenDown = p == null ? null : (bool?)(p.TakenDownAt != null),
+            Deleted = p != null ? (bool?)p.IsDeleted : s != null ? (bool?)s.IsDeleted : null,
+            TakenDown = p != null ? (bool?)(p.TakenDownAt != null) : s != null ? (bool?)(s.TakenDownAt != null) : null,
         };
 
     private static IQueryable<ReportWithListing> ApplyFilter(
@@ -272,6 +329,14 @@ public sealed class ListingReportRepository : IListingReportRepository
         if (filter.PropertyId is { } propertyId)
             query = query.Where(x => x.Report.PropertyId == propertyId);
 
+        if (filter.ShortStayListingId is { } shortStayId)
+            query = query.Where(x => x.Report.ShortStayListingId == shortStayId);
+
+        if (filter.ListingKind is { } kind)
+            query = kind == ListingKind.ShortStay
+                ? query.Where(x => x.Report.ShortStayListingId != null)
+                : query.Where(x => x.Report.PropertyId != null);
+
         if (filter.FromUtc is { } from)
             query = query.Where(x => x.Report.CreatedAt >= from);
 
@@ -286,7 +351,7 @@ public sealed class ListingReportRepository : IListingReportRepository
             var pattern = $"%{EscapeLike(term)}%";
             query = query.Where(x =>
                 (number != null && x.Report.Number == number) ||
-                (id != null && (x.Report.PropertyId == id || x.Report.Id == id)) ||
+                (id != null && (x.Report.PropertyId == id || x.Report.ShortStayListingId == id || x.Report.Id == id)) ||
                 EF.Functions.ILike(x.Report.ListingTitleSnapshot, pattern, "\\") ||
                 (x.Title != null && EF.Functions.ILike(x.Title, pattern, "\\")));
         }

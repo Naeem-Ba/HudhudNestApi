@@ -103,6 +103,20 @@ public sealed class AccountDataExportRepository : IAccountDataExportRepository
             })
             .ToListAsync(ct);
 
+        // Saved short stays live in their own table (a short-stay id is not a property id); same list, tagged with the kind.
+        var shortStayFavorites = await _db.ShortStayFavorites
+            .AsNoTracking()
+            .Where(f => f.UserId == userId)
+            .Select(f => new AccountDataExportFavorite
+            {
+                PropertyId = f.ShortStayListingId,
+                PropertyTitle = f.ShortStayListing != null ? f.ShortStayListing.Title : string.Empty,
+                CreatedAt = f.CreatedAt,
+                ListingKind = "ShortStay"
+            })
+            .ToListAsync(ct);
+        favorites.AddRange(shortStayFavorites);
+
         var visits = await _db.VisitRequests
             .AsNoTracking()
             .Where(v => v.RequesterId == userId)

@@ -1,7 +1,12 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Moderation.Enums;
 
 namespace HudhudNestApi.Application.Moderation;
+
+// PropertyId in these DTOs is the id of the reported listing in its own table and predates short stays:
+// read it together with ListingKind (Property = a sale/rent listing, ShortStay = a short stay). It is
+// kept under that name so existing clients keep working.
 
 // ── Reporter side ───────────────────────────────────────────────────────
 // What the reporter sees of their own report. It never carries the admin's identity, internal
@@ -32,6 +37,7 @@ public sealed record MyListingReportDto(
     Guid Id,
     string ReferenceNumber,
     Guid PropertyId,
+    ListingKind ListingKind,
     string ListingTitle,
     ListingReportReason Reason,
     string? Details,
@@ -55,6 +61,7 @@ public sealed record AdminListingReportSummaryDto(
     Guid Id,
     string ReferenceNumber,
     Guid PropertyId,
+    ListingKind ListingKind,
     string ListingTitle,
     ListingType? ListingType,
     bool ListingDeleted,
@@ -90,7 +97,8 @@ public sealed record AdminListingReportStatsDto(
 public sealed record AdminListingSnapshotDto(
     Guid Id,
     string CurrentTitle,
-    ListingType ListingType,
+    ListingKind ListingKind,
+    ListingType? ListingType,
     string Status,
     bool IsPublished,
     bool IsTakenDown,

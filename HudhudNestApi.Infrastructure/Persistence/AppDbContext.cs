@@ -174,6 +174,7 @@ public sealed class AppDbContext
     // Short-Stay Accommodation subsystem
     public DbSet<AccommodationType> AccommodationTypes => Set<AccommodationType>();
     public DbSet<ShortStayListing> ShortStayListings => Set<ShortStayListing>();
+    public DbSet<ShortStayFavorite> ShortStayFavorites => Set<ShortStayFavorite>();
     public DbSet<RoomType> ShortStayRoomTypes => Set<RoomType>();
     public DbSet<AccommodationUnit> AccommodationUnits => Set<AccommodationUnit>();
     public DbSet<PricingRule> ShortStayPricingRules => Set<PricingRule>();
