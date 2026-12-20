@@ -146,16 +146,19 @@ public sealed class RefreshTokenRepository
                 },
                 ct);
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        catch (Exception ex) when (IsSessionLockFailure(ex))
         {
             // The 3 s lock_timeout of this transaction ran out while another session operation of the same account held
-            // the lock (SQLSTATE 55P03 only: a deadlock or any other database error is not this condition and keeps
-            // propagating). The transaction is rolled back already: no token row, nothing changed. The caller answers
-            // 503 SESSION_LOCK_TIMEOUT and issues no cookie, token or device binding; it does not retry on its own.
+            // the lock (55P03), or this transaction was chosen as the victim of a deadlock with a transaction that holds
+            // the Users row (40P01, e.g. linking a social login to an existing account). The provider can raise either
+            // directly or Entity Framework can wrap it, so the whole exception chain is read, exactly as for credential
+            // changes. Any other database error (serialization failure, constraint, connection) is not this condition and
+            // keeps propagating. The transaction is rolled back already: no token row, nothing changed. The caller
+            // answers 503 SESSION_LOCK_TIMEOUT and issues no cookie, token or device binding; it does not retry on its own.
             _logger.LogWarning(
                 "Signing in user {UserId} did not get the account's session lock in time ({SqlState}); no session was issued.",
                 userId,
-                ex.SqlState);
+                SessionLockSqlState(ex));
             throw new SessionLockTimeoutException("The account's session lock was not available in time; the sign-in was not applied.");
         }
     }
@@ -202,10 +205,11 @@ public sealed class RefreshTokenRepository
 
                 var inserted = await InsertAsync(rotatedFrom.UserId, refreshToken, createdByIp, now, familyId, ct);
 
-                // A normal rotation replaces a token that was just ended, so the number of live sessions does not
-                // change and nothing is trimmed. A replay inside the grace window hands out a sibling token and does
-                // add one; without a bound, replaying one old token could mint any number of live sessions. The
-                // family being rotated is never evicted as a whole by this call (that would end the token just issued).
+                // A rotation, and a replay inside the grace window (which hands out a sibling token), both stay inside the
+                // session being rotated: the number of live SESSIONS does not change, so no other session is trimmed
+                // because of them. The trim is still run: it is what keeps the cap true when the account holds more
+                // sessions than allowed (a lowered limit, a legacy token), and it never selects the session being
+                // rotated, whose new token would otherwise be ended with it.
                 await EndSessionsBeyondLimitAsync(
                     rotatedFrom.UserId, createdByIp, now, excludeTokenId: inserted.Id, protectedFamilyId: familyId, ct);
                 return true;
@@ -236,6 +240,19 @@ public sealed class RefreshTokenRepository
         }
     }
 
+    /// <summary>
+    /// Keeps the number of live SESSIONS (not tokens) within Jwt:MaxActiveSessions and ends the surplus, oldest first.
+    /// A session is one sign-in and everything that came from it: its FamilyId (a token without one, issued before the
+    /// column existed and not yet rotated, is a session of its own: its Id). A rotation replaces a token inside the same
+    /// session, and a duplicate refresh inside the grace window adds a sibling token to the same session, so neither
+    /// uses up a place of the cap; only a sign-in (a new family) does. Counting tokens, as this method used to, made one
+    /// device's duplicate refresh push another device's whole session out (finding F-14).
+    /// <paramref name="protectedFamilyId"/> is the session that is being rotated right now: it always stays, and it is
+    /// the one place of the cap that the others are counted against. A session's age is its newest live token's
+    /// CreatedAt; equal ages are ordered by the session's id so the choice is deterministic. Ending a session ends every
+    /// live token of it (a sibling left alive would keep that device signed in after it was told it had been signed out
+    /// elsewhere) and never touches a token of another session or account. Runs under the account's session lock.
+    /// </summary>
     private async Task EndSessionsBeyondLimitAsync(
         Guid userId,
         string? createdByIp,
@@ -246,7 +263,7 @@ public sealed class RefreshTokenRepository
     {
         var keepOthers = Math.Max(0, _jwtSettings.MaxActiveSessions - 1);
 
-        var survivingIds =
+        var live =
             await _db.RefreshTokens
                 .IgnoreQueryFilters()
                 .Where(
@@ -255,38 +272,22 @@ public sealed class RefreshTokenRepository
                         !token.IsRevoked &&
                         token.ExpiresAt > now &&
                         token.Id != excludeTokenId)
-                .OrderByDescending(token => token.CreatedAt)
-                .Select(token => token.Id)
-                .Take(keepOthers)
+                .Select(token => new { token.Id, token.FamilyId, token.CreatedAt })
                 .ToListAsync(ct);
 
-        var evicted =
-            await _db.RefreshTokens
-                .IgnoreQueryFilters()
-                .Where(
-                    token =>
-                        token.UserId == userId &&
-                        !token.IsRevoked &&
-                        token.ExpiresAt > now &&
-                        token.Id != excludeTokenId &&
-                        !survivingIds.Contains(token.Id))
-                .Select(token => new { token.Id, token.FamilyId })
-                .ToListAsync(ct);
+        var evictedIds = live
+            .GroupBy(token => token.FamilyId ?? token.Id)
+            .Where(session => session.Key != protectedFamilyId)
+            .OrderByDescending(session => session.Max(token => token.CreatedAt))
+            .ThenByDescending(session => session.Key)
+            .Skip(keepOthers)
+            .SelectMany(session => session.Select(token => token.Id))
+            .ToList();
 
-        if (evicted.Count == 0)
+        if (evictedIds.Count == 0)
         {
             return;
         }
-
-        // Pushing a session out ends the whole sign-in, not one of its tokens: a sibling left alive would keep the
-        // device signed in after it was told it had been signed out elsewhere. The family currently being rotated is
-        // the exception, because it is the one that just got a new token.
-        var evictedIds = evicted.Select(token => token.Id).ToList();
-        var evictedFamilies = evicted
-            .Where(token => token.FamilyId is not null && token.FamilyId != protectedFamilyId)
-            .Select(token => token.FamilyId!.Value)
-            .Distinct()
-            .ToList();
 
         var revokedOldTokens =
             await _db.RefreshTokens
@@ -297,8 +298,7 @@ public sealed class RefreshTokenRepository
                         !token.IsRevoked &&
                         token.ExpiresAt > now &&
                         token.Id != excludeTokenId &&
-                        (evictedIds.Contains(token.Id) ||
-                         (token.FamilyId != null && evictedFamilies.Contains(token.FamilyId.Value))))
+                        evictedIds.Contains(token.Id))
                 .ExecuteUpdateAsync(
                     setters =>
                         setters
@@ -775,17 +775,19 @@ public sealed class RefreshTokenRepository
     /// A lock timeout (55P03) or a deadlock (40P01) anywhere inside the transaction, whether the provider raised it
     /// directly or Entity Framework wrapped it. The transaction is rolled back by then, so nothing was applied.
     /// </summary>
-    private static bool IsSessionLockFailure(Exception exception)
+    private static bool IsSessionLockFailure(Exception exception) => SessionLockSqlState(exception) is not null;
+
+    private static string? SessionLockSqlState(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected })
+            if (current is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected } postgres)
             {
-                return true;
+                return postgres.SqlState;
             }
         }
 
-        return false;
+        return null;
     }
 
     private static string HashToken(

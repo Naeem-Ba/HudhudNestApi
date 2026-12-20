@@ -342,9 +342,9 @@ public sealed class PhoneAuthenticationWorkflow : IPhoneAuthenticationWorkflow
                 newValue: "{\"outcome\":\"blocked\"}", ct: ct);
             return Fail("ACCOUNT_UNAVAILABLE");
         }
-        user.LastLoginAt = _clock.GetUtcNow().UtcDateTime;
-        // Bookkeeping only: a sign-in from another device at the same instant must not fail this one.
-        await BestEffortUserUpdate.UpdateAsync(_users, _db, user);
+        // Bookkeeping only, and written without rotating the row's ConcurrencyStamp: a sign-in from another device at the
+        // same instant must not fail this one, and a password change in progress must not be refused because of it (F-15).
+        await LastLoginRecorder.RecordAsync(_users, _db, user.Id, _clock.GetUtcNow().UtcDateTime, ct);
         // "Succeeded" is written only once the session is stored: a lock timeout (503) or a credential change that won the
         // race leaves no session, so it must not leave a "succeeded" audit row either.
         var session = await IssueSessionAsync(user, ipAddress, ct);

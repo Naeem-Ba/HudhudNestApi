@@ -187,9 +187,8 @@ public sealed class IdentityAccessService
         DateTime loginAtUtc,
         CancellationToken ct)
     {
-        var user = await IdentityAdapterMapping.RequireAsync(_users, id, ct);
-        user.LastLoginAt = loginAtUtc;
-        user.UpdatedAt = loginAtUtc;
-        return IdentityAdapterMapping.Result(await BestEffortUserUpdate.UpdateAsync(_users, _db, user));
+        // Only the two bookkeeping columns are written, in one UPDATE that leaves the ConcurrencyStamp alone, so a
+        // credential change that is in progress on the same account is not refused because of it (finding F-15).
+        return await LastLoginRecorder.RecordAsync(_users, _db, id, loginAtUtc, ct);
     }
 }

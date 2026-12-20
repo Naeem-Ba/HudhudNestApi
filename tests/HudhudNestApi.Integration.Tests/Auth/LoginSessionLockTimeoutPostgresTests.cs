@@ -131,7 +131,8 @@ public sealed class LoginSessionLockTimeoutPostgresTests : SessionFamilyPostgres
 
     [Theory(DisplayName = "Other database errors inside the sign-in transaction are NOT turned into SESSION_LOCK_TIMEOUT (generic error, nothing stored)")]
     [InlineData("P0001", "UPDATE")] // an ordinary error raised by the database while the session limit ends the oldest session (raw statement: reaches the repository as PostgresException)
-    [InlineData("40P01", "UPDATE")] // a deadlock is not the lock timeout either
+    [InlineData("40001", "UPDATE")] // a serialization failure is not the lock timeout either (a deadlock, 40P01, is: see DeadlockInSignIn_IsMappedToTheLockTimeout)
+    [InlineData("40001", "INSERT")]
     [InlineData("P0001", "INSERT")] // while the new token is stored (reaches the repository wrapped in DbUpdateException)
     public async Task OtherDatabaseErrors_AreNotMappedToTheLockTimeout(string sqlState, string operation)
     {
@@ -170,6 +171,52 @@ public sealed class LoginSessionLockTimeoutPostgresTests : SessionFamilyPostgres
         {
             await ExecAsync($"""DROP TRIGGER IF EXISTS {trigger} ON "RefreshTokens"; DROP FUNCTION IF EXISTS fn_login_lock_timeout_test();""");
         }
+    }
+
+    [Theory(DisplayName = "F-12: a deadlock (40P01) while the sign-in ends the oldest session or stores its token, raw or wrapped by Entity Framework, answers 503 SESSION_LOCK_TIMEOUT like the lock timeout; nothing stored, and the retry succeeds")]
+    [InlineData("UPDATE")] // reaches the repository as a bare PostgresException
+    [InlineData("INSERT")] // reaches the repository wrapped in DbUpdateException
+    public async Task DeadlockInSignIn_IsMappedToTheLockTimeout(string operation)
+    {
+        // This replaces the former row ("40P01", "UPDATE") of OtherDatabaseErrors_AreNotMappedToTheLockTimeout, which pinned
+        // the deadlock as a generic 500 (finding F-12). Everything that test asserted about side effects is asserted here too.
+        for (var i = 0; i < 5; i++)
+        {
+            using var seeded = await PostLoginAsync();
+            Assert.Equal(HttpStatusCode.OK, seeded.StatusCode);
+        }
+
+        var liveBefore = await LiveCountAsync();
+        var rowsBefore = (await RowsAsync()).Count;
+        var auditBefore = await LoginAuditCountAsync();
+
+        var trigger = "trg_login_deadlock_test";
+        await ExecAsync($"""
+            CREATE OR REPLACE FUNCTION fn_login_deadlock_test() RETURNS trigger AS $$
+            BEGIN RAISE EXCEPTION 'injected deadlock' USING ERRCODE = '40P01'; END $$ LANGUAGE plpgsql;
+            CREATE TRIGGER {trigger} BEFORE {operation} ON "RefreshTokens" FOR EACH ROW
+              WHEN ({(operation == "INSERT" ? "NEW" : "OLD")}."UserId" = '{UserId}') EXECUTE FUNCTION fn_login_deadlock_test();
+            """);
+        try
+        {
+            using var response = await PostLoginAsync();
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal("SESSION_LOCK_TIMEOUT", (await Json(response)).GetProperty("errorCode").GetString());
+            Assert.False(SetsAnyCookie(response));
+            Assert.Equal(rowsBefore, (await RowsAsync()).Count);
+            Assert.Equal(liveBefore, await LiveCountAsync());
+            Assert.Equal(auditBefore, await LoginAuditCountAsync());
+        }
+        finally
+        {
+            await ExecAsync($"""DROP TRIGGER IF EXISTS {trigger} ON "RefreshTokens"; DROP FUNCTION IF EXISTS fn_login_deadlock_test();""");
+        }
+
+        // the condition is gone: the same request now signs in
+        using var retry = await PostLoginAsync();
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.True(SetsAnyCookie(retry));
     }
 
     [Fact(DisplayName = "The logout contract is unchanged: a held lock still gives 503 LOGOUT_NOT_CONFIRMED (not SESSION_LOCK_TIMEOUT) and no Set-Cookie")]

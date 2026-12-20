@@ -154,11 +154,21 @@ public sealed class SessionFamilyLifecyclePostgresTests : SessionFamilyPostgresT
         Assert.True(await IsLiveAsync(a2.Refresh));
         Assert.True(await IsLiveAsync(a3));
 
-        var deviceB = await LoginAsync(); // the limit is 2 tokens: before the fix only one of A's two tokens was ended
+        // F-14 (controlled remediation 2026-12-20): the limit (2 here) is on SESSIONS. A with its two sibling tokens is ONE
+        // session, so the second device does not push it out (this test used to expect that, which is the token counting
+        // that ended other devices' sessions). The third sign-in is the one that has to end the oldest session, and then
+        // BOTH of A's tokens must go: that is what this test is about (siblings of an evicted sign-in).
+        var deviceB = await LoginAsync();
+        Assert.True(await IsLiveAsync(a2.Refresh));
+        Assert.True(await IsLiveAsync(a3));
+        Assert.True(await IsLiveAsync(deviceB.Refresh));
+
+        var deviceC = await LoginAsync();
 
         Assert.False(await IsLiveAsync(a2.Refresh));
         Assert.False(await IsLiveAsync(a3), "a sibling of the evicted sign-in must not keep that device signed in");
         Assert.True(await IsLiveAsync(deviceB.Refresh));
+        Assert.True(await IsLiveAsync(deviceC.Refresh));
         var answer = await RefreshAsync(a3);
         Assert.Equal("REFRESH_TOKEN_SUPERSEDED", answer.Code);
     }

@@ -43,13 +43,22 @@ public abstract class SessionFamilyPostgresTestBase : IAsyncLifetime
     /// <summary>Extra configuration for the app under test (the product defaults otherwise).</summary>
     protected virtual Dictionary<string, string?> Settings => new();
 
+    /// <summary>Hook for a derived test class to adjust the test host (default: nothing).</summary>
+    protected virtual void ConfigureHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+    }
+
     protected HttpClient Client => _client!;
     protected WebApplicationFactory<Program> App => _app!;
 
     public async Task InitializeAsync()
     {
         await _database.PrepareDatabaseAsync();
-        _app = _database.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings)));
+        _app = _database.WithWebHostBuilder(b =>
+        {
+            b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(Settings));
+            ConfigureHost(b);
+        });
         _client = _app.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         Email = $"sf{Guid.NewGuid():N}@test.local";
         UserId = (await _database.SeedUserAsync(Email)).IdentityId;
