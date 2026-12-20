@@ -58,6 +58,36 @@ public sealed class SocialLoginSessionLockTimeoutPostgresTests
         Assert.Equal(rowsBefore + 1, await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{userId}'"""));
     }
 
+    [Fact(DisplayName = "F-2 (Apple endpoint, its own action): lock held past the timeout: 503 SESSION_LOCK_TIMEOUT, no Set-Cookie, no session row; the retry succeeds")]
+    public async Task Apple_LockTimeout_Answers503_AndLeavesNoSession()
+    {
+        var email = $"apple-lock-{Guid.NewGuid():N}@example.test";
+        var seed = new SocialIdentitySeed($"token-apple-{Guid.NewGuid():N}", "Apple", $"apple-{Guid.NewGuid():N}", email, true);
+        await using var factory = new PostgresAuthTestFactory(null, new[] { seed });
+        await factory.PrepareDatabaseAsync();
+        using var client = factory.CreateClient(new() { HandleCookies = false });
+
+        using (var first = await client.PostAsJsonAsync("/api/auth/social/apple", new { identityToken = seed.RawToken }))
+            Assert.True(first.StatusCode == HttpStatusCode.OK, $"first Apple sign-in answered {(int)first.StatusCode}: {await first.Content.ReadAsStringAsync()}");
+        var userId = await ScalarGuidAsync($"""SELECT "Id" FROM "Users" WHERE "NormalizedEmail" = '{email.ToUpperInvariant()}'""");
+        var rowsBefore = await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{userId}'""");
+
+        var holder = await SessionLockHolder.AcquireAsync(ConnectionString, userId);
+        using var timedOut = await client.PostAsJsonAsync("/api/auth/social/apple", new { identityToken = seed.RawToken });
+        await holder.CommitAsync();
+        await holder.DisposeAsync();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, timedOut.StatusCode);
+        var body = JsonDocument.Parse(await timedOut.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("SESSION_LOCK_TIMEOUT", body.GetProperty("code").GetString());
+        Assert.False(timedOut.Headers.Contains("Set-Cookie"), "a refused sign-in must not set any cookie");
+        Assert.Equal(rowsBefore, await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{userId}'"""));
+
+        using var retry = await client.PostAsJsonAsync("/api/auth/social/apple", new { identityToken = seed.RawToken });
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(rowsBefore + 1, await ScalarAsync($"""SELECT count(*) FROM "RefreshTokens" WHERE "UserId" = '{userId}'"""));
+    }
+
     private static async Task<Guid> ScalarGuidAsync(string sql)
     {
         await using var connection = new NpgsqlConnection(ConnectionString);
