@@ -41,8 +41,10 @@ jobs:
     runs-on: ubuntu-24.04
     # Measured 2026-12-01: this job normally takes 30-39 min; the integration
     # test step alone swings 15-33 min between runners, so 40 min cancelled
-    # green runs. 60 min keeps a margin; a real hang still stops at 60.
-    timeout-minutes: 60
+    # green runs. 2026-12-20: the same code took 47 min on a PR run and hit 60 min
+    # on the master push (integration step 45 min), cancelling the gate in the
+    # migrator step. 75 min keeps a margin; a real hang still stops at 75.
+    timeout-minutes: 75
 
     services:
       postgres_test:
