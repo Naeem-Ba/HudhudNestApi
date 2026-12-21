@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -42,12 +43,17 @@ public sealed class GetListingReportReasonsQueryHandler
 
 // ── Submit ───────────────────────────────────────────────────────────────
 
+/// <summary>
+/// <see cref="PropertyId"/> is the id of the reported listing in the table <see cref="ListingKind"/> names
+/// (the name predates short stays). The kind defaults to a sale/rent listing, so existing callers are unchanged.
+/// </summary>
 public sealed record SubmitListingReportCommand(
     Guid ReporterUserId,
     Guid PropertyId,
     ListingReportReason Reason,
     string? Details,
-    Guid? ClientRequestId) : IRequest<SubmitListingReportResult>;
+    Guid? ClientRequestId,
+    ListingKind ListingKind = ListingKind.Property) : IRequest<SubmitListingReportResult>;
 
 /// <summary><see cref="Created"/> is false when the same dialog's request was replayed and the first report is returned.</summary>
 public sealed record SubmitListingReportResult(MyListingReportDto Report, bool Created);
@@ -57,6 +63,7 @@ public sealed class SubmitListingReportCommandValidator : AbstractValidator<Subm
     public SubmitListingReportCommandValidator()
     {
         RuleFor(x => x.PropertyId).NotEmpty().WithMessage("حدد الإعلان المبلّغ عنه.");
+        RuleFor(x => x.ListingKind).IsInEnum().WithMessage("نوع الإعلان غير صالح.");
         RuleFor(x => x.Reason).IsInEnum().WithMessage("اختر سبب البلاغ.").WithErrorCode("REPORT_REASON_INVALID");
         RuleFor(x => x.Details)
             .MaximumLength(ListingReportPolicy.MaxDetailsLength)
@@ -119,19 +126,19 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
                 }
             }
 
-            var listing = await _reports.GetReportableListingAsync(request.PropertyId, now, ct)
+            var listing = await _reports.GetReportableListingAsync(request.ListingKind, request.PropertyId, now, ct)
                 ?? throw new NotFoundException("الإعلان غير موجود أو لم يعد منشورًا.");
 
             if (listing.OwnerId == request.ReporterUserId)
                 throw new ConflictException("لا يمكنك الإبلاغ عن إعلانك.", ListingReportErrorCodes.OwnListing);
 
-            var open = await _reports.FindOpenAsync(request.ReporterUserId, listing.Id, ct);
+            var open = await _reports.FindOpenAsync(request.ReporterUserId, request.ListingKind, listing.Id, ct);
             if (open is not null)
                 throw new ConflictException(
                     $"لديك بلاغ مفتوح عن هذا الإعلان ({open.ReferenceNumber}) وهو قيد المعالجة.",
                     ListingReportErrorCodes.AlreadyOpen);
 
-            var lastClosed = await _reports.LastClosedAtAsync(request.ReporterUserId, listing.Id, request.Reason, ct);
+            var lastClosed = await _reports.LastClosedAtAsync(request.ReporterUserId, request.ListingKind, listing.Id, request.Reason, ct);
             if (lastClosed is { } closedAt && closedAt > now.AddDays(-Math.Max(0, _options.SameReasonCooldownDays)))
                 throw new ConflictException(
                     "راجعت الإدارة بلاغك السابق عن هذا الإعلان للسبب نفسه مؤخرًا. اختر سببًا آخر إذا ظهرت مشكلة جديدة.",
@@ -150,7 +157,7 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
             }
 
             report = ListingReport.Submit(
-                request.ReporterUserId, listing.Id, listing.OwnerId, listing.Title,
+                request.ReporterUserId, request.ListingKind, listing.Id, listing.OwnerId, listing.Title,
                 request.Reason, request.Details, request.ClientRequestId, now);
 
             await _reports.AddAsync(report, ct);
@@ -158,7 +165,7 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
                 report.Id, request.ReporterUserId, ListingReportEventType.Created, isInternal: false, now,
                 toValue: report.Reason.ToString()), ct);
 
-            var othersOpen = await _reports.ListOpenForPropertyAsync(listing.Id, ct);
+            var othersOpen = await _reports.ListOpenForListingAsync(request.ListingKind, listing.Id, ct);
             isFirstOpenOnListing = othersOpen.Count == 0;
             await EscalateIfManyReportersAsync(report, othersOpen, now, ct);
 
@@ -172,8 +179,8 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
         }
 
         _logger.LogInformation(
-            "Listing report submitted. ReportId={ReportId}, PropertyId={PropertyId}, Reason={Reason}, Priority={Priority}",
-            report.Id, report.PropertyId, report.Reason, report.Priority);
+            "Listing report submitted. ReportId={ReportId}, ListingKind={ListingKind}, ListingId={ListingId}, Reason={Reason}, Priority={Priority}",
+            report.Id, report.ListingKind, report.ListingId, report.Reason, report.Priority);
 
         // Tell the admins about the first open report on a listing and about every high-priority one;
         // further routine reports on a listing already in the queue only update the queue.
@@ -247,7 +254,8 @@ public sealed class GetMyListingReportQueryHandler : IRequestHandler<GetMyListin
     }
 }
 
-public sealed record GetMyOpenReportForListingQuery(Guid ReporterUserId, Guid PropertyId) : IRequest<MyOpenReportStatusDto>;
+public sealed record GetMyOpenReportForListingQuery(
+    Guid ReporterUserId, Guid PropertyId, ListingKind ListingKind = ListingKind.Property) : IRequest<MyOpenReportStatusDto>;
 
 public sealed class GetMyOpenReportForListingQueryHandler : IRequestHandler<GetMyOpenReportForListingQuery, MyOpenReportStatusDto>
 {
@@ -256,7 +264,7 @@ public sealed class GetMyOpenReportForListingQueryHandler : IRequestHandler<GetM
 
     public async Task<MyOpenReportStatusDto> Handle(GetMyOpenReportForListingQuery request, CancellationToken ct)
     {
-        var open = await _reports.FindOpenAsync(request.ReporterUserId, request.PropertyId, ct);
+        var open = await _reports.FindOpenAsync(request.ReporterUserId, request.ListingKind, request.PropertyId, ct);
         return open is null
             ? new(false, null, null, null)
             : new(true, open.Id, open.ReferenceNumber, ListingReportViews.ReporterStatus(open.Status));

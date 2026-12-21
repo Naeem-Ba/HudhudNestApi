@@ -1,8 +1,10 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Moderation;
 using HudhudNestApi.Domain.Moderation.Entities;
+using HudhudNestApi.Domain.ShortStay.Entities;
 using HudhudNestApi.Domain.Users.Entities;
 
 namespace HudhudNestApi.Infrastructure.Persistence.Configurations;
@@ -17,6 +19,9 @@ public sealed class ListingReportConfiguration : IEntityTypeConfiguration<Listin
         {
             // Defence in depth for the rules the domain already enforces.
             table.HasCheckConstraint("CK_ListingReports_Priority", "\"Priority\" BETWEEN 1 AND 4");
+            // A report names exactly one listing: a sale/rent listing or a short stay, never both and never neither.
+            table.HasCheckConstraint("CK_ListingReports_OneListing",
+                "(\"PropertyId\" IS NOT NULL AND \"ShortStayListingId\" IS NULL) OR (\"PropertyId\" IS NULL AND \"ShortStayListingId\" IS NOT NULL)");
             table.HasCheckConstraint("CK_ListingReports_NotOwnListing", "\"ReporterUserId\" <> \"ListingOwnerId\"");
             table.HasCheckConstraint(
                 "CK_ListingReports_ClosedHasOutcome",
@@ -30,6 +35,8 @@ public sealed class ListingReportConfiguration : IEntityTypeConfiguration<Listin
         builder.HasIndex(r => r.Number).IsUnique();
         builder.Ignore(r => r.ReferenceNumber);
         builder.Ignore(r => r.IsOpen);
+        builder.Ignore(r => r.ListingKind);
+        builder.Ignore(r => r.ListingId);
 
         builder.Property(r => r.Reason).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(r => r.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
@@ -49,6 +56,12 @@ public sealed class ListingReportConfiguration : IEntityTypeConfiguration<Listin
             .HasForeignKey(r => r.PropertyId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Short-stay listings have ids of their own and their own table, hence their own column and key.
+        builder.HasOne<ShortStayListing>()
+            .WithMany()
+            .HasForeignKey(r => r.ShortStayListingId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne<UserAccount>()
             .WithMany()
             .HasForeignKey(r => r.ReporterUserId)
@@ -65,6 +78,12 @@ public sealed class ListingReportConfiguration : IEntityTypeConfiguration<Listin
             .HasDatabaseName("IX_ListingReports_OpenPerReporterAndListing")
             .HasFilter("\"IsDeleted\" = false AND \"Status\" IN ('New', 'UnderReview', 'WaitingForInformation', 'ActionRequired')");
 
+        // The same rule for short stays (PropertyId is null on those rows, so the index above never sees them).
+        builder.HasIndex(r => new { r.ReporterUserId, r.ShortStayListingId })
+            .IsUnique()
+            .HasDatabaseName("IX_ListingReports_OpenPerReporterAndShortStay")
+            .HasFilter("\"IsDeleted\" = false AND \"ShortStayListingId\" IS NOT NULL AND \"Status\" IN ('New', 'UnderReview', 'WaitingForInformation', 'ActionRequired')");
+
         // Replays of the same dialog submit (see ListingReport.ClientRequestId).
         builder.HasIndex(r => new { r.ReporterUserId, r.ClientRequestId })
             .IsUnique()
@@ -75,6 +94,7 @@ public sealed class ListingReportConfiguration : IEntityTypeConfiguration<Listin
         builder.HasIndex(r => new { r.Status, r.CreatedAt });
         builder.HasIndex(r => new { r.Priority, r.CreatedAt });
         builder.HasIndex(r => new { r.PropertyId, r.CreatedAt });
+        builder.HasIndex(r => new { r.ShortStayListingId, r.CreatedAt });
         builder.HasIndex(r => new { r.AssignedAdminId, r.Status });
         builder.HasIndex(r => new { r.ReporterUserId, r.CreatedAt });
         builder.HasIndex(r => r.ListingOwnerId);

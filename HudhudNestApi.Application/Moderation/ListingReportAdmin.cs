@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
@@ -7,6 +8,7 @@ using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
+using HudhudNestApi.Application.ShortStay.Admin;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -304,7 +306,7 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
                     if (outcome == ListingReportOutcome.ListingTakenDown)
                     {
                         // "Taken down" must be true, not just typed: the listing has to be off the site.
-                        var listing = await _reports.GetListingSnapshotAsync(report.PropertyId, now, ct);
+                        var listing = await _reports.GetListingSnapshotAsync(report.ListingKind, report.ListingId, now, ct);
                         if (listing is not null && !listing.IsTakenDown && !listing.IsDeleted)
                             throw new ConflictException(
                                 "الإعلان ما زال منشورًا. أوقف الإعلان أولًا ثم أغلق البلاغ بهذه النتيجة.",
@@ -369,17 +371,20 @@ public sealed class ListingReportListingActionCommandHandler
 {
     private readonly IListingReportRepository _reports;
     private readonly IAdminListingService _listings;
+    private readonly ISender _sender;
     private readonly IUnitOfWork _uow;
     private readonly ListingReportAdminDetailBuilder _detail;
 
     public ListingReportListingActionCommandHandler(
         IListingReportRepository reports,
         IAdminListingService listings,
+        ISender sender,
         IUnitOfWork uow,
         ListingReportAdminDetailBuilder detail)
     {
         _reports = reports;
         _listings = listings;
+        _sender = sender;
         _uow = uow;
         _detail = detail;
     }
@@ -389,10 +394,23 @@ public sealed class ListingReportListingActionCommandHandler
         var report = await _reports.GetByIdAsync(request.ReportId, ct)
             ?? throw new NotFoundException("البلاغ غير موجود.");
 
-        var result = request.TakeDown
-            ? await _listings.TakeDownListingAsync(report.PropertyId, request.Reason, request.AdminUserId, request.IpAddress, ct)
-            : await _listings.RestoreListingAsync(report.PropertyId, request.Reason, request.AdminUserId, request.IpAddress, ct);
-        ThrowIfFailed(result);
+        if (report.ListingKind == ListingKind.ShortStay)
+        {
+            // A short stay is taken down by its own administrative command (same take-down rules, audit and
+            // owner notification as the admin short-stay page); the report only records that it happened.
+            // A missing listing answers 404 and a take-down/restore in the wrong state a conflict from the domain.
+            var shortStayId = report.ShortStayListingId!.Value;
+            _ = request.TakeDown
+                ? await _sender.Send(new TakeDownShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress), ct)
+                : await _sender.Send(new RestoreShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress), ct);
+        }
+        else
+        {
+            var result = request.TakeDown
+                ? await _listings.TakeDownListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, ct)
+                : await _listings.RestoreListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, ct);
+            ThrowIfFailed(result);
+        }
 
         var now = DateTime.UtcNow;
         report.MarkReviewed(now);
@@ -440,7 +458,10 @@ internal static class ListingReportAdminViews
     {
         reportId = r.Id,
         reference = r.ReferenceNumber,
+        listingKind = r.ListingKind.ToString(),
+        listingId = r.ListingId,
         propertyId = r.PropertyId,
+        shortStayListingId = r.ShortStayListingId,
         status = r.Status.ToString(),
         priority = r.Priority.ToString(),
         assignedAdminId = r.AssignedAdminId,
@@ -463,7 +484,8 @@ internal static class ListingReportAdminViews
         return new AdminListingReportSummaryDto(
             r.Id,
             r.ReferenceNumber,
-            r.PropertyId,
+            r.ListingId,
+            r.ListingKind,
             string.IsNullOrWhiteSpace(row.CurrentListingTitle) ? r.ListingTitleSnapshot : row.CurrentListingTitle!,
             row.ListingType,
             row.ListingDeleted,
@@ -502,9 +524,9 @@ public sealed class ListingReportAdminDetailBuilder
         var report = await _reports.GetByIdAsync(reportId, ct)
             ?? throw new NotFoundException("البلاغ غير موجود.");
 
-        var listing = await _reports.GetListingSnapshotAsync(report.PropertyId, now, ct);
+        var listing = await _reports.GetListingSnapshotAsync(report.ListingKind, report.ListingId, now, ct);
         var events = await _reports.ListEventsAsync(report.Id, includeInternal: true, ct);
-        var related = await _reports.ListForPropertyAsync(report.PropertyId, report.Id, RelatedReportsShown, ct);
+        var related = await _reports.ListForListingAsync(report.ListingKind, report.ListingId, report.Id, RelatedReportsShown, ct);
         var (totalByReporter, dismissedByReporter) = await _reports.GetReporterHistoryAsync(report.ReporterUserId, ct);
 
         var ids = new HashSet<Guid> { report.ReporterUserId, report.ListingOwnerId };
@@ -522,7 +544,7 @@ public sealed class ListingReportAdminDetailBuilder
         var labels = await _reports.GetUserLabelsAsync(ids, ct);
 
         // Counted over every open report on the listing, not just the related ones shown.
-        var openOnListing = await _reports.ListOpenForPropertyAsync(report.PropertyId, ct);
+        var openOnListing = await _reports.ListOpenForListingAsync(report.ListingKind, report.ListingId, ct);
         var openCount = openOnListing.Count;
         var distinctOpenReporters = openOnListing.Select(r => r.ReporterUserId).Distinct().Count();
 
@@ -541,7 +563,7 @@ public sealed class ListingReportAdminDetailBuilder
             report.ReopenCount,
             report.CreatedAt + _options.ReviewTarget(report.Priority),
             listing is null ? null : new AdminListingSnapshotDto(
-                listing.Id, listing.Title, listing.ListingType, listing.Status, listing.IsPublished, listing.IsTakenDown,
+                listing.Id, listing.Title, listing.Kind, listing.ListingType, listing.Status, listing.IsPublished, listing.IsTakenDown,
                 listing.TakenDownReason, listing.IsDeleted, listing.IsPubliclyVisible, listing.Price, listing.CurrencyCode,
                 listing.City, listing.PublishedAt, listing.ExpiresAt, listing.OwnerId,
                 ListingReportAdminViews.Label(labels, listing.OwnerId)),

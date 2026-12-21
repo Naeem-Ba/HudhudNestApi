@@ -5003,7 +5003,7 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.Property<short>("Priority")
                         .HasColumnType("smallint");
 
-                    b.Property<Guid>("PropertyId")
+                    b.Property<Guid?>("PropertyId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Reason")
@@ -5025,6 +5025,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShortStayListingId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Status")
@@ -5066,6 +5069,13 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasDatabaseName("IX_ListingReports_OpenPerReporterAndListing")
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN ('New', 'UnderReview', 'WaitingForInformation', 'ActionRequired')");
 
+                    b.HasIndex("ReporterUserId", "ShortStayListingId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ListingReports_OpenPerReporterAndShortStay")
+                        .HasFilter("\"IsDeleted\" = false AND \"ShortStayListingId\" IS NOT NULL AND \"Status\" IN ('New', 'UnderReview', 'WaitingForInformation', 'ActionRequired')");
+
+                    b.HasIndex("ShortStayListingId", "CreatedAt");
+
                     b.HasIndex("Status", "CreatedAt");
 
                     b.ToTable("ListingReports", null, t =>
@@ -5073,6 +5083,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_ListingReports_ClosedHasOutcome", "(\"Status\" IN ('Resolved', 'Dismissed')) = (\"Outcome\" IS NOT NULL AND \"ResolvedAt\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ListingReports_NotOwnListing", "\"ReporterUserId\" <> \"ListingOwnerId\"");
+
+                            t.HasCheckConstraint("CK_ListingReports_OneListing", "(\"PropertyId\" IS NOT NULL AND \"ShortStayListingId\" IS NULL) OR (\"PropertyId\" IS NULL AND \"ShortStayListingId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ListingReports_Priority", "\"Priority\" BETWEEN 1 AND 4");
                         });
@@ -8130,6 +8142,24 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("ShortStayRoomTypes", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.ShortStayFavorite", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShortStayListingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("UserId", "ShortStayListingId");
+
+                    b.HasIndex("ShortStayListingId");
+
+                    b.ToTable("ShortStayFavorites", (string)null);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11045,14 +11075,18 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", null)
                         .WithMany()
                         .HasForeignKey("PropertyId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("ReporterUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", null)
+                        .WithMany()
+                        .HasForeignKey("ShortStayListingId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Moderation.Entities.ListingReportEvent", b =>
@@ -11672,6 +11706,25 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("ShortStayListing");
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.ShortStayFavorite", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", "ShortStayListing")
+                        .WithMany()
+                        .HasForeignKey("ShortStayListingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ShortStayListing");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", b =>

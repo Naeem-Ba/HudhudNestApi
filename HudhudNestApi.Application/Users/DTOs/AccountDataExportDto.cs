@@ -93,9 +93,13 @@ public sealed class AccountDataExportReview
 
 public sealed class AccountDataExportFavorite
 {
+    /// <summary>The id of the saved listing in the table named by <see cref="ListingKind"/> (the name predates short stays).</summary>
     public Guid PropertyId { get; init; }
     public string PropertyTitle { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; }
+
+    /// <summary><c>Property</c> (sale/rent) or <c>ShortStay</c>; an export written before short stays was all <c>Property</c>.</summary>
+    public string ListingKind { get; init; } = "Property";
 }
 
 public sealed class AccountDataExportVisitRequest

@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Moderation.Entities;
 using HudhudNestApi.Domain.Moderation.Enums;
@@ -15,15 +16,15 @@ public interface IListingReportRepository
 
     Task<ListingReport?> FindByClientRequestAsync(Guid reporterUserId, Guid clientRequestId, CancellationToken ct = default);
 
-    Task<ListingReport?> FindOpenAsync(Guid reporterUserId, Guid propertyId, CancellationToken ct = default);
+    Task<ListingReport?> FindOpenAsync(Guid reporterUserId, ListingKind kind, Guid listingId, CancellationToken ct = default);
 
     /// <summary>When this account's latest closed report on the listing for this reason was closed, if any.</summary>
-    Task<DateTime?> LastClosedAtAsync(Guid reporterUserId, Guid propertyId, ListingReportReason reason, CancellationToken ct = default);
+    Task<DateTime?> LastClosedAtAsync(Guid reporterUserId, ListingKind kind, Guid listingId, ListingReportReason reason, CancellationToken ct = default);
 
     Task<int> CountByReporterSinceAsync(Guid reporterUserId, DateTime sinceUtc, CancellationToken ct = default);
 
     /// <summary>Open reports on a listing (tracked), for the "several accounts" escalation.</summary>
-    Task<IReadOnlyList<ListingReport>> ListOpenForPropertyAsync(Guid propertyId, CancellationToken ct = default);
+    Task<IReadOnlyList<ListingReport>> ListOpenForListingAsync(ListingKind kind, Guid listingId, CancellationToken ct = default);
 
     Task<(IReadOnlyList<ListingReport> Items, int Total)> ListByReporterAsync(
         Guid reporterUserId, int page, int pageSize, CancellationToken ct = default);
@@ -37,13 +38,13 @@ public interface IListingReportRepository
     Task<IReadOnlyList<ListingReportEvent>> ListEventsAsync(Guid reportId, bool includeInternal, CancellationToken ct = default);
 
     /// <summary>Other reports on the same listing, newest first (admin view).</summary>
-    Task<IReadOnlyList<ListingReport>> ListForPropertyAsync(Guid propertyId, Guid exceptReportId, int take, CancellationToken ct = default);
+    Task<IReadOnlyList<ListingReport>> ListForListingAsync(ListingKind kind, Guid listingId, Guid exceptReportId, int take, CancellationToken ct = default);
 
     /// <summary>The listing if a visitor can see it right now (the same rule as the public detail page), else null.</summary>
-    Task<ReportableListing?> GetReportableListingAsync(Guid propertyId, DateTime utcNow, CancellationToken ct = default);
+    Task<ReportableListing?> GetReportableListingAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default);
 
     /// <summary>The listing as it is now for the admin, including when it was deleted or taken down. Null only if the row is gone.</summary>
-    Task<ListingSnapshot?> GetListingSnapshotAsync(Guid propertyId, DateTime utcNow, CancellationToken ct = default);
+    Task<ListingSnapshot?> GetListingSnapshotAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default);
 
     /// <summary>How many reports this account sent, and how many of those were dismissed (a credibility signal for the admin).</summary>
     Task<(int Total, int Dismissed)> GetReporterHistoryAsync(Guid reporterUserId, CancellationToken ct = default);
@@ -78,7 +79,9 @@ public sealed record ListingReportFilter(
     bool OverdueOnly,
     ListingReportSort Sort,
     int Page,
-    int PageSize);
+    int PageSize,
+    Guid? ShortStayListingId = null,
+    ListingKind? ListingKind = null);
 
 public sealed record ReportableListing(Guid Id, string Title, Guid OwnerId);
 
@@ -86,7 +89,8 @@ public sealed record ListingSnapshot(
     Guid Id,
     string Title,
     Guid OwnerId,
-    ListingType ListingType,
+    ListingKind Kind,
+    ListingType? ListingType,
     string Status,
     bool IsPublished,
     bool IsTakenDown,

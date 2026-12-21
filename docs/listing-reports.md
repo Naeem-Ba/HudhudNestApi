@@ -19,6 +19,9 @@ Nothing in this feature hides, deletes or restricts anything automatically.
 - `ListingReportEvents`: append-only audit timeline (`Created, StatusChanged, PriorityChanged, Assigned, Unassigned, NoteAdded, InfoRequested, ReporterResponded, ListingTakenDown, ListingRestored, Closed, Reopened`), each with actor, from/to, note and `IsInternal`.
 - If the listing is later soft-deleted the report stays readable (`listing = null` in the admin DTO; the title snapshot is kept).
 
+## Short stays (migration `AddShortStayFavoritesAndReports`)
+Short stays are reported through the same system, not a parallel one. A report points at exactly one listing: `PropertyId` (sale/rent, now nullable) **or** the new `ShortStayListingId` (FK to `ShortStayListings`); the check constraint `CK_ListingReports_OneListing` refuses both or neither, so a Guid can never be read against the wrong table. `ListingReport.ListingKind` / `ListingId` are computed from those two columns. In the DTOs the field `propertyId` keeps its name for backward compatibility and means "the id of the listing in the table named by `listingKind`" (`Property` when absent). One open report per (reporter, listing) is enforced separately for each kind. Admin: the queue and the detail carry `listingKind`, the queue filters by `listingKind` and `shortStayListingId`, and take-down/restore of a short-stay report reuses the short-stay admin commands.
+
 ## Status workflow
 `New → UnderReview → (WaitingForInformation | ActionRequired) → Resolved | Dismissed`.
 There is no separate "Reopened" status: reopening returns the report to `UnderReview`, increments `ReopenCount` and writes a `Reopened` event. The **outcome** chosen on close decides Resolved vs Dismissed (`NoViolation`, `InsufficientEvidence`, `DuplicateReport` dismiss; the others resolve). Closing needs an outcome and a note, and **never touches the listing**.
@@ -27,7 +30,7 @@ There is no separate "Reopened" status: reopening returns the report to `UnderRe
 Default priority comes from the reason (`ListingReportPolicy.DefaultPriority`: fraud, fake listing, impersonation, off-platform payment, illegal/offensive content = High). When 3 or more *different* accounts have open reports on one listing, open reports on it are raised to High. That is a queue signal only (coordinated reporting against a competitor is possible), shown to admins as a banner. Review targets (hours): Urgent 24, High 48, Normal 120, Low 240 (`ListingReports:ReviewTargetHours*`); a report past its target is "overdue".
 
 ## API
-User (`api/listing-reports`): `GET reasons`, `POST` (rate limited), `GET me`, `GET me/open?propertyId=`, `GET me/{id}`, `POST me/{id}/respond` (rate limited).
+User (`api/listing-reports`): `GET reasons`, `POST` (rate limited; body may carry `listingKind` = `Property` (default) or `ShortStay`, the listing id stays in `propertyId`), `GET me`, `GET me/open?propertyId=&listingKind=`, `GET me/{id}`, `POST me/{id}/respond` (rate limited).
 Admin (`api/admin/listing-reports`): `GET` (filters: search, status, open, reason, priority, assignedAdminId, unassigned, propertyId, from, to, overdue, sort, page, pageSize), `GET stats`, `GET assignees`, `GET {id}`, and `POST {id}/` `start-review | assign | priority | notes | request-info | action-required | close | reopen | take-down-listing | restore-listing`. Bodies carry only the decision's own inputs; the server derives status and actor.
 Take-down/restore reuse the existing reversible admin take-down of a listing (reason shown to the owner) and are also written to the report timeline and the audit log.
 
@@ -45,7 +48,7 @@ Not built. Safe evidence upload needs private, non-public storage with signed sh
 `tests/HudhudNestApi.Integration.Tests/Moderation/ListingReportTests.cs` (12 tests: lifecycle, validation, duplicates and replay, daily limit, authorization/IDOR, transitions, escalation, deleted listing, queue filters, notification failure, concurrent submit, hostile input) and `tests/HudhudNestApi.Application.Tests/Moderation/ListingReportDomainTests.cs` (state machine). App side: specs next to the pages and the report button.
 
 ## Rollout (manual, in this order)
-1. Merge API PR, run the Migrator (`AddListingReports`).
+1. Merge API PR, run the Migrator (`AddListingReports`; for short-stay reports also `AddShortStayFavoritesAndReports`, additive, no data change).
 2. Render deploy of the API.
 3. Merge app PR, then main → release and the Netlify publish.
 The app tolerates an old API: the button's calls fail softly and the form shows a generic error.

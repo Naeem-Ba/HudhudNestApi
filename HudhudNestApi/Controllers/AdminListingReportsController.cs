@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -121,6 +122,10 @@ public sealed class AdminListingReportsController : ControllerBase
         public Guid? AssignedAdminId { get; init; }
         public bool Unassigned { get; init; }
         public Guid? PropertyId { get; init; }
+        /// <summary>Only reports about one short-stay listing.</summary>
+        public Guid? ShortStayListingId { get; init; }
+        /// <summary>Only reports about sale/rent listings (Property) or only about short stays (ShortStay).</summary>
+        public ListingKind? ListingKind { get; init; }
         public DateTime? From { get; init; }
         public DateTime? To { get; init; }
         public bool Overdue { get; init; }
@@ -132,7 +137,7 @@ public sealed class AdminListingReportsController : ControllerBase
             Search, Status, Open, Reason, Priority, AssignedAdminId, Unassigned, PropertyId,
             AsUtc(From),
             AsUtc(To),
-            Overdue, Sort, Page, PageSize);
+            Overdue, Sort, Page, PageSize, ShortStayListingId, ListingKind);
 
         private static DateTime? AsUtc(DateTime? value) => value switch
         {

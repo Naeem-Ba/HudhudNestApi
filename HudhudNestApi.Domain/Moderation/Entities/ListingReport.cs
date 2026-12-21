@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Common.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Moderation.Enums;
@@ -23,7 +24,16 @@ public sealed class ListingReport : BaseEntity
     /// <summary>What the reporter and the admin quote, e.g. RPT-000042.</summary>
     public string ReferenceNumber => $"RPT-{Number:D6}";
 
-    public Guid PropertyId { get; private set; }
+    /// <summary>The reported sale/rent listing. Null when the report is about a short stay (exactly one of the two is set).</summary>
+    public Guid? PropertyId { get; private set; }
+
+    /// <summary>The reported short-stay listing. Null when the report is about a sale/rent listing.</summary>
+    public Guid? ShortStayListingId { get; private set; }
+
+    public ListingKind ListingKind => ShortStayListingId is not null ? ListingKind.ShortStay : ListingKind.Property;
+
+    /// <summary>The id of the reported listing in its own table; read it together with <see cref="ListingKind"/>.</summary>
+    public Guid ListingId => ShortStayListingId ?? PropertyId ?? Guid.Empty;
 
     public Guid ReporterUserId { get; private set; }
 
@@ -81,12 +91,28 @@ public sealed class ListingReport : BaseEntity
         string? details,
         Guid? clientRequestId,
         DateTime utcNow)
+        => Submit(reporterUserId, ListingKind.Property, propertyId, listingOwnerId, listingTitle, reason, details, clientRequestId, utcNow);
+
+    /// <summary>Same rules for every kind of listing; the kind decides which listing column is filled.</summary>
+    public static ListingReport Submit(
+        Guid reporterUserId,
+        ListingKind kind,
+        Guid listingId,
+        Guid listingOwnerId,
+        string listingTitle,
+        ListingReportReason reason,
+        string? details,
+        Guid? clientRequestId,
+        DateTime utcNow)
     {
         if (reporterUserId == Guid.Empty)
             throw new DomainException("لا يمكن تقديم بلاغ بلا حساب.");
 
-        if (propertyId == Guid.Empty)
+        if (listingId == Guid.Empty)
             throw new DomainException("البلاغ يحتاج إعلانًا محددًا.");
+
+        if (!Enum.IsDefined(kind))
+            throw new DomainException("نوع الإعلان غير صالح.");
 
         if (!Enum.IsDefined(reason))
             throw new DomainException("سبب البلاغ غير صالح.");
@@ -109,7 +135,8 @@ public sealed class ListingReport : BaseEntity
         return new ListingReport
         {
             ReporterUserId = reporterUserId,
-            PropertyId = propertyId,
+            PropertyId = kind == ListingKind.Property ? listingId : null,
+            ShortStayListingId = kind == ListingKind.ShortStay ? listingId : null,
             ListingOwnerId = listingOwnerId,
             ListingTitleSnapshot = title,
             Reason = reason,

@@ -1,3 +1,4 @@
+using HudhudNestApi.Domain.Listings.Enums;
 using HudhudNestApi.Domain.Moderation.Entities;
 using HudhudNestApi.Domain.Moderation.Enums;
 
@@ -39,7 +40,8 @@ internal static class ListingReportViews
         return new MyListingReportDto(
             report.Id,
             report.ReferenceNumber,
-            report.PropertyId,
+            report.ListingId,
+            report.ListingKind,
             report.ListingTitleSnapshot,
             report.Reason,
             report.Details,

@@ -6,6 +6,7 @@ using HudhudNestApi.Application.Favorites.Commands.AddFavorite;
 using HudhudNestApi.Application.Favorites.Commands.RemoveFavorite;
 using HudhudNestApi.Application.Favorites.DTOs;
 using HudhudNestApi.Application.Favorites.Queries.GetMyFavorites;
+using HudhudNestApi.Domain.Listings.Enums;
 
 namespace HudhudNestApi.Controllers;
 
@@ -37,13 +38,25 @@ public sealed class FavoritesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Add(Guid propertyId, CancellationToken ct)
+    public Task<IActionResult> Add(Guid propertyId, CancellationToken ct)
+        => AddCore(propertyId, ListingKind.Property, ct);
+
+    /// <summary>Saves a short stay. Same rules and answers as saving a sale/rent listing; the id is a short-stay id.</summary>
+    [HttpPost("short-stay/{listingId:guid}")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<IActionResult> AddShortStay(Guid listingId, CancellationToken ct)
+        => AddCore(listingId, ListingKind.ShortStay, ct);
+
+    private async Task<IActionResult> AddCore(Guid listingId, ListingKind kind, CancellationToken ct)
     {
         var userId = GetCurrentUserId();
         if (userId is null)
             return Unauthorized();
 
-        var result = await _sender.Send(new AddFavoriteCommand(userId.Value, propertyId), ct);
+        var result = await _sender.Send(new AddFavoriteCommand(userId.Value, listingId, kind), ct);
 
         return result.Status switch
         {
@@ -58,13 +71,23 @@ public sealed class FavoritesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Remove(Guid propertyId, CancellationToken ct)
+    public Task<IActionResult> Remove(Guid propertyId, CancellationToken ct)
+        => RemoveCore(propertyId, ListingKind.Property, ct);
+
+    [HttpDelete("short-stay/{listingId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<IActionResult> RemoveShortStay(Guid listingId, CancellationToken ct)
+        => RemoveCore(listingId, ListingKind.ShortStay, ct);
+
+    private async Task<IActionResult> RemoveCore(Guid listingId, ListingKind kind, CancellationToken ct)
     {
         var userId = GetCurrentUserId();
         if (userId is null)
             return Unauthorized();
 
-        var result = await _sender.Send(new RemoveFavoriteCommand(userId.Value, propertyId), ct);
+        var result = await _sender.Send(new RemoveFavoriteCommand(userId.Value, listingId, kind), ct);
 
         return result.Status switch
         {
