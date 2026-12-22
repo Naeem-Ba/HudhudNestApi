@@ -49,6 +49,9 @@ public sealed class LeadLifecycleService
         _notifications = notifications; _audit = audit; _logger = logger;
     }
 
+    /// <summary>How old a completion or closure must be before the repair pass may re-send its customer notice (see <see cref="RepairNoticesAsync"/>).</summary>
+    private static readonly TimeSpan CustomerNoticeRepairMinAge = TimeSpan.FromMinutes(10);
+
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     private sealed record Ctx(PublicLead Lead, IReadOnlyList<LeadAssignment> Assignments, List<Func<Task>> After)
@@ -389,7 +392,7 @@ public sealed class LeadLifecycleService
     /// Re-sends what a failed post-commit notice left undone, for requests whose completion or closure is recent
     /// (<see cref="LeadOptions.NoticeRepairHours"/>). Office and administrator notices are re-sent under the same dedupe key, so only a missing
     /// one is created. A customer notice is retried only when it never went out, at most <see cref="LeadOptions.MaxCustomerNoticeAttempts"/> times
-    /// and not more often than every ten minutes, so nobody gets the same e-mail twice. Returns how many notices it re-sent.
+    /// and not more often than every ten minutes (and never for a completion or closure younger than ten minutes), so nobody gets the same e-mail twice. Returns how many notices it re-sent.
     /// </summary>
     public async Task<int> RepairNoticesAsync(int take, CancellationToken ct)
     {
@@ -421,6 +424,13 @@ public sealed class LeadLifecycleService
                     ? (lead.ClosedReason == LeadClosedReason.GraceExpired ? LeadCustomerNoticeKind.ClosedUnconfirmed : null)
                     : (lead.GraceEndsAt is not null ? LeadCustomerNoticeKind.ConfirmCompletion : null);
                 if (kind is null) continue;
+
+                // The first send runs right after the commit and records its outcome only when it ends (an e-mail can take seconds), so
+                // until then this request looks like "never sent". A pass inside that window would send the same notice a second time.
+                // Leave a request alone until the completion or closure is old enough for the first send to have finished; a failed first
+                // send is retried from the same point on, so nothing that failed is lost, only delayed by a few minutes.
+                var triggeredAt = lead.IsClosed ? lead.ClosedAt : lead.CompletionReportedAt;
+                if (triggeredAt is { } at && now - at < CustomerNoticeRepairMinAge) continue;
 
                 var stats = await _leads.GetCustomerNoticeStatsAsync(id, kind.Value.ToString(), ct);
                 if (stats.Sent > 0 || stats.Failed >= o.MaxCustomerNoticeAttempts) continue;
