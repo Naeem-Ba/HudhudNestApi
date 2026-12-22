@@ -44,7 +44,11 @@ jobs:
 
       - name: Require a gated commit of master
         env:
-          GH_TOKEN: ${{ github.token }}
+          # In the git mirror hudhudnest/HudhudNestApi (no gate of its own) set the variable PRODUCTION_GATE_REPOSITORY
+          # to the source repository and the secret PRODUCTION_GATE_READ_TOKEN to a read-only token for it
+          # (Actions: read). Elsewhere both stay unset and the gate of this repository decides, as before.
+          GH_TOKEN: ${{ secrets.PRODUCTION_GATE_READ_TOKEN || github.token }}
+          PRODUCTION_GATE_REPOSITORY: ${{ vars.PRODUCTION_GATE_REPOSITORY }}
         run: python3 scripts/deployment/verify_release_source.py
 
   build:

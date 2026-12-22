@@ -11,6 +11,13 @@ A run may continue only when ALL of these hold:
 
 Environment (set by the workflow): GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY, GH_TOKEN,
 optional PRODUCTION_GATE_WORKFLOW (default production-gate.yml).
+
+Optional PRODUCTION_GATE_REPOSITORY (owner/name): read the gate result from that repository instead of the one the
+release runs in. Used by the git mirror hudhudnest/HudhudNestApi, which is a fast-forward copy of the source repository
+and does not run its own (58 billed minutes) gate: the mirror asks the source repository whether the very same commit
+passed there. GH_TOKEN must then be a read-only token for that repository (Actions: read). The commit SHA, master
+ancestry and workflow_dispatch checks are unchanged, and are still made in the repository the release runs in.
+
 Exit code 0 = allowed, 1 = refused (every reason is printed as a GitHub error annotation).
 """
 from __future__ import annotations
@@ -23,6 +30,7 @@ import sys
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MASTER_REF = "refs/heads/master"
+REPOSITORY_RE = re.compile(r"^[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9_.-]+$")
 
 
 def evaluate(event: str, ref: str, sha: str, is_ancestor_of_master: bool, gate_conclusions: list[str]) -> list[str]:
@@ -68,15 +76,28 @@ def gate_conclusions_for(repository: str, workflow: str, sha: str) -> list[str]:
     return [str(run.get("conclusion")) for run in runs if run.get("head_branch") == "master"]
 
 
+def gate_repository(release_repository: str, override: str) -> str | None:
+    """Repository whose Production Gate decides; None when the override is not a plain owner/name."""
+    override = override.strip()
+    if not override:
+        return release_repository
+    return override if REPOSITORY_RE.match(override) else None
+
+
 def main() -> int:
     event = os.environ.get("GITHUB_EVENT_NAME", "")
     ref = os.environ.get("GITHUB_REF", "")
     sha = os.environ.get("GITHUB_SHA", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     workflow = os.environ.get("PRODUCTION_GATE_WORKFLOW", "production-gate.yml")
+    gate_repo = gate_repository(repository, os.environ.get("PRODUCTION_GATE_REPOSITORY", ""))
+    if gate_repo is None:
+        # A malformed override is a refusal, never a silent fallback to the release repository.
+        print("::error::PRODUCTION_GATE_REPOSITORY must look like owner/name.")
+        return 1
 
     ancestor = git_is_ancestor(sha) if SHA_RE.match(sha) else False
-    conclusions = gate_conclusions_for(repository, workflow, sha) if SHA_RE.match(sha) and repository else []
+    conclusions = gate_conclusions_for(gate_repo, workflow, sha) if SHA_RE.match(sha) and gate_repo else []
 
     failures = evaluate(event, ref, sha, ancestor, conclusions)
     for failure in failures:
