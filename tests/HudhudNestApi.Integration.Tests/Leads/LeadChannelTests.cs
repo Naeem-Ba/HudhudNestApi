@@ -19,11 +19,11 @@ public sealed class LeadChannelTests : LeadTestBase
 {
     private const string SecretMarker = "SECRET-SERVICE-ACCOUNT-MARKER-DO-NOT-LEAK";
     private const string TrackingKey = "channel-test-key-0123456789-abcdefghijklmnop";
-    private static readonly DateTime Start = new(2026, 12, 6, 9, 0, 0, DateTimeKind.Utc);
 
     private sealed class MutableClock : TimeProvider
     {
-        public DateTimeOffset Now { get; set; } = new(Start);
+        // Relative to the real clock: a fixed date ends up in the past, where a request's grace period has already run out.
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
@@ -31,12 +31,22 @@ public sealed class LeadChannelTests : LeadTestBase
     {
         public volatile LeadCustomerNoticeResult Next = LeadCustomerNoticeResult.Failed;
         public int Calls;
+
+        /// <summary>When set, the first send reports that it started and then waits for the test to let it finish (no timing involved).</summary>
+        public volatile TaskCompletionSource? Entered;
+        public volatile TaskCompletionSource? Release;
+
         public Task<LeadCustomerNoticeResult> SendTrackingCodeAsync(LeadTrackingCodeMail mail, CancellationToken ct = default)
             => Task.FromResult(LeadCustomerNoticeResult.Delivered);
-        public Task<LeadCustomerNoticeResult> SendAsync(LeadCustomerNoticeKind kind, LeadCustomerNoticeContext context, CancellationToken ct = default)
+        public async Task<LeadCustomerNoticeResult> SendAsync(LeadCustomerNoticeKind kind, LeadCustomerNoticeContext context, CancellationToken ct = default)
         {
-            Interlocked.Increment(ref Calls);
-            return Task.FromResult(Next);
+            // Only the first send waits: a second one (the bug this gate is used to catch) must fail the test, not hang it.
+            if (Interlocked.Increment(ref Calls) == 1)
+            {
+                Entered?.TrySetResult();
+                if (Release is { } gate) await gate.Task;
+            }
+            return Next;
         }
     }
 
@@ -77,14 +87,19 @@ public sealed class LeadChannelTests : LeadTestBase
         _b = await MakeOfficeAsync("b", GovA, DistrictA1);
     }
 
-    private async Task SubmitWithEmailAndCompleteAsync()
+    private async Task SubmitWithEmailAndCompleteAsync() => await CompleteAsync(await SubmitWithEmailAsync());
+
+    /// <summary>Submits a request with an e-mail address and returns the assignment office A would complete.</summary>
+    private async Task<Guid> SubmitWithEmailAsync()
     {
         var reference = await SubmitAsync(Lead(NewKey(), NewPhone(), "Buy", GovA, DistrictA1, extra: new { Email = $"customer-{Token}@example.test" }));
         _leadId = await LeadIdAsync(reference);
         var list = await Json(await As(_a.Owner).GetAsync("/api/office-leads?pageSize=10"));
-        var id = list.GetProperty("items")[0].GetProperty("assignmentId").GetGuid();
-        await Json(await As(_a.Owner).PostAsJsonAsync($"/api/office-leads/{id}/status", new { status = "Completed" }));
+        return list.GetProperty("items")[0].GetProperty("assignmentId").GetGuid();
     }
+
+    private async Task CompleteAsync(Guid assignmentId)
+        => await Json(await As(_a.Owner).PostAsJsonAsync($"/api/office-leads/{assignmentId}/status", new { status = "Completed" }));
 
     private Task<T> InScope<T>(Func<IServiceProvider, Task<T>> work) => Factory.InScopeAsync(work);
 
@@ -93,6 +108,10 @@ public sealed class LeadChannelTests : LeadTestBase
 
     private Task<int> EventCountAsync(LeadLifecycleEventType type)
         => InScope(s => s.GetRequiredService<AppDbContext>().LeadLifecycleEvents.AsNoTracking().CountAsync(e => e.LeadId == _leadId && e.EventType == type));
+
+    private Task<int> EventCountAsync(LeadLifecycleEventType type, LeadCustomerNoticeKind kind)
+        => InScope(s => s.GetRequiredService<AppDbContext>().LeadLifecycleEvents.AsNoTracking()
+            .CountAsync(e => e.LeadId == _leadId && e.EventType == type && e.Reason == kind.ToString()));
 
     private Task<int> OfficeNoticeCountAsync(NotificationType type)
         => InScope(s => s.GetRequiredService<AppDbContext>().Notifications.AsNoTracking().CountAsync(n => n.Type == type));
@@ -132,10 +151,108 @@ public sealed class LeadChannelTests : LeadTestBase
         await SubmitWithEmailAndCompleteAsync();
         Assert.Equal(1, _notifier.Calls);
         Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent));
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ConfirmCompletion));
 
         _clock.Now = _clock.Now.AddMinutes(30);
         Assert.Equal(0, await RepairAsync());
         Assert.Equal(1, _notifier.Calls);
+    }
+
+    // ── The repair pass leaves a notice alone while its first send may still be running ──────────────────────
+
+    [Fact]
+    public async Task RepairWhileTheFirstSendIsRunning_DoesNotSendTheNoticeAgain()
+    {
+        _notifier.Next = LeadCustomerNoticeResult.Delivered;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _notifier.Entered = entered;
+        _notifier.Release = release;
+
+        var assignmentId = await SubmitWithEmailAsync();
+        var completing = CompleteAsync(assignmentId);
+        try
+        {
+            // The completion is committed and the first send is inside the notifier, its outcome not yet recorded.
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(1, _notifier.Calls);
+            Assert.Equal(0, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent));
+
+            Assert.Equal(0, await RepairAsync());
+            Assert.Equal(1, _notifier.Calls);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await completing;
+        Assert.Equal(1, _notifier.Calls);
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ConfirmCompletion));
+
+        // Later passes still find it delivered.
+        _clock.Now = _clock.Now.AddMinutes(30);
+        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(1, _notifier.Calls);
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent));
+    }
+
+    [Fact]
+    public async Task FailedCustomerNotice_IsRepairedAsSoonAsTheCompletionIsTenMinutesOld()
+    {
+        await SubmitWithEmailAndCompleteAsync();
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeFailed, LeadCustomerNoticeKind.ConfirmCompletion));
+
+        _notifier.Next = LeadCustomerNoticeResult.Delivered;
+        _clock.Now = _clock.Now.AddMinutes(10).AddSeconds(-1);
+        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(1, _notifier.Calls);
+
+        _clock.Now = _clock.Now.AddSeconds(1);
+        Assert.Equal(1, await RepairAsync());
+        Assert.Equal(2, _notifier.Calls);
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ConfirmCompletion));
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeFailed, LeadCustomerNoticeKind.ConfirmCompletion));
+
+        _clock.Now = _clock.Now.AddMinutes(30);
+        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(2, _notifier.Calls);
+    }
+
+    [Fact]
+    public async Task OfficeNotices_AreStillRepairedInsideTheCustomerNoticeWaitingTime()
+    {
+        await SubmitWithEmailAndCompleteAsync();          // the customer notice failed, so it is waiting for its retry
+        Assert.Equal(1, await OfficeNoticeCountAsync(NotificationType.LeadMaybeCompletedElsewhere));
+        await InScope(async s =>
+            await s.GetRequiredService<AppDbContext>().Notifications.Where(n => n.Type == NotificationType.LeadMaybeCompletedElsewhere).ExecuteDeleteAsync());
+
+        // Same minute as the completion: the office notice comes back at once, the customer notice is not touched.
+        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(1, await OfficeNoticeCountAsync(NotificationType.LeadMaybeCompletedElsewhere));
+        Assert.Equal(1, _notifier.Calls);
+    }
+
+    [Fact]
+    public async Task NoticesOfDifferentKinds_AreCountedApart()
+    {
+        _notifier.Next = LeadCustomerNoticeResult.Delivered;
+        await SubmitWithEmailAndCompleteAsync();
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ConfirmCompletion));
+        Assert.Equal(0, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ClosedUnconfirmed));
+
+        // The customer never answered: the grace period ends and the request closes as completed, unconfirmed.
+        _clock.Now = _clock.Now.AddDays(8);
+        await InScope(s => s.GetRequiredService<LeadEscalationService>().RunBatchAsync(CancellationToken.None));
+
+        Assert.Equal(2, _notifier.Calls);
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ConfirmCompletion));
+        Assert.Equal(1, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent, LeadCustomerNoticeKind.ClosedUnconfirmed));
+        Assert.Equal(2, await EventCountAsync(LeadLifecycleEventType.CustomerNoticeSent));
+
+        _clock.Now = _clock.Now.AddMinutes(30);
+        Assert.Equal(0, await RepairAsync());
+        Assert.Equal(2, _notifier.Calls);
     }
 
     [Fact]
