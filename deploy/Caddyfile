@@ -18,7 +18,7 @@
 	# the full request URI, so `?access_token=` was printed there unfiltered. This global block configures that default logger: it redacts the
 	# token and drops the visitor address: the remote_ip, remote_port and client_ip fields AND the headers that carry the same address
 	# (X-Forwarded-For, X-Real-Ip, Forwarded, X-Hn-Client-Ip), otherwise the address comes back through request>headers. Message, status, method, host, path,
-	# User-Agent and Origin stay. Credential-bearing headers are redacted (Caddy itself redacts only Authorization, Cookie, Set-Cookie and Proxy-Authorization; these are the CSRF token, the edge secret that authenticates X-HN-Client-IP, the Staging smoke secret, the observability test key and the test signature; names in Go's canonical form), and any access_token inside the Referer URL is replaced while ordinary query parameters stay. The same lines are repeated in the site access log below: a snippet cannot be imported from the global block. Not covered: the free-text message of other
+	# User-Agent and Origin stay. Credential-bearing headers are redacted (Caddy itself redacts only Authorization, Cookie, Set-Cookie and Proxy-Authorization; these are the CSRF token, the edge secret that authenticates X-HN-Client-IP, the Staging smoke secret, the observability test key and the test signature; names in Go's canonical form), and the query string of the Referer URL is replaced as a whole (origin and path stay): on the same-origin auth proxy the browser sends the full page URL, e.g. /auth/reset-password?email=...&token=..., which is a credential. The same lines are repeated in the site access log below: a snippet cannot be imported from the global block. Not covered: the free-text message of other
 	# loggers (for example a TLS handshake error that names the peer address). Keep both filters: they cover different loggers.
 	# Regression test: deploy/tests/caddy-log-redaction.sh (real Caddy; fails on the version of this file without this block).
 	log {
@@ -40,9 +40,7 @@
 				request>headers>X-Staging-Smoke-Secret replace REDACTED
 				request>headers>X-Observability-Test-Key replace REDACTED
 				request>headers>X-Test-Signature replace REDACTED
-				request>headers>Referer query {
-					replace access_token REDACTED
-				}
+				request>headers>Referer regexp \?.* ?REDACTED
 			}
 		}
 	}
@@ -84,9 +82,7 @@
 				request>headers>X-Staging-Smoke-Secret replace REDACTED
 				request>headers>X-Observability-Test-Key replace REDACTED
 				request>headers>X-Test-Signature replace REDACTED
-				request>headers>Referer query {
-					replace access_token REDACTED
-				}
+				request>headers>Referer regexp \?.* ?REDACTED
 			}
 		}
 	}

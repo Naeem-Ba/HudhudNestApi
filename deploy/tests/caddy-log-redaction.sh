@@ -13,6 +13,9 @@ cd "$(dirname "$0")/../.."
 CADDY_BIN="${CADDY_BIN:-caddy}"; CADDYFILE="${CADDYFILE:-deploy/Caddyfile}"
 command -v "$CADDY_BIN" >/dev/null 2>&1 || [ -x "$CADDY_BIN" ] || { echo "SKIP  no Caddy binary (set CADDY_BIN)"; exit 3; }
 command -v node >/dev/null 2>&1 || { echo "SKIP  node is needed for the test upstream"; exit 3; }
+# The behaviour of the log filters is version specific: the project pins caddy:2.10.2-alpine (deploy/docker-compose.yml). Another version must be a conscious choice.
+caddy_is_2_10_2() { "$CADDY_BIN" version 2>/dev/null | head -1 | grep -q '^v2\.10\.2\b' || "$CADDY_BIN" build-info 2>/dev/null | grep -q 'caddyserver/caddy/v2[[:space:]]v2\.10\.2[[:space:]]'; }   # a self-built binary prints "unknown" for `version`
+caddy_is_2_10_2 || { [ -n "${ALLOW_OTHER_CADDY:-}" ] && echo "WARN  Caddy is not v2.10.2 (ALLOW_OTHER_CADDY set)"; } || { echo "FAIL  this is not Caddy v2.10.2 (the version pinned in deploy/docker-compose.yml); set ALLOW_OTHER_CADDY=1 to run anyway"; exit 2; }
 TOKEN="SYNTHETIC-TOKEN-7f3a9c41d2"; SITE=18444; UP=18445
 # Header probes (NEW-3, second review round): every address, secret and credential below is synthetic.
 HDRS=(-H "X-Forwarded-For: 203.0.113.9"
@@ -24,11 +27,11 @@ HDRS=(-H "X-Forwarded-For: 203.0.113.9"
   -H "X-Staging-Smoke-Secret: SMOKEVAL-4c1"
   -H "X-Observability-Test-Key: OBSKEY-4c1"
   -H "X-Test-Signature: SIGVAL-4c1"
-  -H "Referer: https://hudhudnest.com/p?access_token=REFTOKEN-4c1&k=1"
+  -H "Referer: https://hudhudnest.com/auth/reset-password?email=a%40example.invalid&token=RESETTOKEN-4c1&access_token=REFTOKEN-4c1&k=1"
   -H "Origin: https://hudhudnest.com"
   -H "Cookie: hn_session=COOKIEVAL-4c1"
   -H "Authorization: Bearer BEARERVAL-4c1")
-SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 REFTOKEN-4c1"
+SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
 ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12"
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
 # Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
@@ -106,8 +109,8 @@ LEAKED=""; for a in $ADDRESS_VALUES; do grep -q "$a" "$ERRL" && LEAKED="$LEAKED 
 grep -q 'X-Forwarded-For' "$ERRL" && bad "an error line still has the X-Forwarded-For header key" || ok "the address headers are removed, not just their values"
 grep -q '203.0.113.9' "$ACCL" && ok "the ACCESS log still records the forwarded visitor address (kept on purpose for abuse analysis)" || bad "the access log lost the forwarded visitor address"
 grep -q '"client_ip"' "$ACCL" && ok "the access log still carries client_ip" || bad "the access log lost client_ip"
-grep -q 'access_token=REDACTED' "$ACCL" && grep -q 'k=1' "$ACCL" && ok "Referer: the token is replaced, the ordinary query parameter k=1 stays in the Referer" || bad "Referer handling wrong"
-grep -q 'hudhudnest.com/p?' "$ERRL" && grep -q 'User-Agent' "$ERRL" && grep -q '"Origin"' "$ERRL" && ok "error lines keep Referer path, User-Agent and Origin (operationally useful)" || bad "error lines lost Referer/User-Agent/Origin"
+grep -q '/auth/reset-password?REDACTED' "$ACCL" && ! grep -q 'reset-password?email' "$LOG" && ok "Referer: origin and path stay, the whole query string is replaced (a reset-password page URL carries a token; the same-origin auth proxy forwards it)" || bad "Referer query not replaced as a whole"
+grep -q '/auth/reset-password?REDACTED' "$ERRL" && grep -q 'User-Agent' "$ERRL" && grep -q '"Origin"' "$ERRL" && ok "error lines keep Referer path, User-Agent and Origin (operationally useful)" || bad "error lines lost Referer/User-Agent/Origin"
 # a request that did not send a secret header must not get a made-up REDACTED field
 PLAIN=$(grep '"logger":"http.log.access' "$LOG" | grep 'city=damascus' | head -1)
 [ -n "$PLAIN" ] && ! printf '%s' "$PLAIN" | grep -q 'X-Hn-Edge-Secret\|X-Xsrf-Token\|Referer' && ok "a request without those headers gets no invented redaction field" || bad "redaction invented fields on a plain request"
