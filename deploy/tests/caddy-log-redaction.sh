@@ -14,6 +14,22 @@ CADDY_BIN="${CADDY_BIN:-caddy}"; CADDYFILE="${CADDYFILE:-deploy/Caddyfile}"
 command -v "$CADDY_BIN" >/dev/null 2>&1 || [ -x "$CADDY_BIN" ] || { echo "SKIP  no Caddy binary (set CADDY_BIN)"; exit 3; }
 command -v node >/dev/null 2>&1 || { echo "SKIP  node is needed for the test upstream"; exit 3; }
 TOKEN="SYNTHETIC-TOKEN-7f3a9c41d2"; SITE=18444; UP=18445
+# Header probes (NEW-3, second review round): every address, secret and credential below is synthetic.
+HDRS=(-H "X-Forwarded-For: 203.0.113.9"
+  -H "X-Real-IP: 203.0.113.10"
+  -H "Forwarded: for=203.0.113.11"
+  -H "X-HN-Client-IP: 203.0.113.12"
+  -H "X-HN-Edge-Secret: EDGESECRET-4c1"
+  -H "X-XSRF-TOKEN: XSRFVAL-4c1"
+  -H "X-Staging-Smoke-Secret: SMOKEVAL-4c1"
+  -H "X-Observability-Test-Key: OBSKEY-4c1"
+  -H "X-Test-Signature: SIGVAL-4c1"
+  -H "Referer: https://hudhudnest.com/p?access_token=REFTOKEN-4c1&k=1"
+  -H "Origin: https://hudhudnest.com"
+  -H "Cookie: hn_session=COOKIEVAL-4c1"
+  -H "Authorization: Bearer BEARERVAL-4c1")
+SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 REFTOKEN-4c1"
+ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12"
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
 # Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
 export XDG_CONFIG_HOME="$TMP/xdg-config" XDG_DATA_HOME="$TMP/xdg-data"
@@ -47,7 +63,8 @@ echo "== upstream stopped"
 req "http://127.0.0.1:$SITE/hubs/notifications?id=abc&access_token=$TOKEN" > "$TMP/A1" & P1=$!
 req -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$SITE/api/properties?page=2&sort=price" > "$TMP/A2" & P2=$!
 req -H "Upgrade: websocket" -H "Connection: Upgrade" "http://127.0.0.1:$SITE/hubs/chat?access_token=$TOKEN&x=1" > "$TMP/A3" & P3=$!
-wait "$P1" "$P2" "$P3"
+req "${HDRS[@]}" "http://127.0.0.1:$SITE/hubs/probe?access_token=$TOKEN&keep=1" > "$TMP/A4" & P4=$!
+wait "$P1" "$P2" "$P3" "$P4"
 echo "   answers with the upstream down: SignalR=$(cat "$TMP/A1") api=$(cat "$TMP/A2") websocket=$(cat "$TMP/A3")"
 
 # B. upstream UP: normal success, a 404 from the API, a connection reset (incomplete response)
@@ -58,6 +75,8 @@ echo "== upstream running"
 B1=$(req "http://127.0.0.1:$SITE/hubs/notifications?access_token=$TOKEN&id=abc")
 B2=$(req "http://127.0.0.1:$SITE/missing?access_token=$TOKEN")
 B3=$(req "http://127.0.0.1:$SITE/reset?access_token=$TOKEN")
+B5=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/reset?access_token=$TOKEN&keep=1")
+B6=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/missing?keep=1")
 B4=$(req "http://127.0.0.1:$SITE/api/properties?page=2&sort=price&city=damascus")
 echo "   ok=$B1 api404=$B2 reset=$B3 plain-query=$B4"
 sleep 1
@@ -76,6 +95,22 @@ if grep '"logger":"http.log.error' "$LOG" | grep -q '"remote_ip"\|"remote_port"\
 grep -q 'city=damascus&page=2&sort=price' "$LOG" && ok "ordinary query parameters are still logged" || bad "ordinary query parameters disappeared from the access log"
 grep -q 'access_token=REDACTED' "$LOG" && ok "access_token value is replaced by REDACTED in the access log" || bad "no REDACTED marker found in the access log"
 grep '"logger":"http.log.error' "$LOG" | grep -q 'access_token=REDACTED' && ok "the marker is present in an error-logger line itself (not only in the access log)" || bad "no error-logger line carries the REDACTED marker"
+# 4b. headers (second review round). Caddy logs ALL request headers; it redacts only Authorization, Cookie, Set-Cookie, Proxy-Authorization by itself.
+ERRL="$TMP/errlines.log"; ACCL="$TMP/accesslines.log"
+grep '"logger":"http.log.error' "$LOG" > "$ERRL"; grep '"logger":"http.log.access' "$LOG" > "$ACCL"
+LEAKED=""; for v in $SECRET_VALUES; do grep -q "$v" "$LOG" && LEAKED="$LEAKED $v"; done
+[ -z "$LEAKED" ] && ok "no header secret, cookie, bearer or Referer token appears in any log line (error or access)" || bad "header values leaked:$LEAKED"
+grep -q '"Cookie":\["REDACTED"\]' "$LOG" && ok "(sanity) the probe reached the logs: its Cookie header is there, redacted by Caddy itself" || bad "the probe did not reach the logs: the header checks above would prove nothing"
+LEAKED=""; for a in $ADDRESS_VALUES; do grep -q "$a" "$ERRL" && LEAKED="$LEAKED $a"; done
+[ -z "$LEAKED" ] && ok "no visitor address comes back through X-Forwarded-For, X-Real-Ip, Forwarded or X-Hn-Client-Ip in error lines" || bad "addresses in error lines:$LEAKED"
+grep -q 'X-Forwarded-For' "$ERRL" && bad "an error line still has the X-Forwarded-For header key" || ok "the address headers are removed, not just their values"
+grep -q '203.0.113.9' "$ACCL" && ok "the ACCESS log still records the forwarded visitor address (kept on purpose for abuse analysis)" || bad "the access log lost the forwarded visitor address"
+grep -q '"client_ip"' "$ACCL" && ok "the access log still carries client_ip" || bad "the access log lost client_ip"
+grep -q 'access_token=REDACTED' "$ACCL" && grep -q 'k=1' "$ACCL" && ok "Referer: the token is replaced, the ordinary query parameter k=1 stays in the Referer" || bad "Referer handling wrong"
+grep -q 'hudhudnest.com/p?' "$ERRL" && grep -q 'User-Agent' "$ERRL" && grep -q '"Origin"' "$ERRL" && ok "error lines keep Referer path, User-Agent and Origin (operationally useful)" || bad "error lines lost Referer/User-Agent/Origin"
+# a request that did not send a secret header must not get a made-up REDACTED field
+PLAIN=$(grep '"logger":"http.log.access' "$LOG" | grep 'city=damascus' | head -1)
+[ -n "$PLAIN" ] && ! printf '%s' "$PLAIN" | grep -q 'X-Hn-Edge-Secret\|X-Xsrf-Token\|Referer' && ok "a request without those headers gets no invented redaction field" || bad "redaction invented fields on a plain request"
 # 5. behaviour is unchanged: answers and headers
 [ "$B1" = 200 ] && [ "$B2" = 404 ] && [ "$B4" = 200 ] && ok "proxy answers unchanged (200 / 404 / 200)" || bad "proxy answers changed: $B1 $B2 $B4"
 [ "$(cat "$TMP/A1")" = 502 ] || [ "$(cat "$TMP/A1")" = 503 ] && ok "a stopped upstream still answers 502/503 ($(cat "$TMP/A1"))" || bad "stopped upstream answer: $(cat "$TMP/A1")"
