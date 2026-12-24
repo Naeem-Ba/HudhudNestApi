@@ -158,7 +158,7 @@ docker compose up -d            # بعد تعديل .env أو Caddyfile
 docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
-**سجلات Caddy ولا تسرّب `access_token`.** لـ Caddy مسجّلان: سجل الوصول داخل كتلة الموقع (فلتر B-04)، والمسجّل الافتراضي (كتلة `log` العامة في أعلى `Caddyfile`) الذي يكتب أسطر الأخطاء مثل «no upstreams available» مع الـ URI كاملًا. كلاهما يستبدل قيمة `access_token` بـ `REDACTED`، والعام يحذف أيضًا عنوان الزائر من أسطر الأخطاء. لا تحذف أيًّا من الكتلتين. اختبار الانحدار (يحتاج ثنائي Caddy ويستغرق نحو 40 ثانية): `CADDY_BIN=/path/to/caddy bash deploy/tests/caddy-log-redaction.sh`.
+**سجلات Caddy ولا تسرّب `access_token`.** لـ Caddy مسجّلان: سجل الوصول داخل كتلة الموقع (فلتر B-04)، والمسجّل الافتراضي (كتلة `log` العامة في أعلى `Caddyfile`) الذي يكتب أسطر الأخطاء مثل «no upstreams available» مع الـ URI كاملًا. كلاهما يستبدل قيمة `access_token` بـ `REDACTED`، والعام يحذف أيضًا حقول `remote_ip` و`remote_port` و`client_ip` من أسطر الأخطاء (لا يغطي رؤوس مثل Referer ولا نصوص رسائل مسجّلات أخرى مثل أخطاء TLS التي قد تذكر عنوان الطرف). لا تحذف أيًّا من الكتلتين. اختبار الانحدار (يحتاج ثنائي Caddy ويستغرق نحو 40 ثانية): `CADDY_BIN=/path/to/caddy bash deploy/tests/caddy-log-redaction.sh`.
 
 ## 6. DNS وTLS
 

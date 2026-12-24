@@ -15,6 +15,8 @@ command -v "$CADDY_BIN" >/dev/null 2>&1 || [ -x "$CADDY_BIN" ] || { echo "SKIP  
 command -v node >/dev/null 2>&1 || { echo "SKIP  node is needed for the test upstream"; exit 3; }
 TOKEN="SYNTHETIC-TOKEN-7f3a9c41d2"; SITE=18444; UP=18445
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
+# Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
+export XDG_CONFIG_HOME="$TMP/xdg-config" XDG_DATA_HOME="$TMP/xdg-data"
 cleanup() { [ -n "$CADDY_PID" ] && kill "$CADDY_PID" 2>/dev/null; [ -n "$UP_PID" ] && kill "$UP_PID" 2>/dev/null; wait 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; FAIL=1; }
@@ -73,6 +75,7 @@ if grep '"logger":"http.log.error' "$LOG" | grep -q '"remote_ip"\|"remote_port"\
 # 4. normal query parameters survive in the access log (only access_token is replaced)
 grep -q 'city=damascus&page=2&sort=price' "$LOG" && ok "ordinary query parameters are still logged" || bad "ordinary query parameters disappeared from the access log"
 grep -q 'access_token=REDACTED' "$LOG" && ok "access_token value is replaced by REDACTED in the access log" || bad "no REDACTED marker found in the access log"
+grep '"logger":"http.log.error' "$LOG" | grep -q 'access_token=REDACTED' && ok "the marker is present in an error-logger line itself (not only in the access log)" || bad "no error-logger line carries the REDACTED marker"
 # 5. behaviour is unchanged: answers and headers
 [ "$B1" = 200 ] && [ "$B2" = 404 ] && [ "$B4" = 200 ] && ok "proxy answers unchanged (200 / 404 / 200)" || bad "proxy answers changed: $B1 $B2 $B4"
 [ "$(cat "$TMP/A1")" = 502 ] || [ "$(cat "$TMP/A1")" = 503 ] && ok "a stopped upstream still answers 502/503 ($(cat "$TMP/A1"))" || bad "stopped upstream answer: $(cat "$TMP/A1")"
