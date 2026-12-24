@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Regression test for security audit finding B-04 / T04-07 (NEW-3): the SignalR access token (?access_token=...) must not appear in ANY Caddy log line.
+#
+# Runs the REAL deploy/Caddyfile (only the upstream address `api:8080` is pointed at a local test upstream) on a real Caddy binary, sends requests that
+# carry a synthetic token, and fails if the token shows up anywhere in Caddy's stdout/stderr. It changes nothing outside a temp directory, binds
+# 127.0.0.1 ports 18444/18445 plus the ports the Caddyfile itself uses (2019 admin, 9180 metrics), and needs no secret.
+#
+#   CADDY_BIN=/path/to/caddy bash deploy/tests/caddy-log-redaction.sh
+#   CADDYFILE=<other file> ...   run the checks against another Caddyfile (used for the mutation check against the pre-fix file)
+# Exit 0 only when every check passed. Takes about 40 seconds: one case waits for the 30 s lb_try_duration of the real Caddyfile.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+CADDY_BIN="${CADDY_BIN:-caddy}"; CADDYFILE="${CADDYFILE:-deploy/Caddyfile}"
+command -v "$CADDY_BIN" >/dev/null 2>&1 || [ -x "$CADDY_BIN" ] || { echo "SKIP  no Caddy binary (set CADDY_BIN)"; exit 3; }
+command -v node >/dev/null 2>&1 || { echo "SKIP  node is needed for the test upstream"; exit 3; }
+TOKEN="SYNTHETIC-TOKEN-7f3a9c41d2"; SITE=18444; UP=18445
+TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
+cleanup() { [ -n "$CADDY_PID" ] && kill "$CADDY_PID" 2>/dev/null; [ -n "$UP_PID" ] && kill "$UP_PID" 2>/dev/null; wait 2>/dev/null; rm -rf "$TMP"; }
+trap cleanup EXIT
+ok() { echo "PASS  $*"; }; bad() { echo "FAIL  $*"; FAIL=1; }
+
+# the real file, with the one upstream address redirected to the local test upstream
+sed "s#api:8080#127.0.0.1:$UP#" "$CADDYFILE" > "$TMP/Caddyfile"
+grep -q "127.0.0.1:$UP" "$TMP/Caddyfile" || { echo "FAIL  the Caddyfile has no api:8080 upstream to redirect"; exit 2; }
+export API_DOMAINS="http://127.0.0.1:$SITE"
+"$CADDY_BIN" validate --config "$TMP/Caddyfile" --adapter caddyfile >"$TMP/validate.log" 2>&1 && ok "caddy validate" || { bad "caddy validate: $(tail -3 "$TMP/validate.log")"; exit 1; }
+
+# test upstream: /missing -> 404, /reset -> closes the connection without an answer, everything else -> 200. Started later and stopped on demand.
+cat > "$TMP/up.mjs" <<'JS'
+import http from 'node:http';
+http.createServer((req, res) => {
+  if (req.url.startsWith('/reset')) { req.socket.destroy(); return; }
+  if (req.url.startsWith('/missing')) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('missing'); return; }
+  res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok');
+}).listen(Number(process.argv[2]), '127.0.0.1');
+JS
+
+"$CADDY_BIN" run --config "$TMP/Caddyfile" --adapter caddyfile >"$TMP/caddy.log" 2>&1 & CADDY_PID=$!
+for i in $(seq 1 40); do kill -0 "$CADDY_PID" 2>/dev/null || break; (exec 3<>"/dev/tcp/127.0.0.1/$SITE") 2>/dev/null && break; sleep 0.25; done
+kill -0 "$CADDY_PID" 2>/dev/null || { echo "FAIL  Caddy did not start:"; tail -5 "$TMP/caddy.log"; exit 1; }
+req() { curl -s -o /dev/null -w '%{http_code}' --max-time 45 "$@" 2>/dev/null; }
+
+# A. upstream DOWN (nothing listens on $UP): SignalR-style requests, an ordinary request, a request with normal query parameters
+echo "== upstream stopped"
+req "http://127.0.0.1:$SITE/hubs/notifications?id=abc&access_token=$TOKEN" > "$TMP/A1" & P1=$!
+req -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$SITE/api/properties?page=2&sort=price" > "$TMP/A2" & P2=$!
+req -H "Upgrade: websocket" -H "Connection: Upgrade" "http://127.0.0.1:$SITE/hubs/chat?access_token=$TOKEN&x=1" > "$TMP/A3" & P3=$!
+wait "$P1" "$P2" "$P3"
+echo "   answers with the upstream down: SignalR=$(cat "$TMP/A1") api=$(cat "$TMP/A2") websocket=$(cat "$TMP/A3")"
+
+# B. upstream UP: normal success, a 404 from the API, a connection reset (incomplete response)
+node "$TMP/up.mjs" "$UP" & UP_PID=$!
+for i in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$UP/" 2>/dev/null && break; sleep 0.25; done
+sleep 2
+echo "== upstream running"
+B1=$(req "http://127.0.0.1:$SITE/hubs/notifications?access_token=$TOKEN&id=abc")
+B2=$(req "http://127.0.0.1:$SITE/missing?access_token=$TOKEN")
+B3=$(req "http://127.0.0.1:$SITE/reset?access_token=$TOKEN")
+B4=$(req "http://127.0.0.1:$SITE/api/properties?page=2&sort=price&city=damascus")
+echo "   ok=$B1 api404=$B2 reset=$B3 plain-query=$B4"
+sleep 1
+kill "$CADDY_PID" 2>/dev/null; wait "$CADDY_PID" 2>/dev/null; CADDY_PID=""   # flush
+
+LOG="$TMP/caddy.log"; cp "$LOG" "${KEEP_LOG:-$TMP/keep.log}" 2>/dev/null
+# 1. the token must not appear in any line, whatever logger wrote it (also not percent-encoded)
+if grep -q "$TOKEN" "$LOG"; then bad "synthetic access token appears in Caddy output ($(grep -c "$TOKEN" "$LOG") lines, loggers: $(grep "$TOKEN" "$LOG" | grep -o '"logger":"[^"]*"' | sort -u | tr '\n' ' '))"; else ok "access token never appears in any Caddy output line"; fi
+# 2. error lines were really produced (the test is vacuous otherwise) and are still useful: status, method, path, message
+ERR=$(grep -c '"logger":"http.log.error' "$LOG"); [ "$ERR" -gt 0 ] && ok "error lines were produced by the failing requests ($ERR)" || bad "no error line was produced: the test would prove nothing"
+grep '"logger":"http.log.error' "$LOG" | grep -q '/hubs/notifications' && grep '"logger":"http.log.error' "$LOG" | grep -q '"msg":"[^"]\+' && ok "error lines keep the path and a message (operationally useful)" || bad "error lines lost the path or the message"
+grep '"logger":"http.log.error' "$LOG" | grep -q '"status":502\|"status":503' && ok "error lines keep the status" || bad "error lines lost the status"
+# 3. the error-logger lines carry no visitor address (the site ACCESS log is a separate logger and keeps its fields; it is out of scope here)
+if grep '"logger":"http.log.error' "$LOG" | grep -q '"remote_ip"\|"remote_port"\|"client_ip"'; then bad "an error line still carries remote_ip/remote_port/client_ip"; else ok "no visitor address in error lines"; fi
+# 4. normal query parameters survive in the access log (only access_token is replaced)
+grep -q 'city=damascus&page=2&sort=price' "$LOG" && ok "ordinary query parameters are still logged" || bad "ordinary query parameters disappeared from the access log"
+grep -q 'access_token=REDACTED' "$LOG" && ok "access_token value is replaced by REDACTED in the access log" || bad "no REDACTED marker found in the access log"
+# 5. behaviour is unchanged: answers and headers
+[ "$B1" = 200 ] && [ "$B2" = 404 ] && [ "$B4" = 200 ] && ok "proxy answers unchanged (200 / 404 / 200)" || bad "proxy answers changed: $B1 $B2 $B4"
+[ "$(cat "$TMP/A1")" = 502 ] || [ "$(cat "$TMP/A1")" = 503 ] && ok "a stopped upstream still answers 502/503 ($(cat "$TMP/A1"))" || bad "stopped upstream answer: $(cat "$TMP/A1")"
+[ "$FAIL" = 0 ] && echo "ALL PASS" || echo "SOME FAILED"; exit "$FAIL"

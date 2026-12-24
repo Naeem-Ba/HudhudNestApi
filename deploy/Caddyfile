@@ -12,6 +12,25 @@
 	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
 	# Prometheus metrics for the HTTP server and reverse proxy (requests, status, latency, upstream health).
 	metrics
+
+	# Security audit B-04 follow-up (NEW-3). The `log` block inside the site below formats only that site's ACCESS log. Caddy writes ERROR lines for
+	# requests that failed (upstream down while a SignalR client connects, a reset connection, "no upstreams available") to the DEFAULT logger, with
+	# the full request URI, so `?access_token=` was printed there unfiltered. This global block configures that default logger: it redacts the
+	# token and drops the visitor address; message, status, method, host and path stay. Keep both filters: they cover different loggers.
+	# Regression test: deploy/tests/caddy-log-redaction.sh (real Caddy; fails on the version of this file without this block).
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace access_token REDACTED
+				}
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+			}
+		}
+	}
 }
 
 # Internal metrics endpoint, scraped by the otel-collector over the hudhudnest_edge network.
