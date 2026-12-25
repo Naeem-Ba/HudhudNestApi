@@ -30,8 +30,9 @@ HDRS=(-H "X-Forwarded-For: 203.0.113.9"
   -H "Referer: https://hudhudnest.com/auth/reset-password?email=a%40example.invalid&token=RESETTOKEN-4c1&access_token=REFTOKEN-4c1&k=1"
   -H "Origin: https://hudhudnest.com"
   -H "Cookie: hn_session=COOKIEVAL-4c1"
-  -H "Authorization: Bearer BEARERVAL-4c1")
-SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
+  -H "Authorization: Bearer BEARERVAL-4c1"
+  -H "Proxy-Authorization: Basic PROXYVAL-4c1")
+SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 PROXYVAL-4c1 SETCOOKIEVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
 ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12"
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
 # Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
@@ -52,7 +53,7 @@ import http from 'node:http';
 http.createServer((req, res) => {
   if (req.url.startsWith('/reset')) { req.socket.destroy(); return; }
   if (req.url.startsWith('/missing')) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('missing'); return; }
-  res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok');
+  res.writeHead(200, { 'content-type': 'text/plain', 'set-cookie': 'sess=SETCOOKIEVAL-4c1; Path=/; HttpOnly' }); res.end('ok');
 }).listen(Number(process.argv[2]), '127.0.0.1');
 JS
 
@@ -80,6 +81,7 @@ B2=$(req "http://127.0.0.1:$SITE/missing?access_token=$TOKEN")
 B3=$(req "http://127.0.0.1:$SITE/reset?access_token=$TOKEN")
 B5=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/reset?access_token=$TOKEN&keep=1")
 B6=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/missing?keep=1")
+B7=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/hubs/ok?keep=1")   # 200 with a Set-Cookie response header
 B4=$(req "http://127.0.0.1:$SITE/api/properties?page=2&sort=price&city=damascus")
 echo "   ok=$B1 api404=$B2 reset=$B3 plain-query=$B4"
 sleep 1
@@ -103,6 +105,7 @@ ERRL="$TMP/errlines.log"; ACCL="$TMP/accesslines.log"
 grep '"logger":"http.log.error' "$LOG" > "$ERRL"; grep '"logger":"http.log.access' "$LOG" > "$ACCL"
 LEAKED=""; for v in $SECRET_VALUES; do grep -q "$v" "$LOG" && LEAKED="$LEAKED $v"; done
 [ -z "$LEAKED" ] && ok "no header secret, cookie, bearer or Referer token appears in any log line (error or access)" || bad "header values leaked:$LEAKED"
+grep -q '"Set-Cookie":\["REDACTED"\]' "$LOG" && grep -q '"Proxy-Authorization":\["REDACTED"\]' "$LOG" && ok "(sanity) Set-Cookie (response) and Proxy-Authorization are logged redacted by Caddy itself" || bad "Set-Cookie/Proxy-Authorization were not exercised or not redacted"
 grep -q '"Cookie":\["REDACTED"\]' "$LOG" && ok "(sanity) the probe reached the logs: its Cookie header is there, redacted by Caddy itself" || bad "the probe did not reach the logs: the header checks above would prove nothing"
 LEAKED=""; for a in $ADDRESS_VALUES; do grep -q "$a" "$ERRL" && LEAKED="$LEAKED $a"; done
 [ -z "$LEAKED" ] && ok "no visitor address comes back through X-Forwarded-For, X-Real-Ip, Forwarded or X-Hn-Client-Ip in error lines" || bad "addresses in error lines:$LEAKED"
