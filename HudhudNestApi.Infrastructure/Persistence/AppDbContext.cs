@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using HudhudNestApi.Application.Common.Caching;
+using HudhudNestApi.Domain.Administration.Entities;
 using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Audit.Entities;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -222,6 +223,14 @@ public sealed class AppDbContext
     public DbSet<HudhudNestApi.Domain.Ai.Entities.AiConversation> AiConversations => Set<HudhudNestApi.Domain.Ai.Entities.AiConversation>();
     public DbSet<HudhudNestApi.Domain.Ai.Entities.AiMessage> AiMessages => Set<HudhudNestApi.Domain.Ai.Entities.AiMessage>();
     public DbSet<HudhudNestApi.Domain.Ai.Entities.AiUsageDay> AiUsageDays => Set<HudhudNestApi.Domain.Ai.Entities.AiUsageDay>();
+    public DbSet<AdministrativeAssignment> AdministrativeAssignments => Set<AdministrativeAssignment>();
+    public DbSet<AdministrativeAccessRequest> AdministrativeAccessRequests => Set<AdministrativeAccessRequest>();
+    public DbSet<AdministrativeDecision> AdministrativeDecisions => Set<AdministrativeDecision>();
+    public DbSet<AdministrativeDecisionReason> AdministrativeDecisionReasons => Set<AdministrativeDecisionReason>();
+    public DbSet<AdministrativeRestriction> AdministrativeRestrictions => Set<AdministrativeRestriction>();
+    public DbSet<JurisdictionChange> JurisdictionChanges => Set<JurisdictionChange>();
+    public DbSet<ConflictOfInterestReferral> ConflictOfInterestReferrals => Set<ConflictOfInterestReferral>();
+    public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
 
     // -- Model Configuration -------------------------------------
     protected override void OnModelCreating(ModelBuilder builder)
@@ -235,6 +244,8 @@ public sealed class AppDbContext
         builder.HasSequence<long>(Configurations.ServiceProviderApplicationConfiguration.NumberSequence);
         // RPT-000001… reference numbers for listing reports (see ListingReport.Number).
         builder.HasSequence<long>(Configurations.ListingReportConfiguration.NumberSequence);
+        // RD-000001… reference numbers for administrative decisions.
+        builder.HasSequence<long>(Configurations.AdministrationSchema.DecisionNumberSequence);
 
         // -- Rename Identity tables to clean English names -------
         builder.Entity<ApplicationUser>().ToTable("Users");

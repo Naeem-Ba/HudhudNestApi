@@ -119,6 +119,7 @@ public static class NotificationKindCatalog
         [NotificationType.InvestmentOfficeReturned] = new(Agency, NotificationPriority.High, "agency-investment", true),
         [NotificationType.InvestmentOfficeApproved] = new(Agency, NotificationPriority.Normal, "agency-investment", true),
         [NotificationType.InvestmentOfficePublished] = new(Agency, NotificationPriority.Normal, "agency-investment", true),
+        [NotificationType.AgencyAdministrationDecision] = new(Agency, NotificationPriority.High, "agency", true),
         [NotificationType.FoundingOfficeGranted] = new(Agency, NotificationPriority.Normal, "agency", true),
         [NotificationType.FoundingOfficeRevoked] = new(Agency, NotificationPriority.High, "agency", true),
         // A new request for the office: operational, so not switchable. Opens the office's lead page.

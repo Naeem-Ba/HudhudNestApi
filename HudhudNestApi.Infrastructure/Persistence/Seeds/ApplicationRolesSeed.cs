@@ -18,6 +18,7 @@ public static class ApplicationRolesSeed
             [RoleNames.User] = "مستخدم",
             [RoleNames.AgencyOwner] = "مالك مكتب عقاري",
             [RoleNames.AgencyAgent] = "موظف مكتب عقاري",
+            [RoleNames.ProvinceAdmin] = "مسؤول محافظة",
         };
 
     public static async Task SeedAsync(RoleManager<ApplicationRole> roleManager)

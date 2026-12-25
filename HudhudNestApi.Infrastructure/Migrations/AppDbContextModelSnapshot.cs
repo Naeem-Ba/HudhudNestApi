@@ -23,9 +23,663 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("AdministrativeDecisionNumberSeq");
+
             modelBuilder.HasSequence("ListingReportNumberSeq");
 
             modelBuilder.HasSequence("ServiceProviderApplicationNumberSeq");
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeAccessRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("EndReasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FirstMethod")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("FirstReference")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTime>("OpenedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("OpenedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PermitExpiresAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("PermitHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("ReplacesAssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RestoresAssignment")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SecondMethod")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("SecondReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacesAssignmentId");
+
+                    b.HasIndex("Status", "OpenedAt")
+                        .HasDatabaseName("IX_AdministrativeAccessRequests_Queue");
+
+                    b.HasIndex(new[] { "AssignmentId" }, "IX_AdministrativeAccessRequests_OpenPerAssignment")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('AwaitingSecondApproval', 'Approved')");
+
+                    b.ToTable("AdministrativeAccessRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AccessRequest_Ended", "(\"Status\" IN ('Completed', 'Cancelled')) = (\"EndedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AccessRequest_Permit", "\"Status\" NOT IN ('Approved', 'Completed') OR (\"ApprovedByUserId\" IS NOT NULL AND \"ApprovedAt\" IS NOT NULL AND \"PermitHash\" IS NOT NULL AND \"PermitExpiresAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AccessRequest_Status", "\"Status\" IN ('AwaitingSecondApproval', 'Approved', 'Completed', 'Cancelled')");
+
+                            t.HasCheckConstraint("CK_AccessRequest_TwoPeople", "\"OpenedByUserId\" <> \"UserId\" AND (\"ApprovedByUserId\" IS NULL OR (\"ApprovedByUserId\" <> \"OpenedByUserId\" AND \"ApprovedByUserId\" <> \"UserId\"))");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("DetectedInterests")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("EndReasonCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("GovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("InterestsAcknowledged")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("ReplacedByAssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacedByAssignmentId");
+
+                    b.HasIndex("GovernorateId", "CreatedAt")
+                        .HasDatabaseName("IX_AdministrativeAssignments_History");
+
+                    b.HasIndex(new[] { "GovernorateId" }, "IX_AdministrativeAssignments_ActivePrimaryPerGovernorate")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Active'");
+
+                    b.HasIndex(new[] { "UserId" }, "IX_AdministrativeAssignments_OpenPerUser")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('Pending', 'Active', 'Suspended')");
+
+                    b.ToTable("AdministrativeAssignments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminAssign_Active", "\"Status\" <> 'Active' OR \"ActivatedAt\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_AdminAssign_Ended", "(\"Status\" IN ('Revoked', 'Replaced')) = (\"EndedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AdminAssign_Interests", "\"DetectedInterests\" IS NULL OR \"InterestsAcknowledged\"");
+
+                            t.HasCheckConstraint("CK_AdminAssign_Repl", "\"Status\" <> 'Replaced' OR \"ReplacedByAssignmentId\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_AdminAssign_Self", "\"AssignedByUserId\" <> \"UserId\"");
+
+                            t.HasCheckConstraint("CK_AdminAssign_Status", "\"Status\" IN ('Pending', 'Active', 'Suspended', 'Revoked', 'Replaced')");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("ActorAssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewState")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("Number")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("nextval('\"AdministrativeDecisionNumberSeq\"')");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("OverridesDecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PreviousState")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("ResourceGovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<int?>("ScopeGovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorAssignmentId");
+
+                    b.HasIndex("CaseId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("ScopeGovernorateId", "OccurredAt")
+                        .HasDatabaseName("IX_AdministrativeDecisions_Scope");
+
+                    b.HasIndex("ResourceType", "ResourceId", "OccurredAt")
+                        .HasDatabaseName("IX_AdministrativeDecisions_Resource");
+
+                    b.HasIndex(new[] { "ActorUserId", "IdempotencyKey" }, "IX_AdministrativeDecisions_Idempotency")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "OverridesDecisionId" }, "IX_AdministrativeDecisions_Overrides")
+                        .IsUnique()
+                        .HasFilter("\"OverridesDecisionId\" IS NOT NULL");
+
+                    b.ToTable("AdministrativeDecisions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminDecision_Idempotency", "(\"IdempotencyKey\" IS NULL) = (\"RequestHash\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_AdminDecision_ProvinceActor", "\"ActorRole\" <> 'ProvinceAdmin' OR (\"ActorAssignmentId\" IS NOT NULL AND \"ScopeGovernorateId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AdminDecision_ProvinceScope", "\"ActorRole\" <> 'ProvinceAdmin' OR (\"ResourceGovernorateId\" IS NOT NULL AND \"ResourceGovernorateId\" = \"ScopeGovernorateId\")");
+
+                            t.HasCheckConstraint("CK_AdminDecision_Role", "\"ActorRole\" IN ('Admin', 'ProvinceAdmin', 'System')");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecisionReason", b =>
+                {
+                    b.Property<Guid>("DecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReasonText")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("RedactedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("DecisionId");
+
+                    b.ToTable("AdministrativeDecisionReasons", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeRestriction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Authority")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("ImposedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ImposedByDecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsLegacy")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("LiftedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("LiftedByDecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("ServiceProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShortStayListingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("WasPublishedBefore")
+                        .HasColumnType("boolean");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImposedByDecisionId");
+
+                    b.HasIndex("LiftedByDecisionId");
+
+                    b.HasIndex(new[] { "AgencyId", "Authority" }, "IX_AdministrativeRestrictions_ActiveHuman_AgencyId")
+                        .IsUnique()
+                        .HasFilter("\"AgencyId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" <> 'System'");
+
+                    b.HasIndex(new[] { "PropertyId", "Authority" }, "IX_AdministrativeRestrictions_ActiveHuman_PropertyId")
+                        .IsUnique()
+                        .HasFilter("\"PropertyId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" <> 'System'");
+
+                    b.HasIndex(new[] { "ServiceProviderId", "Authority" }, "IX_AdministrativeRestrictions_ActiveHuman_ServiceProviderId")
+                        .IsUnique()
+                        .HasFilter("\"ServiceProviderId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" <> 'System'");
+
+                    b.HasIndex(new[] { "ShortStayListingId", "Authority" }, "IX_AdministrativeRestrictions_ActiveHuman_ShortStayListingId")
+                        .IsUnique()
+                        .HasFilter("\"ShortStayListingId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" <> 'System'");
+
+                    b.HasIndex(new[] { "AgencyId", "Authority", "ReasonCode" }, "IX_AdministrativeRestrictions_Active_AgencyId")
+                        .IsUnique()
+                        .HasFilter("\"AgencyId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" = 'System'");
+
+                    b.HasIndex(new[] { "PropertyId", "Authority", "ReasonCode" }, "IX_AdministrativeRestrictions_Active_PropertyId")
+                        .IsUnique()
+                        .HasFilter("\"PropertyId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" = 'System'");
+
+                    b.HasIndex(new[] { "ServiceProviderId", "Authority", "ReasonCode" }, "IX_AdministrativeRestrictions_Active_ServiceProviderId")
+                        .IsUnique()
+                        .HasFilter("\"ServiceProviderId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" = 'System'");
+
+                    b.HasIndex(new[] { "ShortStayListingId", "Authority", "ReasonCode" }, "IX_AdministrativeRestrictions_Active_ShortStayListingId")
+                        .IsUnique()
+                        .HasFilter("\"ShortStayListingId\" IS NOT NULL AND \"LiftedAt\" IS NULL AND \"Authority\" = 'System'");
+
+                    b.ToTable("AdministrativeRestrictions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminRestriction_Decision", "\"Authority\" = 'System' OR \"ImposedByDecisionId\" IS NOT NULL OR \"IsLegacy\"");
+
+                            t.HasCheckConstraint("CK_AdminRestriction_OneTarget", "num_nonnulls(\"PropertyId\", \"ShortStayListingId\", \"AgencyId\", \"ServiceProviderId\") = 1");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.ConflictOfInterestReferral", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AttemptedAction")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.PrimitiveCollection<string[]>("RelationCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ResolvedDecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
+
+                    b.HasIndex("ResolvedDecisionId");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("IX_ConflictOfInterestReferrals_Queue");
+
+                    b.HasIndex(new[] { "UserId", "ResourceType", "ResourceId" }, "IX_ConflictOfInterestReferrals_OpenPerPerson")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Open'");
+
+                    b.ToTable("ConflictOfInterestReferrals", (string)null);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.JurisdictionChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("FromGovernorateId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("ServiceProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShortStayListingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ToGovernorateId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId");
+
+                    b.HasIndex("DecisionId");
+
+                    b.HasIndex("FromGovernorateId");
+
+                    b.HasIndex("PropertyId");
+
+                    b.HasIndex("ServiceProviderId");
+
+                    b.HasIndex("ShortStayListingId");
+
+                    b.HasIndex("ToGovernorateId");
+
+                    b.ToTable("JurisdictionChanges", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_JurisdictionChange_OneTarget", "num_nonnulls(\"PropertyId\", \"ShortStayListingId\", \"AgencyId\", \"ServiceProviderId\") = 1");
+                        });
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.ModerationCase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssignedToUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CentralReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("DecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RiskScore")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RiskSignals")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<short>("RiskTier")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("RulesVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("ServiceProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ShortStayListingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Status", "RiskTier", "DueAt")
+                        .HasDatabaseName("IX_ModerationCases_Queue");
+
+                    b.HasIndex(new[] { "AgencyId" }, "IX_ModerationCases_OpenPer_AgencyId")
+                        .IsUnique()
+                        .HasFilter("\"AgencyId\" IS NOT NULL AND \"Status\" IN ('Open', 'InReview', 'Referred')");
+
+                    b.HasIndex(new[] { "PropertyId" }, "IX_ModerationCases_OpenPer_PropertyId")
+                        .IsUnique()
+                        .HasFilter("\"PropertyId\" IS NOT NULL AND \"Status\" IN ('Open', 'InReview', 'Referred')");
+
+                    b.HasIndex(new[] { "ServiceProviderId" }, "IX_ModerationCases_OpenPer_ServiceProviderId")
+                        .IsUnique()
+                        .HasFilter("\"ServiceProviderId\" IS NOT NULL AND \"Status\" IN ('Open', 'InReview', 'Referred')");
+
+                    b.HasIndex(new[] { "ShortStayListingId" }, "IX_ModerationCases_OpenPer_ShortStayListingId")
+                        .IsUnique()
+                        .HasFilter("\"ShortStayListingId\" IS NOT NULL AND \"Status\" IN ('Open', 'InReview', 'Referred')");
+
+                    b.ToTable("ModerationCases", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ModerationCase_OneTarget", "num_nonnulls(\"PropertyId\", \"ShortStayListingId\", \"AgencyId\", \"ServiceProviderId\") = 1");
+                        });
+                });
 
             modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.Agency", b =>
                 {
@@ -42,6 +696,16 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(true);
+
+                    b.Property<DateTime?>("ApprovalDecidedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValueSql("'Approved'");
 
                     b.Property<string>("City")
                         .HasMaxLength(120)
@@ -187,6 +851,12 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("WorkingHours");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DistrictId");
@@ -223,6 +893,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
 
                     b.HasIndex("CountryCode", "City")
                         .HasDatabaseName("IX_Agencies_CountryCode_City");
+
+                    b.HasIndex("GovernorateId", "ApprovalStatus")
+                        .HasDatabaseName("IX_Agencies_Governorate_Approval");
 
                     b.ToTable("Agencies", (string)null);
                 });
@@ -7053,6 +7726,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<int?>("HeadquartersGovernorateId")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -7101,6 +7777,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AgencyId");
+
+                    b.HasIndex("HeadquartersGovernorateId");
 
                     b.HasIndex("UserId")
                         .IsUnique()
@@ -7167,6 +7845,9 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("character varying(3000)");
 
+                    b.Property<int?>("HeadquartersGovernorateId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("InfoRequest")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -7226,6 +7907,8 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_ServiceProviderApplications_OpenPerApplicant")
                         .HasFilter("\"IsDeleted\" = false AND \"Status\" IN ('Pending', 'NeedsInfo')");
+
+                    b.HasIndex("HeadquartersGovernorateId");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -10188,6 +10871,179 @@ namespace HudhudNestApi.Infrastructure.Migrations
                     b.ToTable("UserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeAccessRequest", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacedByAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("ActorAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.ModerationCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithMany()
+                        .HasForeignKey("OverridesDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("ScopeGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecisionReason", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithOne()
+                        .HasForeignKey("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecisionReason", "DecisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.AdministrativeRestriction", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithMany()
+                        .HasForeignKey("ImposedByDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithMany()
+                        .HasForeignKey("LiftedByDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", null)
+                        .WithMany()
+                        .HasForeignKey("ShortStayListingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.ConflictOfInterestReferral", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.JurisdictionChange", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Administration.Entities.AdministrativeDecision", null)
+                        .WithMany()
+                        .HasForeignKey("DecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("FromGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", null)
+                        .WithMany()
+                        .HasForeignKey("ShortStayListingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("ToGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HudhudNestApi.Domain.Administration.Entities.ModerationCase", b =>
+                {
+                    b.HasOne("HudhudNestApi.Domain.Agencies.Entities.Agency", null)
+                        .WithMany()
+                        .HasForeignKey("AgencyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Listings.Entities.Property", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceProvider", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HudhudNestApi.Domain.ShortStay.Entities.ShortStayListing", null)
+                        .WithMany()
+                        .HasForeignKey("ShortStayListingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("HudhudNestApi.Domain.Agencies.Entities.Agency", b =>
                 {
                     b.HasOne("HudhudNestApi.Domain.Lookups.Entities.District", "District")
@@ -11441,6 +12297,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("AgencyId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("HeadquartersGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HudhudNestApi.Domain.Users.Entities.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -11455,6 +12316,11 @@ namespace HudhudNestApi.Infrastructure.Migrations
                         .HasForeignKey("ApplicantUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HudhudNestApi.Domain.Lookups.Entities.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("HeadquartersGovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("HudhudNestApi.Domain.Services.Entities.ServiceProvider", null)
                         .WithMany()
