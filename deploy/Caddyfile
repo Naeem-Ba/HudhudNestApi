@@ -27,6 +27,7 @@
 			fields {
 				request>uri query {
 					replace access_token REDACTED
+					replace token REDACTED
 				}
 				request>remote_ip delete
 				request>remote_port delete
@@ -75,6 +76,7 @@
 			fields {
 				request>uri query {
 					replace access_token REDACTED
+					replace token REDACTED
 				}
 				# The access log keeps the visitor address on purpose (abuse and rate-limit analysis); secrets in headers are redacted like in the error log.
 				request>headers>X-Hn-Edge-Secret replace REDACTED

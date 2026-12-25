@@ -32,7 +32,7 @@ HDRS=(-H "X-Forwarded-For: 203.0.113.9"
   -H "Cookie: hn_session=COOKIEVAL-4c1"
   -H "Authorization: Bearer BEARERVAL-4c1"
   -H "Proxy-Authorization: Basic PROXYVAL-4c1")
-SECRET_VALUES="EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 PROXYVAL-4c1 SETCOOKIEVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
+SECRET_VALUES="UNSUBTOKEN-4c1 EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 PROXYVAL-4c1 SETCOOKIEVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
 ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12"
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
 # Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
@@ -68,7 +68,8 @@ req "http://127.0.0.1:$SITE/hubs/notifications?id=abc&access_token=$TOKEN" > "$T
 req -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$SITE/api/properties?page=2&sort=price" > "$TMP/A2" & P2=$!
 req -H "Upgrade: websocket" -H "Connection: Upgrade" "http://127.0.0.1:$SITE/hubs/chat?access_token=$TOKEN&x=1" > "$TMP/A3" & P3=$!
 req "${HDRS[@]}" "http://127.0.0.1:$SITE/hubs/probe?access_token=$TOKEN&keep=1" > "$TMP/A4" & P4=$!
-wait "$P1" "$P2" "$P3" "$P4"
+curl -s -o /dev/null --max-time 45 -X POST "http://127.0.0.1:$SITE/api/newsletter/unsubscribe/one-click?token=UNSUBTOKEN-4c1&keep=1" 2>/dev/null & P5=$!   # a credential in a query string other than access_token
+wait "$P1" "$P2" "$P3" "$P4" "$P5"
 echo "   answers with the upstream down: SignalR=$(cat "$TMP/A1") api=$(cat "$TMP/A2") websocket=$(cat "$TMP/A3")"
 
 # B. upstream UP: normal success, a 404 from the API, a connection reset (incomplete response)
@@ -82,6 +83,7 @@ B3=$(req "http://127.0.0.1:$SITE/reset?access_token=$TOKEN")
 B5=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/reset?access_token=$TOKEN&keep=1")
 B6=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/missing?keep=1")
 B7=$(req "${HDRS[@]}" "http://127.0.0.1:$SITE/hubs/ok?keep=1")   # 200 with a Set-Cookie response header
+B8=$(req -X POST "http://127.0.0.1:$SITE/reset/one-click?token=UNSUBTOKEN-4c1&keep=1")
 B4=$(req "http://127.0.0.1:$SITE/api/properties?page=2&sort=price&city=damascus")
 echo "   ok=$B1 api404=$B2 reset=$B3 plain-query=$B4"
 sleep 1
@@ -117,6 +119,7 @@ grep -q '/auth/reset-password?REDACTED' "$ERRL" && grep -q 'User-Agent' "$ERRL" 
 # a request that did not send a secret header must not get a made-up REDACTED field
 PLAIN=$(grep '"logger":"http.log.access' "$LOG" | grep 'city=damascus' | head -1)
 [ -n "$PLAIN" ] && ! printf '%s' "$PLAIN" | grep -q 'X-Hn-Edge-Secret\|X-Xsrf-Token\|Referer' && ok "a request without those headers gets no invented redaction field" || bad "redaction invented fields on a plain request"
+grep -q '[?&]token=REDACTED' "$ACCL" && grep '"logger":"http.log.error' "$LOG" | grep -q '[?&]token=REDACTED' && ok "a ?token= value (newsletter one-click unsubscribe) is replaced in the access log and in error lines" || bad "?token= is not redacted in both loggers"
 # 5. behaviour is unchanged: answers and headers
 [ "$B1" = 200 ] && [ "$B2" = 404 ] && [ "$B4" = 200 ] && ok "proxy answers unchanged (200 / 404 / 200)" || bad "proxy answers changed: $B1 $B2 $B4"
 [ "$(cat "$TMP/A1")" = 502 ] || [ "$(cat "$TMP/A1")" = 503 ] && ok "a stopped upstream still answers 502/503 ($(cat "$TMP/A1"))" || bad "stopped upstream answer: $(cat "$TMP/A1")"
