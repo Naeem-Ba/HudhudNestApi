@@ -22,6 +22,15 @@ HDRS=(-H "X-Forwarded-For: 203.0.113.9"
   -H "X-Real-IP: 203.0.113.10"
   -H "Forwarded: for=203.0.113.11"
   -H "X-HN-Client-IP: 203.0.113.12"
+  -H "CF-Connecting-IP: 203.0.113.13"
+  -H "True-Client-IP: 203.0.113.14"
+  -H "X-Client-IP: 203.0.113.15"
+  -H "X-NF-Client-Connection-IP: 203.0.113.16"
+  -H "X-Original-Forwarded-For: 203.0.113.17"
+  -H "X-Api-Key: APIKEYVAL-4c1"
+  -H "X-Auth-Token: AUTHTOKVAL-4c1"
+  -H "X-CSRF-Token: CSRFVAL-4c1"
+  -H "Sec-WebSocket-Protocol: WSPROTOVAL-4c1"
   -H "X-HN-Edge-Secret: EDGESECRET-4c1"
   -H "X-XSRF-TOKEN: XSRFVAL-4c1"
   -H "X-Staging-Smoke-Secret: SMOKEVAL-4c1"
@@ -32,8 +41,8 @@ HDRS=(-H "X-Forwarded-For: 203.0.113.9"
   -H "Cookie: hn_session=COOKIEVAL-4c1"
   -H "Authorization: Bearer BEARERVAL-4c1"
   -H "Proxy-Authorization: Basic PROXYVAL-4c1")
-SECRET_VALUES="UNSUBTOKEN-4c1 EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 PROXYVAL-4c1 SETCOOKIEVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
-ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12"
+SECRET_VALUES="UNSUBTOKEN-4c1 UPPERTOK-4c1 MIXEDTOK-4c1 APIKEYVAL-4c1 AUTHTOKVAL-4c1 CSRFVAL-4c1 WSPROTOVAL-4c1 EDGESECRET-4c1 XSRFVAL-4c1 SMOKEVAL-4c1 OBSKEY-4c1 SIGVAL-4c1 COOKIEVAL-4c1 BEARERVAL-4c1 PROXYVAL-4c1 SETCOOKIEVAL-4c1 REFTOKEN-4c1 RESETTOKEN-4c1 a%40example.invalid"
+ADDRESS_VALUES="203.0.113.9 203.0.113.10 203.0.113.11 203.0.113.12 203.0.113.13 203.0.113.14 203.0.113.15 203.0.113.16 203.0.113.17"
 TMP="$(mktemp -d)"; FAIL=0; CADDY_PID=""; UP_PID=""
 # Caddy writes autosave and storage under the XDG folders: keep them inside the temp directory so the test touches nothing of the user's
 export XDG_CONFIG_HOME="$TMP/xdg-config" XDG_DATA_HOME="$TMP/xdg-data"
@@ -69,7 +78,8 @@ req -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$SITE/api/properties?pag
 req -H "Upgrade: websocket" -H "Connection: Upgrade" "http://127.0.0.1:$SITE/hubs/chat?access_token=$TOKEN&x=1" > "$TMP/A3" & P3=$!
 req "${HDRS[@]}" "http://127.0.0.1:$SITE/hubs/probe?access_token=$TOKEN&keep=1" > "$TMP/A4" & P4=$!
 curl -s -o /dev/null --max-time 45 -X POST "http://127.0.0.1:$SITE/api/newsletter/unsubscribe/one-click?token=UNSUBTOKEN-4c1&keep=1" 2>/dev/null & P5=$!   # a credential in a query string other than access_token
-wait "$P1" "$P2" "$P3" "$P4" "$P5"
+req "http://127.0.0.1:$SITE/hubs/case?ACCESS_TOKEN=UPPERTOK-4c1&Access_Token=MIXEDTOK-4c1&TOKEN=UPPERTOK-4c1&keep=1" > "$TMP/A6" & P6=$!   # ASP.NET Core reads query names case-insensitively
+wait "$P1" "$P2" "$P3" "$P4" "$P5" "$P6"
 echo "   answers with the upstream down: SignalR=$(cat "$TMP/A1") api=$(cat "$TMP/A2") websocket=$(cat "$TMP/A3")"
 
 # B. upstream UP: normal success, a 404 from the API, a connection reset (incomplete response)

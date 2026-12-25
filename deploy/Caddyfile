@@ -28,6 +28,10 @@
 				request>uri query {
 					replace access_token REDACTED
 					replace token REDACTED
+					replace ACCESS_TOKEN REDACTED
+					replace Access_Token REDACTED
+					replace TOKEN REDACTED
+					replace Token REDACTED
 				}
 				request>remote_ip delete
 				request>remote_port delete
@@ -36,11 +40,20 @@
 				request>headers>X-Real-Ip delete
 				request>headers>Forwarded delete
 				request>headers>X-Hn-Client-Ip delete
+				request>headers>X-Nf-Client-Connection-Ip delete
+				request>headers>Cf-Connecting-Ip delete
+				request>headers>True-Client-Ip delete
+				request>headers>X-Client-Ip delete
+				request>headers>X-Original-Forwarded-For delete
 				request>headers>X-Hn-Edge-Secret replace REDACTED
 				request>headers>X-Xsrf-Token replace REDACTED
 				request>headers>X-Staging-Smoke-Secret replace REDACTED
 				request>headers>X-Observability-Test-Key replace REDACTED
 				request>headers>X-Test-Signature replace REDACTED
+				request>headers>Sec-Websocket-Protocol replace REDACTED
+				request>headers>X-Api-Key replace REDACTED
+				request>headers>X-Auth-Token replace REDACTED
+				request>headers>X-Csrf-Token replace REDACTED
 				request>headers>Referer regexp \?.* ?REDACTED
 			}
 		}
@@ -77,6 +90,10 @@
 				request>uri query {
 					replace access_token REDACTED
 					replace token REDACTED
+					replace ACCESS_TOKEN REDACTED
+					replace Access_Token REDACTED
+					replace TOKEN REDACTED
+					replace Token REDACTED
 				}
 				# The access log keeps the visitor address on purpose (abuse and rate-limit analysis); secrets in headers are redacted like in the error log.
 				request>headers>X-Hn-Edge-Secret replace REDACTED
@@ -84,6 +101,10 @@
 				request>headers>X-Staging-Smoke-Secret replace REDACTED
 				request>headers>X-Observability-Test-Key replace REDACTED
 				request>headers>X-Test-Signature replace REDACTED
+				request>headers>Sec-Websocket-Protocol replace REDACTED
+				request>headers>X-Api-Key replace REDACTED
+				request>headers>X-Auth-Token replace REDACTED
+				request>headers>X-Csrf-Token replace REDACTED
 				request>headers>Referer regexp \?.* ?REDACTED
 			}
 		}
