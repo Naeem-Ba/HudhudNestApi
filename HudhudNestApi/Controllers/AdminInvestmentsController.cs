@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -77,6 +79,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPut("projects/{id:guid}")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateProject(Guid id, [FromBody] UpdateInvestmentProjectRequest request, CancellationToken ct)
@@ -94,6 +97,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     // ── Workflow ──────────────────────────────────────────────────
 
     [HttpPost("projects/{id:guid}/submit-review")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SubmitForReview(Guid id, CancellationToken ct)
     {
@@ -103,6 +107,7 @@ public sealed class AdminInvestmentsController : ControllerBase
 
     /// <summary>Names or changes the office that offers the project (only while it is a draft or returned).</summary>
     [HttpPut("projects/{id:guid}/offering-agency")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -115,6 +120,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     /// <summary>An administrator confirms the office's ownership or authority over the property. The creator of the
     /// project cannot do this (403, separation of duties).</summary>
     [HttpPost("projects/{id:guid}/verify-ownership")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -125,6 +131,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/approve")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
     {
@@ -133,6 +140,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/reject")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Reject(Guid id, [FromBody] RejectInvestmentProjectRequest request, CancellationToken ct)
     {
@@ -141,6 +149,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/schedule")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Schedule(Guid id, [FromBody] ScheduleInvestmentProjectRequest request, CancellationToken ct)
     {
@@ -149,6 +158,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/publish")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Publish(Guid id, CancellationToken ct)
@@ -158,6 +168,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/suspend")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Suspend(Guid id, CancellationToken ct)
     {
@@ -166,6 +177,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/resume")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Resume(Guid id, CancellationToken ct)
@@ -176,6 +188,7 @@ public sealed class AdminInvestmentsController : ControllerBase
 
     /// <summary>Corrects the informational raised-amount figure of a project past the editing stage.</summary>
     [HttpPut("projects/{id:guid}/progress")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -196,6 +209,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/close")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Close(Guid id, CancellationToken ct)
     {
@@ -206,6 +220,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     // ── Financials / Risk ─────────────────────────────────────────
 
     [HttpPut("projects/{id:guid}/financials")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SetFinancials(Guid id, [FromBody] SetInvestmentProjectFinancialsRequest request, CancellationToken ct)
     {
@@ -220,6 +235,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPut("projects/{id:guid}/risk")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SetRisk(Guid id, [FromBody] SetInvestmentProjectRiskRequest request, CancellationToken ct)
     {
@@ -243,6 +259,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPost("projects/{id:guid}/documents")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [RequestSizeLimit(20_000_000)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -266,6 +283,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpDelete("projects/{id:guid}/documents/{documentId:guid}")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveDocument(Guid id, Guid documentId, CancellationToken ct)
@@ -275,6 +293,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     }
 
     [HttpPut("projects/{id:guid}/documents/{documentId:guid}/visibility")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetDocumentVisibility(
@@ -287,6 +306,7 @@ public sealed class AdminInvestmentsController : ControllerBase
     // ── Updates ───────────────────────────────────────────────────
 
     [HttpPost("projects/{id:guid}/updates")]
+    [RefusesConflict(CentralSubject.InvestmentProject, "id")]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AddUpdate(Guid id, [FromBody] AddInvestmentUpdateRequest request, CancellationToken ct)

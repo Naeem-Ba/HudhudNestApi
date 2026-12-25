@@ -38,8 +38,8 @@ public sealed class InvestmentOfferingPartyTests : IClassFixture<InvestmentApiTe
     {
         var creator = await _factory.SeedUserAsync("creator", RoleNames.Admin);
         var reviewer = await _factory.SeedUserAsync("reviewer", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(creator.Id);
-        var agencyId = await _factory.SeedOfferingAgencyAsync(creator.Id, officeVerified, officeActive);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
+        var agencyId = await _factory.SeedOfferingAgencyAsync((await _factory.SeedUserAsync("officeowner", RoleNames.AgencyOwner)).Id, officeVerified, officeActive);
         var projectId = await _factory.SeedInvestmentProjectAsync(
             propertyId, creator.Id, InvestmentProjectStatus.UnderReview,
             offeringAgencyId: withOffice ? agencyId : null,
@@ -303,9 +303,9 @@ public sealed class InvestmentOfferingPartyTests : IClassFixture<InvestmentApiTe
     public async Task AssignOffice_OnDraft_Works()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var otherOwner = await _factory.SeedUserAsync("agencyowner", RoleNames.AgencyOwner);
-        var first = await _factory.SeedOfferingAgencyAsync(admin.Id);
+        var first = await _factory.SeedOfferingAgencyAsync((await _factory.SeedUserAsync("officeowner", RoleNames.AgencyOwner)).Id);
         var second = await _factory.SeedOfferingAgencyAsync(otherOwner.Id);
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft, offeringAgencyId: first);
 

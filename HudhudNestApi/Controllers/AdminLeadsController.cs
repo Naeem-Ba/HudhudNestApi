@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -70,13 +72,21 @@ public sealed class AdminLeadsController : ControllerBase
         => Ok(await _sender.Send(new GetAdminLeadQuery(leadId), ct));
 
     [HttpPost("{leadId:guid}/redistribute")]
+    [RefusesConflict(CentralSubject.PublicLead, "leadId")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(RedistributeLeadResultDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Redistribute(Guid leadId, [FromBody] RedistributeLeadRequest? body, CancellationToken ct)
-        => Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
+    public async Task<IActionResult> Redistribute(
+        Guid leadId, [FromBody] RedistributeLeadRequest? body, [FromServices] IAdministrativeDecisionEngine decisions, CancellationToken ct)
+    {
+        // Naming the office that gets the request is a decision about that office as well.
+        foreach (var agencyId in body?.AgencyIds?.Distinct() ?? [])
+            await decisions.EnsureNoConflictAsync(CentralSubject.Agency, agencyId, "AdminLeads.Redistribute", AdminId(), ownRightAllowed: false, ct);
+        return Ok(await _sender.Send(new RedistributeLeadCommand(leadId, body?.AgencyIds, body?.ExtraCount, AdminId(), Ip()), ct));
+    }
 
     /// <summary>Closes a request on behalf of the customer or after an investigation. A reason of 10 to 500 characters is mandatory and kept in the history.</summary>
     [HttpPost("{leadId:guid}/close")]
+    [RefusesConflict(CentralSubject.PublicLead, "leadId")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -86,6 +96,7 @@ public sealed class AdminLeadsController : ControllerBase
 
     /// <summary>Reopens a closed request without creating a second assignment. A reason is mandatory.</summary>
     [HttpPost("{leadId:guid}/reopen")]
+    [RefusesConflict(CentralSubject.PublicLead, "leadId")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(AdminLeadStateResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -107,6 +118,7 @@ public sealed class AdminLeadsController : ControllerBase
     public sealed record BlockBody(string? Reason);
 
     [HttpPost("offices/{agencyId:guid}/block")]
+    [RefusesConflict(CentralSubject.Agency, "agencyId")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Block(Guid agencyId, [FromBody] BlockBody body, CancellationToken ct)
@@ -116,6 +128,7 @@ public sealed class AdminLeadsController : ControllerBase
     }
 
     [HttpPost("offices/{agencyId:guid}/unblock")]
+    [RefusesConflict(CentralSubject.Agency, "agencyId")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Unblock(Guid agencyId, CancellationToken ct)

@@ -129,6 +129,8 @@ public sealed class AdminIdentityService : IAdminIdentityService
         if (user is null)
             return AdminOperationResult.UserNotFound();
 
+        // Left without a commit, the transaction rolls back when it is disposed.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         if (await RegionalRefusalAsync(userId, role, replacesAllRoles: false, ct) is { } refusal)
             return refusal;
 
@@ -157,6 +159,8 @@ public sealed class AdminIdentityService : IAdminIdentityService
             oldRoles: currentRoles,
             newRoles: newRoles,
             ct: ct);
+
+        await transaction.CommitAsync(ct);
 
         await NotifyAsync(AdminAccountAction.RoleChanged, userId, performedByUserId, $"roles: {string.Join(", ", newRoles)}", ct);
 

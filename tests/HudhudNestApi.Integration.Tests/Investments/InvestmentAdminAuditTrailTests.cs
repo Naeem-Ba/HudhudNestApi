@@ -54,7 +54,7 @@ public sealed class InvestmentAdminAuditTrailTests : IClassFixture<InvestmentApi
     public async Task Financials_AreAudited()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
         var client = _factory.AuthedClient(admin.AccessToken);
 
@@ -75,7 +75,7 @@ public sealed class InvestmentAdminAuditTrailTests : IClassFixture<InvestmentApi
     public async Task RiskAndProgress_AreAudited()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Published);
         var client = _factory.AuthedClient(admin.AccessToken);
 

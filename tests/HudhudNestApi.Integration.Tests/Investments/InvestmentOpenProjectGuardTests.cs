@@ -92,7 +92,7 @@ public sealed class InvestmentOpenProjectGuardTests : IClassFixture<InvestmentAp
     public async Task ResubmitRejected_WhileAnotherIsOpen_Returns409()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var rejected = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Rejected);
         await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
 
@@ -105,7 +105,7 @@ public sealed class InvestmentOpenProjectGuardTests : IClassFixture<InvestmentAp
     public async Task ResubmitRejected_Alone_Works()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var rejected = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Rejected);
 
         var response = await _factory.AuthedClient(admin.AccessToken)

@@ -1,3 +1,4 @@
+using HudhudNestApi.Application.Administration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -29,8 +30,14 @@ public sealed class ServiceProvidersController : ControllerBase
     [Authorize(Roles = RoleNames.Admin)]
     [ProducesResponseType(typeof(ServiceProviderDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Create([FromBody] CreateServiceProviderRequest dto, CancellationToken ct)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateServiceProviderRequest dto, [FromServices] IAdministrativeDecisionEngine decisions, CancellationToken ct)
     {
+        // There is no provider yet, so the rule looks at the person and the office it is created for.
+        await decisions.EnsureNoConflictAsync(CentralSubject.User, dto.UserId, "ServiceProviders.Create", GetUserId(), ownRightAllowed: false, ct);
+        if (dto.AgencyId is { } agencyId)
+            await decisions.EnsureNoConflictAsync(CentralSubject.Agency, agencyId, "ServiceProviders.Create", GetUserId(), ownRightAllowed: false, ct);
+
         var result = await _mediator.Send(
             new CreateServiceProviderCommand(
                 dto.UserId, dto.AgencyId, dto.DisplayName, dto.Bio, dto.ContactEmail, dto.ContactPhone,

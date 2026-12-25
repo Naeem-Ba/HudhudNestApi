@@ -1,3 +1,4 @@
+using HudhudNestApi.Infrastructure.Agencies;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -21,7 +22,7 @@ public sealed class InvestmentUpdateRepository : IInvestmentUpdateRepository
     {
         var query =
             from update in _db.InvestmentUpdates.AsNoTracking()
-            join project in _db.InvestmentProjects.AsNoTracking() on update.InvestmentProjectId equals project.Id
+            join project in OfficeListingRules.LiveInvestments(_db).AsNoTracking() on update.InvestmentProjectId equals project.Id
             // P10-D11: hidden together with the project once its property is deleted.
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
             where update.InvestmentProjectId == investmentProjectId && project.Status == InvestmentProjectStatus.Published

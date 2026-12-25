@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -77,6 +79,7 @@ public sealed class AdminFoundingOfficesController : ControllerBase
         => Ok(await _mediator.Send(new GetFoundingOfficeEligibilityQuery(agencyId), ct));
 
     [HttpPost("agencies/{agencyId:guid}/grant")]
+    [RefusesConflict(CentralSubject.Agency, "agencyId")]
     [ProducesResponseType(typeof(FoundingOfficeChangeResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -84,6 +87,7 @@ public sealed class AdminFoundingOfficesController : ControllerBase
         => Ok(await _mediator.Send(new GrantFoundingOfficeCommand(agencyId, AdminId(), ClientIp()), ct));
 
     [HttpPost("agencies/{agencyId:guid}/revoke")]
+    [RefusesConflict(CentralSubject.Agency, "agencyId")]
     [ProducesResponseType(typeof(FoundingOfficeChangeResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

@@ -113,6 +113,7 @@ public static class AdministrationErrorCodes
     public const string AccessRequestOpen = "ACCESS_REQUEST_OPEN";
     public const string AccessRequestState = "ACCESS_REQUEST_STATE";
     public const string SecondApproverRequired = "SECOND_APPROVER_REQUIRED";
+    public const string ApproverTooNew = "APPROVER_TOO_NEW";
     public const string EnrolmentPermitInvalid = "ENROLMENT_PERMIT_INVALID";
     public const string AdministratorOwnsLocalOffice = "ADMINISTRATOR_OWNS_LOCAL_OFFICE";
     public const string AssigneeNotEligible = "ASSIGNEE_NOT_ELIGIBLE";

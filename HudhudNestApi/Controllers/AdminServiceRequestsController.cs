@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -55,6 +57,7 @@ public sealed class AdminServiceRequestsController : ControllerBase
         => Ok(await _mediator.Send(new GetAdminServiceRequestDetailQuery(id), ct));
 
     [HttpPut("{id:guid}/outcome")]
+    [RefusesConflict(CentralSubject.ServiceRequest, "id")]
     [ProducesResponseType(typeof(AdminServiceRequestDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

@@ -1,3 +1,4 @@
+using HudhudNestApi.Infrastructure.Agencies;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -21,7 +22,7 @@ public sealed class InvestmentRiskAssessmentRepository : IInvestmentRiskAssessme
     /// <summary>Published-only gate — same reasoning as InvestmentProjectFinancialsRepository.GetSummaryAsync.</summary>
     public Task<InvestmentRiskDto?> GetDtoAsync(Guid investmentProjectId, CancellationToken ct = default) =>
         (from risk in _db.InvestmentRiskAssessments.AsNoTracking()
-         join project in _db.InvestmentProjects.AsNoTracking() on risk.InvestmentProjectId equals project.Id
+         join project in OfficeListingRules.LiveInvestments(_db).AsNoTracking() on risk.InvestmentProjectId equals project.Id
          // P10-D11: hidden together with the project once its property is deleted.
          join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
          where risk.InvestmentProjectId == investmentProjectId && project.Status == InvestmentProjectStatus.Published
