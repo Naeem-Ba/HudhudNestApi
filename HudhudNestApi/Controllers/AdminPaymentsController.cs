@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -137,6 +139,7 @@ public sealed class AdminPaymentsController : ControllerBase
 
     // Refund decisions. The provider is called by the service on approval; "succeeded" is recorded only on the provider's answer.
     [HttpPost("orders/{orderId:guid}/refunds")]
+    [RefusesConflict(CentralSubject.PaymentOrder, "orderId")]
     [Authorize(Policy = PaymentPolicies.Manage)]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(typeof(PaymentRefundDto), StatusCodes.Status200OK)]
@@ -144,18 +147,21 @@ public sealed class AdminPaymentsController : ControllerBase
         => Ok(await _refunds.RequestAsAdminAsync(AdminId(), orderId, body.Amount, body.Reason, ct));
 
     [HttpPost("refunds/{refundId:guid}/approve")]
+    [RefusesConflict(CentralSubject.PaymentRefund, "refundId")]
     [Authorize(Policy = PaymentPolicies.Manage)]
     [EnableRateLimiting("user-write")]
     public async Task<IActionResult> ApproveRefund(Guid refundId, [FromBody] AdminDecisionRequest body, CancellationToken ct)
         => Ok(await _refunds.ApproveAsync(AdminId(), refundId, body.Note, ct));
 
     [HttpPost("refunds/{refundId:guid}/reject")]
+    [RefusesConflict(CentralSubject.PaymentRefund, "refundId")]
     [Authorize(Policy = PaymentPolicies.Manage)]
     [EnableRateLimiting("user-write")]
     public async Task<IActionResult> RejectRefund(Guid refundId, [FromBody] AdminDecisionRequest body, CancellationToken ct)
         => Ok(await _refunds.RejectAsync(AdminId(), refundId, body.Note, ct));
 
     [HttpPost("refunds/{refundId:guid}/retry")]
+    [RefusesConflict(CentralSubject.PaymentRefund, "refundId")]
     [Authorize(Policy = PaymentPolicies.Manage)]
     [EnableRateLimiting("user-write")]
     public async Task<IActionResult> RetryRefund(Guid refundId, CancellationToken ct)

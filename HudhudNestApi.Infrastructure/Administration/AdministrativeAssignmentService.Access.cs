@@ -6,6 +6,7 @@ using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Domain.Administration.Entities;
+using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Users.Constants;
 using HudhudNestApi.Infrastructure.Identity.Entities;
@@ -75,6 +76,7 @@ internal sealed partial class AdministrativeAssignmentService
                 throw new ForbiddenException("Another central administrator gives the second approval.", AdministrationErrorCodes.SecondApproverRequired);
             await EnsureUnrelatedAsync(assignment, scope, ct);
             await EnsureStillCentralAsync(request.OpenedByUserId, ct);
+            await EnsureEstablishedAsync(request.OpenedByUserId, scope.ActorId, ct);
             await EnsureMayServeAsync(assignment, ct);
             if (request.Kind == AccessRequestKind.FirstActivation)
                 await FindReplacedAsync(assignment, request.ReplacesAssignmentId, ct);
@@ -245,6 +247,24 @@ internal sealed partial class AdministrativeAssignmentService
             throw new ConflictException("The first approver is no longer a central administrator. Cancel the request and open a new one.",
                 AdministrationErrorCodes.AccessRequestState);
     }
+
+    /// <summary>
+    /// Any administrator can give the Admin role, so one person could make a second account and approve with it. Nobody
+    /// approves within <see cref="ApproverWaitingPeriod"/> of receiving the role: the other administrators were notified of
+    /// it and have that time to object. This slows the misuse down and makes it visible; it does not make it impossible.
+    /// </summary>
+    private async Task EnsureEstablishedAsync(Guid first, Guid second, CancellationToken ct)
+    {
+        var since = Now - ApproverWaitingPeriod;
+        const string admin = $"\"{RoleNames.Admin}\"";
+        var (one, two) = (first.ToString(), second.ToString());
+        if (await _db.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == AuditActions.RoleChanged && l.Timestamp > since
+                && l.NewValue != null && l.NewValue.Contains(admin) && (l.OldValue == null || !l.OldValue.Contains(admin))
+                && (l.NewValue.Contains(one) || l.NewValue.Contains(two)), ct))
+            throw new ForbiddenException("One of the two approvers became a central administrator only recently.", AdministrationErrorCodes.ApproverTooNew);
+    }
+
+    internal static readonly TimeSpan ApproverWaitingPeriod = TimeSpan.FromDays(7);
 
     private Task<AdministrativeAccessRequest?> OpenRequestAsync(Guid assignmentId, CancellationToken ct) =>
         _db.AdministrativeAccessRequests.SingleOrDefaultAsync(r => r.AssignmentId == assignmentId

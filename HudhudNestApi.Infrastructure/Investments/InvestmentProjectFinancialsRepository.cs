@@ -1,3 +1,4 @@
+using HudhudNestApi.Infrastructure.Agencies;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -24,7 +25,7 @@ public sealed class InvestmentProjectFinancialsRepository : IInvestmentProjectFi
     /// </summary>
     public Task<InvestmentFinancialSummaryDto?> GetSummaryAsync(Guid investmentProjectId, CancellationToken ct = default) =>
         (from financials in _db.InvestmentProjectFinancials.AsNoTracking()
-         join project in _db.InvestmentProjects.AsNoTracking() on financials.InvestmentProjectId equals project.Id
+         join project in OfficeListingRules.LiveInvestments(_db).AsNoTracking() on financials.InvestmentProjectId equals project.Id
          join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
          where financials.InvestmentProjectId == investmentProjectId && project.Status == InvestmentProjectStatus.Published
          && property.TakenDownAt == null

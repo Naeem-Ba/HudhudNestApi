@@ -1,3 +1,4 @@
+using HudhudNestApi.Infrastructure.Agencies;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -38,7 +39,7 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
     {
         // "Live" here is the same rule as OfficeListingRules.LiveInvestments (an office's investment count); a test
         // pins that an office's count equals this list's total for that office.
-        var query = Joined().Where(x => x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null);
+        var query = Live().Where(x => x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null);
         query = ApplyPublicFilters(query, filter);
 
         var totalCount = await query.CountAsync(ct);
@@ -61,7 +62,7 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
 
     public async Task<InvestmentProjectDetailsDto?> GetPublishedDetailsAsync(Guid id, CancellationToken ct = default)
     {
-        var details = await Joined()
+        var details = await Live()
             .Where(x => x.Project.Id == id && x.Project.Status == InvestmentProjectStatus.Published && x.Property.TakenDownAt == null)
             .Select(ToDetailsDtoExpression())
             .FirstOrDefaultAsync(ct);
@@ -173,8 +174,12 @@ public sealed class InvestmentProjectRepository : IInvestmentProjectRepository
         public Agency? Agency { get; init; }
     }
 
-    private IQueryable<ProjectWithProperty> Joined() =>
-        from project in _db.InvestmentProjects.AsNoTracking()
+    private IQueryable<ProjectWithProperty> Joined() => Joined(_db.InvestmentProjects);
+
+    private IQueryable<ProjectWithProperty> Live() => Joined(OfficeListingRules.LiveInvestments(_db));
+
+    private IQueryable<ProjectWithProperty> Joined(IQueryable<InvestmentProject> projects) =>
+        from project in projects.AsNoTracking()
         join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
         join agency in _db.Agencies.AsNoTracking() on project.OfferingAgencyId equals (Guid?)agency.Id into agencies
         from agency in agencies.DefaultIfEmpty()

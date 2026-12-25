@@ -35,5 +35,7 @@ internal static class OfficeListingRules
     public static IQueryable<InvestmentProject> LiveInvestments(AppDbContext db)
         => db.InvestmentProjects.Where(project =>
             project.Status == InvestmentProjectStatus.Published
-            && db.Properties.Any(property => property.Id == project.PropertyId && property.TakenDownAt == null));
+            && db.Properties.Any(property => property.Id == project.PropertyId && property.TakenDownAt == null)
+            // An office that administration suspended offers nothing in public; its projects come back with it.
+            && !db.AdministrativeRestrictions.Any(r => r.AgencyId != null && r.AgencyId == project.OfferingAgencyId && r.LiftedAt == null));
 }

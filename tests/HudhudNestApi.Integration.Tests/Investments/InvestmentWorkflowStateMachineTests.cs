@@ -28,8 +28,8 @@ public sealed class InvestmentWorkflowStateMachineTests : IClassFixture<Investme
         // D-03: the creator submits; a different administrator verifies, approves and publishes.
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
         var reviewer = await _factory.SeedUserAsync("reviewer", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
-        var agencyId = await _factory.SeedOfferingAgencyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
+        var agencyId = await _factory.SeedOfferingAgencyAsync((await _factory.SeedUserAsync("officeowner", RoleNames.AgencyOwner)).Id);
         var projectId = await _factory.SeedInvestmentProjectAsync(
             propertyId, admin.Id, InvestmentProjectStatus.Draft, offeringAgencyId: agencyId);
         await _factory.SeedFinancialsAsync(projectId);

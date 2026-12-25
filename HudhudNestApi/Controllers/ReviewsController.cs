@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -54,6 +56,7 @@ public sealed class ReviewsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [RefusesConflict(CentralSubject.PropertyReview, "id", OwnerEndpoint = true)]
     [Authorize]
     [ServiceFilter(typeof(HudhudNestApi.Filters.AdminAuditFilter))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

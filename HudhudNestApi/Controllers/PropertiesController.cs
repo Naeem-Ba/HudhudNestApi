@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using HudhudNestApi.Application.Listings.Commands.ChangePropertyStatus;
 using HudhudNestApi.Domain.Enums;
 using MediatR;
@@ -357,6 +359,7 @@ public sealed class PropertiesController : ControllerBase
     // ── PATCH /api/properties/{id}/publish ───────────────────────
     [HttpPost("{id:guid}/publish")]
     [HttpPatch("{id:guid}/publish")]
+    [RefusesConflict(CentralSubject.Property, "id", OwnerEndpoint = true)]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -380,6 +383,7 @@ public sealed class PropertiesController : ControllerBase
     // ── POST /api/properties/{id}/unpublish ──────────────────────
     // QA Phase 8 (P8-D06a): hide a listing without deleting it. Showing it again is `publish`.
     [HttpPost("{id:guid}/unpublish")]
+    [RefusesConflict(CentralSubject.Property, "id", OwnerEndpoint = true)]
     [Authorize]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -527,6 +531,7 @@ public sealed class PropertiesController : ControllerBase
     // ── PATCH /api/properties/{id}/confirm-availability ─────────
     // Phase-0, Task 2 — single-tap "still available?" confirmation.
     [HttpPatch("{id:guid}/confirm-availability")]
+    [RefusesConflict(CentralSubject.Property, "id", OwnerEndpoint = true)]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -577,6 +582,7 @@ public sealed class PropertiesController : ControllerBase
     // Admin-only because it is the only way to turn an unpaid fee into a paid one while
     // there is no gateway. Exposing it to the owner would make the fee optional.
     [HttpPost("extension/{transactionId:guid}/confirm")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [Authorize(Roles = RoleNames.Admin)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -638,6 +644,7 @@ public sealed class PropertiesController : ControllerBase
     // is the only thing that can turn an unpaid fee into a paid one. Exposed to the owner it
     // would make featured placement free.
     [HttpPost("featured/{transactionId:guid}/confirm")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [Authorize(Roles = RoleNames.Admin)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

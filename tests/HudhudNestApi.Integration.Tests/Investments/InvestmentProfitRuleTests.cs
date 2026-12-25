@@ -36,7 +36,7 @@ public sealed class InvestmentProfitRuleTests : IClassFixture<InvestmentApiTestF
     public async Task ProfitAboveRevenueMinusCosts_Is422()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
         var client = _factory.AuthedClient(admin.AccessToken);
         var url = $"/api/admin/investments/projects/{projectId}/financials";

@@ -210,6 +210,10 @@ public sealed class InvestmentApiTestFactory : WebApplicationFactory<Program>
             return property.Id;
         });
 
+    /// <summary>A listing of somebody who is not an administrator: nobody decides about a project on their own property.</summary>
+    public async Task<Guid> SeedStrangersPropertyAsync() =>
+        await SeedPropertyAsync((await SeedUserAsync("owner", RoleNames.User)).Id);
+
     /// <summary>An office (agency) to be the offering party of investment projects (audit D-02). Verified by an
     /// administrator by default, through the entity's own verification method and history row.</summary>
     public Task<Guid> SeedOfferingAgencyAsync(Guid ownerUserId, bool verified = true, bool active = true) =>

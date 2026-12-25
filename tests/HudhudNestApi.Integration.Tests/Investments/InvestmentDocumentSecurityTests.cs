@@ -52,7 +52,7 @@ public sealed class InvestmentDocumentSecurityTests : IClassFixture<InvestmentAp
     public async Task Admin_UploadDocument_Succeeds_AndAppearsInAdminList()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
 
         using var form = BuildUploadForm(InvestmentDocumentType.ProjectPlan, isPublic: false);
@@ -101,7 +101,7 @@ public sealed class InvestmentDocumentSecurityTests : IClassFixture<InvestmentAp
     public async Task DeleteDocument_UnknownId_Returns404()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
 
         var response = await _factory.AuthedClient(admin.AccessToken)
@@ -114,7 +114,7 @@ public sealed class InvestmentDocumentSecurityTests : IClassFixture<InvestmentAp
     public async Task Admin_ToggleDocumentVisibility_ReflectsOnPublicEndpoint()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
         var projectId = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Published);
         var docId = await _factory.SeedDocumentAsync(projectId, isPublic: false);
 

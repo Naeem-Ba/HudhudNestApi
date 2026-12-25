@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -58,6 +60,7 @@ public sealed class AdminServiceProvidersController : ControllerBase
         => Ok(await _mediator.Send(new GetServiceProviderApplicationForAdminQuery(id), ct));
 
     [HttpPost("applications/{id:guid}/notes")]
+    [RefusesConflict(CentralSubject.ProviderApplication, "id")]
     [ProducesResponseType(typeof(AdminServiceProviderApplicationDetailDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> AddNote(Guid id, [FromBody] AddApplicationNoteBody body, CancellationToken ct)
         => Ok(await _mediator.Send(new AddServiceProviderApplicationNoteCommand(

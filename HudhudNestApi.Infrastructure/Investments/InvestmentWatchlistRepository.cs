@@ -1,3 +1,4 @@
+using HudhudNestApi.Infrastructure.Agencies;
 using Microsoft.EntityFrameworkCore;
 using HudhudNestApi.Application.Investments.DTOs;
 using HudhudNestApi.Application.Investments.Interfaces;
@@ -20,7 +21,7 @@ public sealed class InvestmentWatchlistRepository : IInvestmentWatchlistReposito
         _db.InvestmentWatchlistItems.FirstOrDefaultAsync(w => w.UserId == userId && w.InvestmentProjectId == investmentProjectId, ct);
 
     public Task<bool> ProjectExistsAndPublishedAsync(Guid investmentProjectId, CancellationToken ct = default) =>
-        _db.InvestmentProjects.AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published
+        OfficeListingRules.LiveInvestments(_db).AnyAsync(p => p.Id == investmentProjectId && p.Status == InvestmentProjectStatus.Published
             && _db.Properties.Any(pr => pr.Id == p.PropertyId && pr.TakenDownAt == null), ct);
 
     public async Task<IReadOnlyList<Guid>> ListWatcherIdsAsync(Guid investmentProjectId, int max, CancellationToken ct = default) =>
@@ -42,7 +43,7 @@ public sealed class InvestmentWatchlistRepository : IInvestmentWatchlistReposito
     {
         var query =
             from item in _db.InvestmentWatchlistItems.AsNoTracking()
-            join project in _db.InvestmentProjects.AsNoTracking() on item.InvestmentProjectId equals project.Id
+            join project in OfficeListingRules.LiveInvestments(_db).AsNoTracking() on item.InvestmentProjectId equals project.Id
             join property in _db.Properties.AsNoTracking() on project.PropertyId equals property.Id
             where item.UserId == userId && project.Status == InvestmentProjectStatus.Published && property.TakenDownAt == null
             orderby item.CreatedAt descending

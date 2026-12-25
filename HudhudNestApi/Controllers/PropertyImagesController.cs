@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -107,6 +109,7 @@ public sealed class PropertyImagesController : ControllerBase
     }
 
     [HttpDelete("{imageId:guid}")]
+    [RefusesConflict(CentralSubject.Property, "propertyId", OwnerEndpoint = true)]
     [ServiceFilter(typeof(HudhudNestApi.Filters.AdminAuditFilter))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

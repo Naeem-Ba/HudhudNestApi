@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -57,6 +59,7 @@ public sealed class AdminReferralsController : ControllerBase
     public sealed record RejectBody(string Reason);
 
     [HttpPost("{id:guid}/reject")]
+    [RefusesConflict(CentralSubject.Referral, "id")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -70,6 +73,7 @@ public sealed class AdminReferralsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/rewarded")]
+    [RefusesConflict(CentralSubject.Referral, "id")]
     [EnableRateLimiting("user-write")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

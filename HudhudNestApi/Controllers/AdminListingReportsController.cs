@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using HudhudNestApi.Domain.Listings.Enums;
 using System.Security.Claims;
 using MediatR;
@@ -48,45 +50,55 @@ public sealed class AdminListingReportsController : ControllerBase
         => Ok(await _mediator.Send(new GetListingReportForAdminQuery(id), ct));
 
     [HttpPost("{id:guid}/start-review")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> StartReview(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] OptionalNoteBody? body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.StartReview, body?.Note, ct: ct);
 
     [HttpPost("{id:guid}/assign")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> Assign(Guid id, [FromBody] AssignBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.Assign, null, assignee: body.AdminUserId, ct: ct);
 
     [HttpPost("{id:guid}/priority")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> Priority(Guid id, [FromBody] PriorityBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.ChangePriority, body.Reason, priority: body.Priority, ct: ct);
 
     [HttpPost("{id:guid}/notes")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> AddNote(Guid id, [FromBody] NoteBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.AddNote, body.Note, ct: ct);
 
     /// <summary>Asks the reporter a question. The message is shown to the reporter; write nothing internal in it.</summary>
     [HttpPost("{id:guid}/request-info")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> RequestInfo(Guid id, [FromBody] MessageBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.RequestInfo, body.Message, ct: ct);
 
     [HttpPost("{id:guid}/action-required")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> ActionRequired(Guid id, [FromBody] NoteBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.MarkActionRequired, body.Note, ct: ct);
 
     /// <summary>Closes the report with a recorded decision. The outcome decides Resolved or Dismissed.</summary>
     [HttpPost("{id:guid}/close")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> Close(Guid id, [FromBody] CloseBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.Close, body.Note, outcome: body.Outcome, ct: ct);
 
     [HttpPost("{id:guid}/reopen")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public Task<IActionResult> Reopen(Guid id, [FromBody] ReasonBody body, CancellationToken ct)
         => Act(id, ListingReportAdminAction.Reopen, body.Reason, ct: ct);
 
     /// <summary>Takes the listing down with the existing take-down (reversible). The reason is shown to the owner.</summary>
     [HttpPost("{id:guid}/take-down-listing")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public async Task<IActionResult> TakeDownListing(Guid id, [FromBody] ReasonBody body, CancellationToken ct)
         => Ok(await _mediator.Send(new ListingReportListingActionCommand(AdminId(), id, TakeDown: true, body.Reason, ClientIp()), ct));
 
     [HttpPost("{id:guid}/restore-listing")]
+    [RefusesConflict(CentralSubject.ListingReport, "id")]
     public async Task<IActionResult> RestoreListing(Guid id, [FromBody] ReasonBody body, CancellationToken ct)
         => Ok(await _mediator.Send(new ListingReportListingActionCommand(AdminId(), id, TakeDown: false, body.Reason, ClientIp()), ct));
 

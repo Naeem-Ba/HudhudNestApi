@@ -7,6 +7,8 @@ using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
+using HudhudNestApi.Domain.Investments.Entities;
+using HudhudNestApi.Domain.Investments.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Moderation.Enums;
 using HudhudNestApi.Domain.Services.Entities;
@@ -52,12 +54,16 @@ internal static class JurisdictionGuard
     }
 
     /// <summary>
-    /// The office a listing is linked to now, drafts included, or that puts a listing on the site now. Lifting a take-down
+    /// The office a listing is linked to now, drafts included, or that puts a listing or an investment on the site now. Lifting a take-down
     /// is not a new publication, nor is reviving an expired listing, except that a suspended office has none on the site:
     /// the database trigger TR_*_OfficeNotSuspended refuses that on every path.
     /// </summary>
     private static Guid? PublishingAgency(EntityEntry entry)
     {
+        if (entry.Entity is InvestmentProject project)
+            return project.Status == InvestmentProjectStatus.Published && (entry.State == EntityState.Added
+                || (entry.State == EntityState.Modified && entry.Property(nameof(InvestmentProject.Status)).OriginalValue is not InvestmentProjectStatus.Published))
+                ? project.OfferingAgencyId : null;
         var (published, takenDownAt, agencyId, expired) = entry.Entity switch
         {
             Property p => (p.IsPublished, entry.Property(nameof(Property.TakenDownAt)).OriginalValue, p.AgencyId,

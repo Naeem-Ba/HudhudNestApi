@@ -68,23 +68,29 @@ public sealed class ProvincialScopeTests : RegionalTestBase
         return new World(property, stay, agency, provider, application, report, item, review);
     }
 
-    internal static async Task<Guid> SeedReviewAsync(Infrastructure.Persistence.AppDbContext db, Guid providerId, Guid reviewerId)
+    // Only the review matters here; the request behind it is not read by the regional surface.
+    internal static Task<Guid> SeedReviewAsync(Infrastructure.Persistence.AppDbContext db, Guid providerId, Guid reviewerId) =>
+        SeedRowAsync<ServiceReview>(db, new Dictionary<string, object>
+        {
+            [nameof(ServiceReview.ServiceProviderId)] = providerId,
+            [nameof(ServiceReview.ReviewerId)] = reviewerId,
+            ["Rating"] = 1,
+        });
+
+    /// <summary>A bare row with defaults in every other required column and without its foreign keys being checked.</summary>
+    internal static async Task<Guid> SeedRowAsync<T>(Infrastructure.Persistence.AppDbContext db, IReadOnlyDictionary<string, object> given) where T : class
     {
-        // Only the review matters here; the request behind it is not read by the regional surface.
         var id = Guid.NewGuid();
         await db.Database.OpenConnectionAsync(); // One connection for all three statements.
         await db.Database.ExecuteSqlRawAsync("SET session_replication_role = replica");
         try
         {
-            var columns = db.Model.FindEntityType(typeof(ServiceReview))!.GetProperties().Where(p => p.Name != "xmin").ToList();
-            var values = columns.Select(p => p.Name switch
-            {
-                nameof(ServiceReview.Id) => id,
-                nameof(ServiceReview.ServiceProviderId) => providerId,
-                nameof(ServiceReview.ReviewerId) => reviewerId,
-                "Rating" => 1,
-                _ => p.IsNullable ? null : Default(p.ClrType),
-            }).ToArray();
+            var columns = db.Model.FindEntityType(typeof(T))!.GetProperties().Where(p => p.Name != "xmin").ToList();
+            var values = columns.Select(p => p.Name == "Id" ? id
+                : given.TryGetValue(p.Name, out var value) ? value
+                : p.IsNullable ? null
+                : p.ClrType.IsEnum && p.GetColumnType() is "integer" or "smallint" ? Convert.ToInt32(Enum.GetValues(p.ClrType).GetValue(0), System.Globalization.CultureInfo.InvariantCulture)
+                : Default(p.ClrType)).ToArray();
             var list = columns.Select((c, i) => (c, i)).Where(x => values[x.i] is not null).ToList();
             var sql = $"INSERT INTO \"{columns[0].DeclaringType.ContainingEntityType.GetTableName()}\" ({string.Join(',', list.Select(x => $"\"{x.c.GetColumnName()}\""))}) "
                 + $"VALUES ({string.Join(',', list.Select((_, i) => "{" + i + "}"))})";

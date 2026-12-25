@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -50,6 +52,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
 
     // POST /api/admin/payment-requests/plans/{requestId}/approve  { durationDays, reason? }
     [HttpPost("plans/{requestId:guid}/approve")]
+    [RefusesConflict(CentralSubject.PlanRequest, "requestId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -70,6 +73,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
 
     // POST /api/admin/payment-requests/plans/{requestId}/reject  { reason? }
     [HttpPost("plans/{requestId:guid}/reject")]
+    [RefusesConflict(CentralSubject.PlanRequest, "requestId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -91,6 +95,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
     // Same effect as POST /api/properties/featured/{id}/confirm — the one place a listing is
     // promoted — exposed here so the whole queue is worked from one place.
     [HttpPost("featured/{transactionId:guid}/approve")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -107,6 +112,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
 
     // POST /api/admin/payment-requests/featured/{transactionId}/reject  { reason? }
     [HttpPost("featured/{transactionId:guid}/reject")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -128,6 +134,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
     // Same effect as POST /api/properties/extension/{id}/confirm — the one place a listing is
     // extended — exposed here so the whole queue is worked from one place (QA Phase 13, P13-D02).
     [HttpPost("extensions/{transactionId:guid}/approve")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -144,6 +151,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
 
     // POST /api/admin/payment-requests/extensions/{transactionId}/reject  { reason? }
     [HttpPost("extensions/{transactionId:guid}/reject")]
+    [RefusesConflict(CentralSubject.ListingFee, "transactionId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -164,6 +172,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
     // POST /api/admin/payment-requests/extra-listings/{requestId}/approve  { reason? }
     // Confirms the payment for ONE listing beyond the free plan's limit; the owner can then create it.
     [HttpPost("extra-listings/{requestId:guid}/approve")]
+    [RefusesConflict(CentralSubject.ExtraListingRequest, "requestId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -180,6 +189,7 @@ public sealed class AdminPaymentRequestsController : ControllerBase
 
     // POST /api/admin/payment-requests/extra-listings/{requestId}/reject  { reason? }
     [HttpPost("extra-listings/{requestId:guid}/reject")]
+    [RefusesConflict(CentralSubject.ExtraListingRequest, "requestId")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

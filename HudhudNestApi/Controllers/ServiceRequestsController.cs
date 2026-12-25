@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Security.RegionalAdministration;
 using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -253,6 +255,7 @@ public sealed class ServiceRequestsController : ControllerBase
     }
 
     [HttpPut("{id:guid}/cancel")]
+    [RefusesConflict(CentralSubject.ServiceRequest, "id", OwnerEndpoint = true)]
     [ProducesResponseType(typeof(ServiceRequestDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

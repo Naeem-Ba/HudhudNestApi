@@ -98,6 +98,33 @@ public interface IAdministrativeDecisionEngine
     /// administrator has a relation to the resource and stores the referral, so that another one decides.
     /// </summary>
     Task EnsureNoConflictAsync(AdministrativeResourceType type, Guid resourceId, string action, Guid centralActorId, CancellationToken ct);
+
+    /// <summary>
+    /// The same rule for what has no resource type of its own (payments, investments, requests).
+    /// <paramref name="ownRightAllowed"/> is for endpoints that the owner uses as well: there somebody who is the owner acts
+    /// as one, and only the use of the administrator's right on a related person's resource is refused.
+    /// </summary>
+    Task EnsureNoConflictAsync(CentralSubject subject, Guid id, string action, Guid centralActorId, bool ownRightAllowed, CancellationToken ct);
+}
+
+/// <summary>What the id of an older administration endpoint names. Used only for the conflict of interest rule.</summary>
+public enum CentralSubject
+{
+    Property,
+    Agency,
+    ListingReport,
+    ProviderApplication,
+    User,
+    PaymentOrder,
+    PaymentRefund,
+    PlanRequest,
+    ListingFee,
+    ExtraListingRequest,
+    InvestmentProject,
+    ServiceRequest,
+    PropertyReview,
+    PublicLead,
+    Referral,
 }
 
 /// <summary>What one decision row records. States are plain objects with ids, codes and flags; never contact data or free text.</summary>

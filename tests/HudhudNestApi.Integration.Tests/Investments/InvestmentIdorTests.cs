@@ -107,7 +107,7 @@ public sealed class InvestmentIdorTests : IClassFixture<InvestmentApiTestFactory
     public async Task DocumentVisibilityToggle_WrongProjectId_Returns404()
     {
         var admin = await _factory.SeedUserAsync("admin", RoleNames.Admin);
-        var propertyId = await _factory.SeedPropertyAsync(admin.Id);
+        var propertyId = await _factory.SeedStrangersPropertyAsync();
 
         var projectA = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
         var projectB = await _factory.SeedInvestmentProjectAsync(propertyId, admin.Id, InvestmentProjectStatus.Draft);
