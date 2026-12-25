@@ -167,8 +167,9 @@ This part has no switch: it holds from the moment the API is deployed. With a si
 | `OfficeApprovalRequired` | new offices wait and must name their governorate |
 | `RiskCasesEnabled` | cases open automatically |
 | `ProviderHeadquartersRequired` | applications without a headquarters are refused; needs app versions that send it |
+| `AdminRoleSecondApprovalRequired` | the role `Admin` takes two central administrators; independent of `Enabled`, see ADR-8 |
 
-Order: Migrator, API, web, then `Enabled`, then the first assignment by [access-runbook.md](access-runbook.md). The other three follow one at a time.
+Order: Migrator, API, web, then `Enabled`, then the first assignment by [access-runbook.md](access-runbook.md). The next three follow one at a time. `AdminRoleSecondApprovalRequired` needs two active administrators who have both held the role for seven days, and a page that shows a waiting request; switch it on before the first real assignment.
 
 **Rollback.** Switching `Enabled` off stops every provincial permission at the next request and keeps all restrictions. The previous API version runs on the new schema; what it takes down or brings back is recognised later. Running `Down` on the migrations deletes the decision history, so it is an option only before the first real decision.
 

@@ -114,6 +114,7 @@ public static class AdministrationErrorCodes
     public const string AccessRequestState = "ACCESS_REQUEST_STATE";
     public const string SecondApproverRequired = "SECOND_APPROVER_REQUIRED";
     public const string ApproverTooNew = "APPROVER_TOO_NEW";
+    public const string AdminRoleAwaitsApproval = "ADMIN_ROLE_AWAITS_SECOND_APPROVAL";
     public const string EnrolmentPermitInvalid = "ENROLMENT_PERMIT_INVALID";
     public const string AdministratorOwnsLocalOffice = "ADMINISTRATOR_OWNS_LOCAL_OFFICE";
     public const string AssigneeNotEligible = "ASSIGNEE_NOT_ELIGIBLE";
@@ -176,4 +177,11 @@ public sealed class RegionalAdministrationOptions
 
     /// <summary>Off: a provider application without a headquarters is accepted and waits in the central queue.</summary>
     public bool ProviderHeadquartersRequired { get; set; }
+
+    /// <summary>
+    /// Off: one central administrator grants the Admin role, as before. On: the first call only records the request, and a
+    /// second central administrator who makes the same call within three days grants it. With a single administrator
+    /// nobody can then grant it. Works without <see cref="Enabled"/>.
+    /// </summary>
+    public bool AdminRoleSecondApprovalRequired { get; set; }
 }

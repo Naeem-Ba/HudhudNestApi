@@ -5,6 +5,7 @@ public static class AuditActions
     public const string Login = "Login";
     public const string ChangePassword = "ChangePassword";
     public const string RoleChanged = "RoleChanged";
+    public const string AdminRoleRequested = "AdminRoleRequestedByAdmin";
     public const string AdminMfaEnabled = "AdminMfaEnabled";
     public const string AdminMfaVerified = "AdminMfaVerified";
     public const string AdminMfaFailed = "AdminMfaFailed";

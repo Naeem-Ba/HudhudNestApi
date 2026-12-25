@@ -105,15 +105,19 @@ public sealed class AdminActionEmailNotifier : IAdminActionNotifier
         {
             (SupportedPreferences.Arabic, AdminAccountAction.RoleChanged) => "تغيير صلاحيات",
             (SupportedPreferences.Arabic, AdminAccountAction.Disabled) => "تعطيل",
+            (SupportedPreferences.Arabic, AdminAccountAction.AdminRoleRequested) => "طلب دور مشرف بانتظار موافقة ثانية",
             (SupportedPreferences.Arabic, _) => "إعادة تفعيل",
             (SupportedPreferences.German, AdminAccountAction.RoleChanged) => "Änderung der Rollen",
             (SupportedPreferences.German, AdminAccountAction.Disabled) => "Deaktivierung",
+            (SupportedPreferences.German, AdminAccountAction.AdminRoleRequested) => "Antrag auf die Admin-Rolle, zweite Zustimmung offen",
             (SupportedPreferences.German, _) => "Reaktivierung",
             (SupportedPreferences.Turkish, AdminAccountAction.RoleChanged) => "rol değişikliği",
             (SupportedPreferences.Turkish, AdminAccountAction.Disabled) => "devre dışı bırakma",
+            (SupportedPreferences.Turkish, AdminAccountAction.AdminRoleRequested) => "ikinci onayı bekleyen yönetici rolü talebi",
             (SupportedPreferences.Turkish, _) => "yeniden etkinleştirme",
             (_, AdminAccountAction.RoleChanged) => "role change",
             (_, AdminAccountAction.Disabled) => "disabling",
+            (_, AdminAccountAction.AdminRoleRequested) => "request for the Admin role, waiting for a second approval",
             _ => "re-enabling"
         };
 
