@@ -5,7 +5,8 @@ public enum AdminAccountAction
 {
     RoleChanged = 1,
     Disabled = 2,
-    Enabled = 3
+    Enabled = 3,
+    AdminRoleRequested = 4
 }
 
 /// <summary>

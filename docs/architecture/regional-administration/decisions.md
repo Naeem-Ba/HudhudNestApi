@@ -34,7 +34,7 @@ Decision: `/api/provincial` and `/api/admin/regional`. No existing admin route a
 
 Context: an administrator who can activate an assignment or reset a second factor alone can take over a governorate. Decision: `AdministrativeAccessRequests` is the only way to a first activation and to a new second factor. Two central administrators approve with their own accounts; the second receives a one-time code (12 signs, 60 random bits, 30 minutes, five wrong attempts) bound to one request, one account, one assignment. Only its hash is stored. Whatever factor and session existed before is dropped at the approval. Limits:
 
-- Granting the role `Admin` still takes one central administrator. Someone who does this for a second account of their own could give both approvals. Neither approver may therefore have received the role within the last seven days, and every other administrator is told by e-mail when it is given. That makes the misuse slow and visible, not impossible; two approvals for the role itself would. This needs a decision of the owner.
+- Granting the role `Admin` still takes one central administrator. Someone who does this for a second account of their own could give both approvals. Neither approver may therefore have received the role within the last seven days, and every other administrator is told by e-mail when it is given. That makes the misuse slow and visible, not impossible. `AdminRoleSecondApprovalRequired` closes it, and is built but off by decision of the owner (2026-12-25). When on, the first call for the role `Admin` is recorded in the audit log and answered with 409 `ADMIN_ROLE_AWAITS_SECOND_APPROVAL`, which published clients show as "not done"; the same call by another established administrator within three days grants the role. There is no refuse button: a request that nobody confirms runs out. A disabled account that still has the role is enabled again by one administrator, as before.
 - A central administrator who loses their own factor and recovery codes has no path here.
 - A person without a confirmed e-mail address gets no automatic notice; the page tells the approvers.
 
@@ -63,7 +63,7 @@ Decision: the suspension writes the restrictions, and a trigger refuses every la
 | How often the second factor is asked again | Approved 2026-12-24 | at each new access token; ten minutes for sensitive commands |
 | A central administrator deciding on their own item | Approved 2026-12-24: forbidden, another central administrator decides | built, older admin pages included |
 | Retention | Approved 2026-12-24: not without limit; legal review before Production | proposal in [retention.md](retention.md), nothing is deleted yet |
-| Granting `Admin` with a single approval | Owner Decision | seven days before such a person counts as an approver; weakens ADR-8, see there |
+| Granting `Admin` with a single approval | Approved 2026-12-25: two approvals, switched off for now | built, `AdminRoleSecondApprovalRequired` off; until then seven days before such a person counts as an approver, see ADR-8 |
 | Reactivating a suspended assignment takes one central administrator | Owner Decision | unchanged; a recovery of the second factor cannot be skipped this way |
 | A one-time code of the authenticator app can be used twice within its minute or two | Needs Reconciliation | older behaviour of the central second factor; a change of its own |
 | A rejected office may bring back its own expired listings | Owner Decision | allowed: such a listing is not new |

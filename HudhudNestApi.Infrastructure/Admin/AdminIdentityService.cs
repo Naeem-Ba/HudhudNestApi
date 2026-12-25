@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
@@ -24,6 +26,10 @@ public sealed class AdminIdentityService : IAdminIdentityService
     private readonly IAdminActionNotifier? _notifier;
     private readonly AdministrativeRestrictionService _restrictions;
     private readonly IAdministrativeAssignmentService _assignments;
+    private readonly TimeProvider _clock;
+    private readonly bool _secondApprovalRequired;
+
+    private static readonly TimeSpan AdminRoleRequestLifetime = TimeSpan.FromDays(3);
 
     /// <summary>Serialises every change that can lower the number of active administrators (phase 14, D01).</summary>
     private const long AdminRoleLockKey = 0x4C41_5354_4144_4D31;
@@ -36,8 +42,12 @@ public sealed class AdminIdentityService : IAdminIdentityService
         IUserSecurityStampCacheInvalidator stampCache,
         AdministrativeRestrictionService restrictions,
         IAdministrativeAssignmentService assignments,
+        TimeProvider clock,
+        IOptionsSnapshot<RegionalAdministrationOptions> regional,
         IAdminActionNotifier? notifier = null)
     {
+        _clock = clock;
+        _secondApprovalRequired = regional.Value.AdminRoleSecondApprovalRequired;
         _restrictions = restrictions;
         _assignments = assignments;
         _notifier = notifier;
@@ -67,6 +77,8 @@ public sealed class AdminIdentityService : IAdminIdentityService
         }
 
         var currentRoles = await _userManager.GetRolesAsync(user);
+        if (await SecondApprovalAsync(transaction, userId, role, currentRoles, performedByUserId, ipAddress, ct) is { } waiting)
+            return waiting;
 
         var losesAdmin = HasRole(currentRoles, RoleNames.Admin)
             && !string.Equals(role, RoleNames.Admin, StringComparison.OrdinalIgnoreCase);
@@ -137,6 +149,8 @@ public sealed class AdminIdentityService : IAdminIdentityService
         var currentRoles = await _userManager.GetRolesAsync(user);
         if (currentRoles.Any(currentRole => string.Equals(currentRole, role, StringComparison.OrdinalIgnoreCase)))
             return AdminOperationResult.Ok($"Role '{role}' already assigned.");
+        if (await SecondApprovalAsync(transaction, userId, role, currentRoles, performedByUserId, ipAddress, ct) is { } waiting)
+            return waiting;
 
         var addResult = await _userManager.AddToRoleAsync(user, role);
         if (!addResult.Succeeded)
@@ -436,6 +450,50 @@ public sealed class AdminIdentityService : IAdminIdentityService
             return null;
         if (_db.Database.CurrentTransaction is not null) await LockPersonAsync(userId, ct);
         return await _assignments.HasOpenAssignmentAsync(userId, ct) ? HasOpenAssignment() : null;
+    }
+
+    /// <summary>
+    /// Null when the Admin role may be given now. Otherwise the answer for the caller, after this request was recorded and
+    /// committed. The person's lock is held (see above), so two administrators calling at once are one request and
+    /// one approval. A role change of the person ends every earlier request, so an old one cannot bring the role back.
+    /// </summary>
+    private async Task<AdminOperationResult?> SecondApprovalAsync(
+        IDbContextTransaction transaction, Guid userId, string role, IEnumerable<string> currentRoles, Guid actorId, string? ipAddress,
+        CancellationToken ct)
+    {
+        if (!_secondApprovalRequired || HasRole(currentRoles, RoleNames.Admin)
+            || !string.Equals(role, RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var (since, target) = (now - AdminRoleRequestLifetime, userId.ToString());
+        var history = await _db.AuditLogs.AsNoTracking()
+            .Where(l => l.Timestamp > since && (l.Action == AuditActions.AdminRoleRequested || l.Action == AuditActions.RoleChanged)
+                && l.NewValue != null && l.NewValue.Contains(target))
+            .OrderByDescending(l => l.Timestamp).Select(l => new { l.Action, l.UserId }).ToListAsync(ct);
+        var requesters = history.TakeWhile(l => l.Action == AuditActions.AdminRoleRequested).Select(l => l.UserId).OfType<Guid>().Distinct().ToList();
+
+        var onlyTooNew = false;
+        foreach (var first in requesters.Where(r => r != actorId))
+        {
+            if (!await CentralApprovers.IsActiveAdministratorAsync(_db, first, ct)) continue;
+            if (!await CentralApprovers.IsAnyTooNewAsync(_db, first, actorId, now, ct)) return null;
+            onlyTooNew = true;
+        }
+        if (onlyTooNew)
+            return AdminOperationResult.ConflictResult(
+                "One of the two approvers became a central administrator only recently.", AdministrationErrorCodes.ApproverTooNew);
+
+        if (!requesters.Contains(actorId))
+        {
+            await _auditLogs.LogAsync(actorId, AuditActions.AdminRoleRequested, ipAddress,
+                newValue: JsonSerializer.Serialize(new { targetUserId = userId }), ct: ct);
+            await transaction.CommitAsync(ct);
+            await NotifyAsync(AdminAccountAction.AdminRoleRequested, userId, actorId, null, ct);
+        }
+        return AdminOperationResult.ConflictResult(
+            "The request is recorded. The role is given when a second central administrator does the same within three days.",
+            AdministrationErrorCodes.AdminRoleAwaitsApproval);
     }
 
     private static AdminOperationResult HasOpenAssignment() => AdminOperationResult.ConflictResult(
