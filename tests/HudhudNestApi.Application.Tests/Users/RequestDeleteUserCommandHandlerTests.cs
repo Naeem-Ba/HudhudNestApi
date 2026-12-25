@@ -144,9 +144,10 @@ public sealed class RequestDeleteUserCommandHandlerTests
         Assert.False(account.IsDeleted);
 
         mocks.UnitOfWork.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-        // No transaction/Identity mutation here -- unlike DeleteUserCommandHandler, this is a
-        // single-entity save, not a multi-step Identity+UserAccount transaction.
-        mocks.UnitOfWork.Verify(x => x.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        // The transaction holds the per-person administration lock until the request is saved, so an assignment
+        // cannot be created for someone whose deletion is being scheduled at the same moment.
+        mocks.UnitOfWork.Verify(x => x.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
+        mocks.UnitOfWork.Verify(x => x.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

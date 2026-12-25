@@ -1,3 +1,4 @@
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,7 @@ public sealed class RequestDeleteUserCommandHandler
     private readonly IAccountDeletionSettings _settings;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<RequestDeleteUserCommandHandler> _logger;
+    private readonly IAdministrativeAssignmentService? _assignments;
 
     public RequestDeleteUserCommandHandler(
         IDeleteUserIdentityService identity,
@@ -33,8 +35,10 @@ public sealed class RequestDeleteUserCommandHandler
         IUserAccountRepository accounts,
         IAccountDeletionSettings settings,
         IUnitOfWork unitOfWork,
-        ILogger<RequestDeleteUserCommandHandler> logger)
+        ILogger<RequestDeleteUserCommandHandler> logger,
+        IAdministrativeAssignmentService? assignments = null)
     {
+        _assignments = assignments;
         _identity = identity;
         _login = login;
         _accounts = accounts;
@@ -104,11 +108,26 @@ public sealed class RequestDeleteUserCommandHandler
 
         // RequestDeletion is idempotent (see its own doc comment): a second call while a
         // request is already pending returns the existing schedule rather than pushing it out.
-        var scheduledFor = account.RequestDeletion(
-            TimeSpan.FromDays(_settings.DelayDays),
-            now);
+        DateTime scheduledFor;
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // A governorate must not lose its administrator through a personal request.
+            if (_assignments is not null)
+                await _assignments.EnsureNoOpenAssignmentAsync(request.UserId, cancellationToken);
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+            scheduledFor = account.RequestDeletion(
+                TimeSpan.FromDays(_settings.DelayDays),
+                now);
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+            throw;
+        }
 
         _logger.LogInformation(
             "Account deletion requested for identity {IdentityId}, scheduled for {ScheduledFor:O}.",

@@ -194,4 +194,20 @@ public sealed class SecurityAlertEmailService : ISecurityAlertService
                 PiiMasking.MaskEmail(userEmail));
         }
     }
+
+    public async Task SendAdminAccessAlertAsync(string userEmail, string userName, bool restored, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userEmail);
+        var lang = await LanguageOfAsync(userEmail, ct);
+        var (subject, body) = SecurityAlertTemplates.AdminAccess(lang, SafeName(userName), restored, DateTime.UtcNow);
+        try
+        {
+            await _emailSender.SendEmailAsync(userEmail, subject, body);
+            _logger.LogInformation("Administrator access notice sent to {Email}", PiiMasking.MaskEmail(userEmail));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send an administrator access notice to {Email}", PiiMasking.MaskEmail(userEmail));
+        }
+    }
 }

@@ -5,6 +5,9 @@ public sealed record AdminOperationResult
     public bool Succeeded { get; init; }
     public bool NotFound { get; init; }
     public bool Conflict { get; init; }
+
+    /// <summary>Stable machine-readable reason, when the caller has to tell one conflict from another.</summary>
+    public string? Code { get; init; }
     public string Message { get; init; } = string.Empty;
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
 
@@ -49,10 +52,11 @@ public sealed record AdminOperationResult
     /// A state conflict distinct from a bad request — e.g. "cannot extend a plan that was
     /// never selected." Mapped to 409 by AdminController.ToActionResult.
     /// </summary>
-    public static AdminOperationResult ConflictResult(string message) => new()
+    public static AdminOperationResult ConflictResult(string message, string? code = null) => new()
     {
         Succeeded = false,
         Conflict = true,
+        Code = code,
         Message = message
     };
 }

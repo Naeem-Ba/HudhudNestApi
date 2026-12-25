@@ -252,7 +252,7 @@ public sealed class AdminController : ControllerBase
             return Unauthorized();
 
         var result = await _listings.TakeDownListingAsync(
-            propertyId, request.Reason, actorId.Value, GetClientIp(), ct);
+            propertyId, request.Reason, actorId.Value, GetClientIp(), ct: ct);
 
         return ToActionResult(result);
     }
@@ -273,7 +273,7 @@ public sealed class AdminController : ControllerBase
             return Unauthorized();
 
         var result = await _listings.RestoreListingAsync(
-            propertyId, request.Reason, actorId.Value, GetClientIp(), ct);
+            propertyId, request.Reason, actorId.Value, GetClientIp(), ct: ct);
 
         return ToActionResult(result);
     }
@@ -377,7 +377,7 @@ public sealed class AdminController : ControllerBase
             return NotFound(new { message = result.Message });
 
         if (result.Conflict)
-            return Conflict(new { message = result.Message });
+            return Conflict(new { message = result.Message, code = result.Code });
 
         if (!result.Succeeded)
             return BadRequest(new { message = result.Message, errors = result.Errors });
@@ -487,7 +487,7 @@ public sealed class AdminController : ControllerBase
             return NotFound(new { message = result.Message });
 
         if (result.Conflict)
-            return Conflict(new { message = result.Message });
+            return Conflict(new { message = result.Message, code = result.Code });
 
         if (result.Message == "The requested role is invalid.")
         {

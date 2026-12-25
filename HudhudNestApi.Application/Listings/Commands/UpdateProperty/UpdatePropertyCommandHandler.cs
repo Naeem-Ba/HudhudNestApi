@@ -8,8 +8,10 @@ using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
 using HudhudNestApi.Application.Listings.Services;
 using HudhudNestApi.Application.Notifications.Interfaces;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Notifications.Enums;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Locations;
 using HudhudNestApi.Domain.Enums;
@@ -42,6 +44,8 @@ public sealed class UpdatePropertyCommandHandler
     private readonly IAgencyRepository _agencies;
     private readonly IListingLocationApplier? _locationApplier;
     private readonly IPropertyImageRepository? _images;
+    private readonly IAdministrativeRestrictionService? _restrictions;
+    private readonly IModerationCaseService? _cases;
 
     public UpdatePropertyCommandHandler(
         IPropertyRepository repo,
@@ -57,8 +61,12 @@ public sealed class UpdatePropertyCommandHandler
         IListingQuotaGuard quotaGuard,
         IAgencyRepository agencies,
         IListingLocationApplier? locationApplier = null,
-        IPropertyImageRepository? images = null)
+        IPropertyImageRepository? images = null,
+        IAdministrativeRestrictionService? restrictions = null,
+        IModerationCaseService? cases = null)
     {
+        _restrictions = restrictions;
+        _cases = cases;
         _locationApplier = locationApplier;
         _images = images;
         _quotaGuard = quotaGuard;
@@ -91,6 +99,7 @@ public sealed class UpdatePropertyCommandHandler
         var oldPurchasePrice = property.PurchasePrice;
         var oldCurrencyCode = property.CurrencyCode;
         var oldIsPublished = property.IsPublished;
+        var oldGovernorateId = property.GovernorateId;
 
         if (request.Title is not null)
             property.UpdateTitle(request.Title);
@@ -238,6 +247,8 @@ public sealed class UpdatePropertyCommandHandler
             }
             else if (!request.IsPublished.Value && property.IsPublished)
                 property.Unpublish();
+            else if (!request.IsPublished.Value && property.IsTakenDown && _restrictions is not null)
+                await _restrictions.OwnerHidAsync(new(AdministrativeResourceType.Property, property.Id), cancellationToken);
         }
 
         await RecordPriceChangesAsync(
@@ -298,6 +309,10 @@ public sealed class UpdatePropertyCommandHandler
                 new PropertyStatusChangedEvent(property.Id, oldStatus, property.Status, DateTime.UtcNow),
                 cancellationToken);
         }
+
+        if (_cases is not null && property.IsPublished && (!oldIsPublished || property.GovernorateId != oldGovernorateId))
+            await _cases.EvaluateAsync(new(AdministrativeResourceType.Property, property.Id),
+                oldIsPublished ? "RELOCATED" : "PUBLISHED", cancellationToken);
 
         // A draft flipped to published through an edit is the same "listing went live" moment as
         // PATCH /publish — without this the owner's choice of route decided whether the listing

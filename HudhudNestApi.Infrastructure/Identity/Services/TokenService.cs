@@ -60,7 +60,13 @@ public sealed class TokenService : ITokenService
         };
 
         if (mfaVerified)
+        {
             claims.Add(new Claim(CustomClaimTypes.MfaVerified, "1"));
+            claims.Add(new Claim(
+                CustomClaimTypes.MfaVerifiedAt,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ClaimValueTypes.Integer64));
+        }
 
         foreach (var role in roles)
         {

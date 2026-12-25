@@ -1,4 +1,6 @@
 using MediatR;
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
@@ -14,12 +16,15 @@ public sealed class PublishPropertyCommandHandler
     private readonly IPropertyRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPublisher _publisher;
+    private readonly IModerationCaseService? _cases;
 
     public PublishPropertyCommandHandler(
         IPropertyRepository repository,
         IUnitOfWork unitOfWork,
-        IPublisher publisher)
+        IPublisher publisher,
+        IModerationCaseService? cases = null)
     {
+        _cases = cases;
         _repository = repository;
         _unitOfWork = unitOfWork;
         _publisher = publisher;
@@ -47,6 +52,9 @@ public sealed class PublishPropertyCommandHandler
 
         _repository.Update(property);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_cases is not null)
+            await _cases.EvaluateAsync(new(AdministrativeResourceType.Property, property.Id), "PUBLISHED", cancellationToken);
 
         // Fire-and-notify: Listings has no idea SocialDistribution (or anyone else) is
         // listening, and never will — see PropertyPublishedEvent's remarks. Any handler-side

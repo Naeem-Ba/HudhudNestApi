@@ -42,6 +42,9 @@ public sealed class SecurityAlertBackgroundServiceTests
             string userEmail, string userName, CancellationToken ct = default)
             => Record($"changed:{userEmail}");
 
+        public Task SendAdminAccessAlertAsync(string userEmail, string userName, bool restored, CancellationToken ct = default)
+            => Record($"admin-access:{userEmail}:{restored}");
+
         private Task Record(string entry)
         {
             _recorded.Add(entry);

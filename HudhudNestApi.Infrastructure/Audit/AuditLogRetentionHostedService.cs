@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Audit;
@@ -51,6 +52,14 @@ public sealed class AuditLogRetentionHostedService : BackgroundService
     /// <summary>Sign-in rows (high volume, carry an IP) age out faster than administrative events.</summary>
     internal static readonly string[] SignInActions =
         { "Login", "PhoneLoginSucceeded", "PhoneLoginFailed" };
+
+    /// <summary>
+    /// Decision D-9 (2026-12-23): records of administrative decisions are not deleted automatically until the retention
+    /// period has been reviewed legally. By convention those actions end with this suffix; the others are listed.
+    /// </summary>
+    internal const string AdministrativeSuffix = "ByAdmin";
+    internal static readonly string[] AdministrativeActions =
+        [AuditActions.RoleChanged, AuditActions.UserDisabled, AuditActions.UserEnabled, AuditActions.AdministrativeDecisionRecorded];
 
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _clock;
@@ -141,7 +150,8 @@ public sealed class AuditLogRetentionHostedService : BackgroundService
                     while (deletedTotal < MaxRowsPerSweep)
                     {
                         var deleted = await db.AuditLogs
-                            .Where(a => a.Timestamp < cutoff)
+                            .Where(a => a.Timestamp < cutoff
+                                && !a.Action.EndsWith(AdministrativeSuffix) && !AdministrativeActions.Contains(a.Action))
                             .OrderBy(a => a.Timestamp)
                             .Take(BatchSize)
                             .ExecuteDeleteAsync(ct);

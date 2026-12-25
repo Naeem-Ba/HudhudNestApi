@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Agencies.Interfaces;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Users.Enums;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Plans;
@@ -11,10 +14,13 @@ namespace HudhudNestApi.Infrastructure.Plans;
 internal sealed class AgencyListingVisibilityService : IAgencyListingVisibility
 {
     private readonly AppDbContext _db;
+    private readonly AdministrativeRestrictionService _restrictions;
     private readonly ILogger<AgencyListingVisibilityService> _logger;
 
-    public AgencyListingVisibilityService(AppDbContext db, ILogger<AgencyListingVisibilityService> logger)
+    public AgencyListingVisibilityService(
+        AppDbContext db, AdministrativeRestrictionService restrictions, ILogger<AgencyListingVisibilityService> logger)
     {
+        _restrictions = restrictions;
         _db = db;
         _logger = logger;
     }
@@ -46,19 +52,27 @@ internal sealed class AgencyListingVisibilityService : IAgencyListingVisibility
             .ToListAsync(ct);
 
         var reason = Property.AgencyPlanExpiredTakeDownReason;
+        const string code = DecisionReasonCodes.PlanExpired;
 
         var properties = await _db.Properties
-            .Where(p => p.TakenDownReason == reason
+            .Where(p => p.TakenDownAt != null
+                        && (p.TakenDownReason == reason
+                            || _db.AdministrativeRestrictions.Any(r => r.PropertyId == p.Id && r.LiftedAt == null
+                                && r.Authority == RestrictionAuthority.System && r.ReasonCode == code))
                         && ((p.AgencyId != null && agencyIds.Contains(p.AgencyId.Value)) || memberIds.Contains(p.OwnerId)))
             .ToListAsync(ct);
         foreach (var property in properties)
-            property.RestoreFromTakeDown();
+            await _restrictions.LiftSystemAsync(ListingHandle.For(property), code, ct);
 
         var shortStay = await _db.ShortStayListings
-            .Where(l => l.TakenDownReason == reason && memberIds.Contains(l.OwnerId))
+            .Where(l => l.TakenDownAt != null
+                        && (l.TakenDownReason == reason
+                            || _db.AdministrativeRestrictions.Any(r => r.ShortStayListingId == l.Id && r.LiftedAt == null
+                                && r.Authority == RestrictionAuthority.System && r.ReasonCode == code))
+                        && memberIds.Contains(l.OwnerId))
             .ToListAsync(ct);
         foreach (var listing in shortStay)
-            listing.RestoreFromTakeDown();
+            await _restrictions.LiftSystemAsync(ListingHandle.For(listing), code, ct);
 
         if (properties.Count + shortStay.Count == 0)
             return;

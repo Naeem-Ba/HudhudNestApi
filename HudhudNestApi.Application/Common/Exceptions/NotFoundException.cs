@@ -12,5 +12,14 @@ public sealed class NotFoundException : Exception
         : base(message)
     {
     }
+
+    /// <summary>A not-found answer with a stable code for a localised client. Null for call sites that only carry a message.</summary>
+    public NotFoundException(string message, string? code)
+        : base(message)
+    {
+        Code = code;
+    }
+
+    public string? Code { get; }
 }
 

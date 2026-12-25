@@ -1,17 +1,17 @@
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Admin.Services;
+using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
-using HudhudNestApi.Application.Notifications.Interfaces;
-using HudhudNestApi.Application.Notifications.Localization;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
-using HudhudNestApi.Domain.Notifications.Enums;
 
 namespace HudhudNestApi.Application.Tests.Admin;
 
@@ -288,13 +288,13 @@ public sealed class AdminListingServiceTests
         IUnitOfWork unitOfWork,
         IAuditLogService auditLogs,
         IPublisher? publisher = null,
-        INotificationService? notifications = null)
+        IAdministrativeDecisionEngine? decisions = null)
         => new(
             properties,
             unitOfWork,
             auditLogs,
             publisher ?? Mock.Of<IPublisher>(),
-            notifications ?? Mock.Of<INotificationService>(),
+            decisions ?? Mock.Of<IAdministrativeDecisionEngine>(),
             NullLogger<AdminListingService>.Instance);
 
     [Fact(DisplayName = "P8-D02: an admin cannot extend a sold listing back onto the market")]
@@ -310,115 +310,85 @@ public sealed class AdminListingServiceTests
         Assert.Equal(PropertyStatus.Sold, property.Status);
     }
 
-    [Fact(DisplayName = "P8-D10: a take-down hides the listing, is audited, and tells the owner the reason")]
-    public async Task TakeDownListingAsync_UnpublishesAuditsAndNotifiesTheOwner()
+    // What a take-down does to the listing, the decision row and the owner is the decision engine's job and is tested
+    // against PostgreSQL in RegionalAdministration/CentralAndHistoryTests. Here: what this older endpoint adds.
+
+    [Fact(DisplayName = "P8-D10: a take-down is one central decision, and keeps its own audit row")]
+    public async Task TakeDownListingAsync_DecidesAsCentralAndAudits()
     {
         var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
         var auditLogs = new Mock<IAuditLogService>();
-        var notifications = new Mock<INotificationService>();
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), auditLogs.Object, notifications: notifications.Object);
+        var engine = new Mock<IAdministrativeDecisionEngine>();
+        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), auditLogs.Object, decisions: engine.Object);
+        var reportId = Guid.NewGuid();
 
-        var result = await service.TakeDownListingAsync(property.Id, "  صور غير لائقة  ", AdminId, "10.0.0.1", CancellationToken.None);
+        var result = await service.TakeDownListingAsync(property.Id, "  صور غير لائقة  ", AdminId, "10.0.0.1", reportId, CancellationToken.None);
 
         Assert.True(result.Succeeded);
-        Assert.True(property.IsTakenDown);
-        Assert.False(property.IsPublished);
-        Assert.Equal("صور غير لائقة", property.TakenDownReason);
+        engine.Verify(x => x.ExecuteAsync(
+            new ResourceCommand(AdministrativeAction.HideListing, AdministrativeResourceType.Property, property.Id, null,
+                DecisionReasonCodes.AdminAction, "صور غير لائقة", null, reportId),
+            new AdminScope.Central(AdminId), DecisionContext.CentralCommand, It.IsAny<CancellationToken>()), Times.Once);
         auditLogs.Verify(x => x.LogAsync(
             AdminId, AuditActions.ListingTakenDownByAdmin, "10.0.0.1",
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        notifications.Verify(x => x.NotifyPropertyUpdateAsync(
-            property.OwnerId, property.Id, property.Title, NotificationType.ListingTakenDown,
-            It.Is<NotificationText>(t => t.Literal == "صور غير لائقة"), null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task TakeDownListingAsync_WithoutAReason_IsABadRequestAndChangesNothing()
+    public async Task TakeDownListingAsync_WithoutAReason_IsABadRequestAndDecidesNothing()
     {
         var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
+        var engine = new Mock<IAdministrativeDecisionEngine>(MockBehavior.Strict);
+        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>(), decisions: engine.Object);
 
-        var result = await service.TakeDownListingAsync(property.Id, "   ", AdminId, null, CancellationToken.None);
+        var result = await service.TakeDownListingAsync(property.Id, "   ", AdminId, null);
 
         Assert.False(result.Succeeded);
         Assert.False(result.NotFound);
         Assert.False(result.Conflict);
-        Assert.False(property.IsTakenDown);
-        Assert.True(property.IsPublished);
-    }
-
-    [Fact]
-    public async Task TakeDownListingAsync_Twice_IsAConflict()
-    {
-        var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
-        await service.TakeDownListingAsync(property.Id, "reason", AdminId, null, CancellationToken.None);
-
-        var second = await service.TakeDownListingAsync(property.Id, "reason", AdminId, null, CancellationToken.None);
-
-        Assert.True(second.Conflict);
     }
 
     [Fact]
     public async Task TakeDownListingAsync_ForAnUnknownListing_IsNotFound()
     {
-        var properties = new Mock<IPropertyRepository>();
-        var service = BuildService(properties.Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
+        var service = BuildService(new Mock<IPropertyRepository>().Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
 
-        var result = await service.TakeDownListingAsync(Guid.NewGuid(), "reason", AdminId, null, CancellationToken.None);
-
-        Assert.True(result.NotFound);
+        Assert.True((await service.TakeDownListingAsync(Guid.NewGuid(), "reason", AdminId, null)).NotFound);
     }
 
-    [Fact(DisplayName = "P8-D10: a notification failure never undoes a committed take-down")]
-    public async Task TakeDownListingAsync_WhenTheNotificationFails_StillSucceeds()
+    [Theory]
+    [InlineData(true, AdministrationErrorCodes.AlreadyRestricted, "Listing is already taken down.")]
+    [InlineData(false, AdministrationErrorCodes.NotRestricted, "Listing is not taken down.")]
+    public async Task ARefusedDecision_KeepsTheOldMessages_AndIsNotAudited(bool takeDown, string code, string message)
     {
         var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
-        var notifications = new Mock<INotificationService>();
-        notifications
-            .Setup(x => x.NotifyPropertyUpdateAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<NotificationType>(),
-                It.IsAny<NotificationText>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("push down"));
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>(), notifications: notifications.Object);
+        var auditLogs = new Mock<IAuditLogService>(MockBehavior.Strict);
+        var engine = new Mock<IAdministrativeDecisionEngine>();
+        engine.Setup(x => x.ExecuteAsync(It.IsAny<AdministrativeCommand>(), It.IsAny<AdminScope>(), It.IsAny<DecisionContext>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConflictException("engine message", code));
+        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), auditLogs.Object, decisions: engine.Object);
 
-        var result = await service.TakeDownListingAsync(property.Id, "reason", AdminId, null, CancellationToken.None);
-
-        Assert.True(result.Succeeded);
-        Assert.True(property.IsTakenDown);
-    }
-
-    [Fact(DisplayName = "P8-D10: restoring brings the listing back, is audited, and tells the owner")]
-    public async Task RestoreListingAsync_RepublishesAndNotifies()
-    {
-        var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
-        property.TakeDown(AdminId, "reason");
-        var auditLogs = new Mock<IAuditLogService>();
-        var notifications = new Mock<INotificationService>();
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), auditLogs.Object, notifications: notifications.Object);
-
-        var result = await service.RestoreListingAsync(property.Id, "appeal accepted", AdminId, null, CancellationToken.None);
-
-        Assert.True(result.Succeeded);
-        Assert.False(property.IsTakenDown);
-        Assert.True(property.IsPublished);
-        auditLogs.Verify(x => x.LogAsync(
-            AdminId, AuditActions.ListingRestoredByAdmin, null,
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        notifications.Verify(x => x.NotifyPropertyUpdateAsync(
-            property.OwnerId, property.Id, property.Title, NotificationType.ListingRestored,
-            It.IsAny<NotificationText>(), null, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task RestoreListingAsync_OnAListingThatIsNotTakenDown_IsAConflict()
-    {
-        var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
-        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
-
-        var result = await service.RestoreListingAsync(property.Id, null, AdminId, null, CancellationToken.None);
+        var result = takeDown
+            ? await service.TakeDownListingAsync(property.Id, "reason", AdminId, null)
+            : await service.RestoreListingAsync(property.Id, null, AdminId, null);
 
         Assert.True(result.Conflict);
+        Assert.Equal(message, result.Message);
+        Assert.Equal(code, result.Code);
+    }
+
+    [Fact(DisplayName = "P8-D10: an older client may restore without a reason; the decision says so")]
+    public async Task RestoreListingAsync_WithoutAReason_IsMarked()
+    {
+        var property = Property.Create("شقة", "وصف", Guid.NewGuid(), ListingType.ForRent);
+        var engine = new Mock<IAdministrativeDecisionEngine>();
+        var service = BuildService(FakeProperties(property).Object, Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>(), decisions: engine.Object);
+
+        Assert.True((await service.RestoreListingAsync(property.Id, " ", AdminId, null)).Succeeded);
+
+        engine.Verify(x => x.ExecuteAsync(
+            It.Is<ResourceCommand>(c => c.Action == AdministrativeAction.RestoreListing && c.ReasonCode == DecisionReasonCodes.NotProvided && c.Reason == null),
+            It.IsAny<AdminScope>(), It.IsAny<DecisionContext>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static Mock<IPropertyRepository> FakeProperties(Property property)

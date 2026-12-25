@@ -35,7 +35,8 @@ public static class ProviderOnboardingMapper
         a.CreatedAt,
         a.UpdatedAt,
         // Server-side filter: the applicant never receives an internal row, whatever the caller asked.
-        events.Where(e => !e.IsInternal).Select(e => ToDto(e, forApplicant: true)).ToList());
+        events.Where(e => !e.IsInternal).Select(e => ToDto(e, forApplicant: true)).ToList(),
+        a.HeadquartersGovernorateId);
 
     public static AdminServiceProviderApplicationSummaryDto ToSummary(ServiceProviderApplication a) => new(
         a.Id,

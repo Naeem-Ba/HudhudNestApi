@@ -236,7 +236,7 @@ public interface INotificationService
 
     /// <summary>
     /// Founding Office badge: tells the office owner it was granted or withdrawn. <paramref name="type"/> must be
-    /// FoundingOfficeGranted or FoundingOfficeRevoked; <paramref name="agencyId"/> is the related entity.
+    /// FoundingOfficeGranted, FoundingOfficeRevoked or AgencyAdministrationDecision; <paramref name="agencyId"/> is the related entity.
     /// </summary>
     Task NotifyFoundingOfficeAsync(
         Guid recipientId,

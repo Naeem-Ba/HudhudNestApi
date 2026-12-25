@@ -5,20 +5,22 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Application.Auth.Models;
+using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Users.Constants;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Identity.Entities;
 
 namespace HudhudNestApi.Infrastructure.Identity.Services;
 
 /// <summary>
-/// TOTP for administrators on top of ASP.NET Identity's own authenticator support (no new package, no migration:
+/// TOTP for central and province administrators on top of ASP.NET Identity's own authenticator support (no new package, no migration:
 /// the key lives in AspNetUserTokens, the flag in AspNetUsers.TwoFactorEnabled).
 /// Deliberately avoids UserManager.ResetAuthenticatorKeyAsync and SetTwoFactorEnabledAsync: both rotate the security
 /// stamp, which would invalidate the very token the administrator is using to enrol.
 /// </summary>
-public sealed class AdminMfaService : IAdminMfaService
+internal sealed class AdminMfaService : IAdminMfaService
 {
     private const string StoreProvider = "[AspNetUserStore]";
     private const string KeyName = "AuthenticatorKey";
@@ -29,6 +31,7 @@ public sealed class AdminMfaService : IAdminMfaService
     private readonly ITokenService _tokens;
     private readonly IJwtTokenSettings _settings;
     private readonly IAuditLogService _audit;
+    private readonly AdministrativeAssignmentService _access;
     private readonly ILogger<AdminMfaService> _logger;
 
     public AdminMfaService(
@@ -36,26 +39,30 @@ public sealed class AdminMfaService : IAdminMfaService
         ITokenService tokens,
         IJwtTokenSettings settings,
         IAuditLogService audit,
+        AdministrativeAssignmentService access,
         ILogger<AdminMfaService> logger)
     {
         _users = users;
         _tokens = tokens;
         _settings = settings;
         _audit = audit;
+        _access = access;
         _logger = logger;
     }
 
     public async Task<AdminMfaStatus?> GetStatusAsync(Guid userId, CancellationToken ct)
     {
         var user = await FindAdminAsync(userId);
-        return user is null ? null : new AdminMfaStatus(user.TwoFactorEnabled);
+        return user is null ? null : new AdminMfaStatus(user.TwoFactorEnabled, await _access.NeedsPermitAsync(user));
     }
 
-    public async Task<AdminMfaSetup?> BeginSetupAsync(Guid userId, CancellationToken ct)
+    public async Task<AdminMfaSetup?> BeginSetupAsync(Guid userId, string? permit, CancellationToken ct)
     {
         var user = await FindAdminAsync(userId);
         if (user is null || user.TwoFactorEnabled)
             return null;
+        if (await _access.NeedsPermitAsync(user))
+            await _access.RequirePermitAsync(userId, permit, ct);
 
         var secret = NewSecret();
         await _users.SetAuthenticationTokenAsync(user, StoreProvider, KeyName, secret);
@@ -64,11 +71,12 @@ public sealed class AdminMfaService : IAdminMfaService
         return new AdminMfaSetup(secret, $"otpauth://totp/{label}?secret={secret}&issuer={Issuer}&digits=6");
     }
 
-    public async Task<IReadOnlyList<string>?> ConfirmSetupAsync(Guid userId, string code, CancellationToken ct)
+    public async Task<IReadOnlyList<string>?> ConfirmSetupAsync(Guid userId, string code, string? permit, CancellationToken ct)
     {
         var user = await FindAdminAsync(userId);
         if (user is null || user.TwoFactorEnabled || await _users.IsLockedOutAsync(user))
             return null;
+        Guid? accessRequest = await _access.NeedsPermitAsync(user) ? await _access.RequirePermitAsync(userId, permit, ct) : null;
 
         if (!await IsValidTotpAsync(user, code))
         {
@@ -76,14 +84,23 @@ public sealed class AdminMfaService : IAdminMfaService
             return null;
         }
 
-        user.TwoFactorEnabled = true;
-        var update = await _users.UpdateAsync(user);
-        if (!update.Succeeded)
+        var codes = accessRequest is { } request
+            ? await _access.CompleteAccessAsync(request, permit, user, async () => await EnableAsync(user)
+                ?? throw new ConflictException("The account was changed by someone else. Try again."), ct)
+            : await EnableAsync(user);
+        if (codes is null)
             return null;
+        await _audit.LogAsync(user.Id, AuditActions.AdminMfaEnabled, null, null, null, ct);
+        return codes;
+    }
 
+    private async Task<IReadOnlyList<string>?> EnableAsync(ApplicationUser user)
+    {
+        user.TwoFactorEnabled = true;
+        if (!(await _users.UpdateAsync(user)).Succeeded)
+            return null;
         var codes = await _users.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
         await _users.ResetAccessFailedCountAsync(user);
-        await _audit.LogAsync(user.Id, AuditActions.AdminMfaEnabled, null, null, null, ct);
         return codes?.ToList();
     }
 
@@ -127,7 +144,11 @@ public sealed class AdminMfaService : IAdminMfaService
         var user = await _users.FindByIdAsync(userId.ToString());
         if (user is null || user.IsBanned)
             return null;
-        return await _users.IsInRoleAsync(user, RoleNames.Admin) ? user : null;
+
+        // A province administrator enrols while the assignment is still pending: it cannot be activated before that.
+        return await _users.IsInRoleAsync(user, RoleNames.Admin) || await _users.IsInRoleAsync(user, RoleNames.ProvinceAdmin)
+            ? user
+            : null;
     }
 
     private async Task<bool> IsValidTotpAsync(ApplicationUser user, string code)

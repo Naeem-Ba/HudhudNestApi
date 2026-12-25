@@ -47,12 +47,14 @@ public interface IAdminListingService
     /// <summary>
     /// Takes a listing off the site with a reason the owner is shown (QA Phase 8, P8-D10). Reversible with
     /// <see cref="RestoreListingAsync"/>; the owner cannot publish or extend it meanwhile.
+    /// <paramref name="reportId"/> puts the action on that report's timeline in the same transaction.
     /// </summary>
     Task<AdminOperationResult> TakeDownListingAsync(
         Guid propertyId,
         string? reason,
         Guid performedByUserId,
         string? ipAddress,
+        Guid? reportId = null,
         CancellationToken ct = default);
 
     Task<AdminOperationResult> RestoreListingAsync(
@@ -60,5 +62,6 @@ public interface IAdminListingService
         string? reason,
         Guid performedByUserId,
         string? ipAddress,
+        Guid? reportId = null,
         CancellationToken ct = default);
 }

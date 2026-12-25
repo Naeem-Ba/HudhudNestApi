@@ -1,9 +1,12 @@
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Options;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Services.Interfaces;
 using HudhudNestApi.Application.Users.Interfaces;
+using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Services.Entities;
 using HudhudNestApi.Domain.Services.Enums;
 
@@ -20,7 +23,8 @@ public sealed record ServiceProviderApplicationInput(
     IReadOnlyList<int> GovernorateIds,
     string Experience,
     string? CompanyName,
-    string? LicenseNumber);
+    string? LicenseNumber,
+    int? HeadquartersGovernorateId = null);
 
 public sealed class ServiceProviderApplicationInputValidator : AbstractValidator<ServiceProviderApplicationInput>
 {
@@ -45,6 +49,7 @@ public sealed class ServiceProviderApplicationInputValidator : AbstractValidator
         RuleForEach(x => x.Categories).IsInEnum();
         RuleFor(x => x.GovernorateIds).NotEmpty().WithMessage("اختر محافظة واحدة على الأقل.")
             .Must(g => g.Count <= 30);
+        RuleFor(x => x.HeadquartersGovernorateId).GreaterThan(0).When(x => x.HeadquartersGovernorateId is not null);
         RuleFor(x => x.Experience).NotEmpty().MaximumLength(ServiceProviderApplication.MaxExperienceLength);
         RuleFor(x => x.CompanyName).MaximumLength(ServiceProviderApplication.MaxCompanyNameLength);
         RuleFor(x => x.CompanyName).NotEmpty().WithMessage("اسم الشركة مطلوب لمقدّم الطلب من نوع شركة.")
@@ -80,6 +85,7 @@ public sealed class SubmitServiceProviderApplicationCommandHandler
     private readonly IUserAccountRepository _users;
     private readonly IGovernorateLookup _governorates;
     private readonly IUnitOfWork _uow;
+    private readonly bool _headquartersRequired;
 
     public SubmitServiceProviderApplicationCommandHandler(
         IServiceProviderApplicationRepository applications,
@@ -87,8 +93,10 @@ public sealed class SubmitServiceProviderApplicationCommandHandler
         IServiceProviderRepository providers,
         IUserAccountRepository users,
         IGovernorateLookup governorates,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        IOptionsSnapshot<RegionalAdministrationOptions>? regional = null)
     {
+        _headquartersRequired = regional?.Value.ProviderHeadquartersRequired ?? false;
         _applications = applications;
         _events = events;
         _providers = providers;
@@ -114,6 +122,11 @@ public sealed class SubmitServiceProviderApplicationCommandHandler
             throw new ConflictException("لديك طلب انضمام مفتوح بالفعل. تابعه من صفحة الانضمام كمزوّد خدمة.");
 
         await ProviderOnboardingRules.EnsureKnownGovernoratesAsync(_governorates, request.Input.GovernorateIds, ct);
+        // The service area never answers "who decides": it can name several governorates.
+        if (request.Input.HeadquartersGovernorateId is { } seat)
+            await ProviderOnboardingRules.EnsureKnownGovernoratesAsync(_governorates, [seat], ct);
+        else if (_headquartersRequired)
+            throw new DomainException("اختر محافظة المقر.");
 
         var now = DateTime.UtcNow;
         var input = request.Input;
@@ -122,6 +135,8 @@ public sealed class SubmitServiceProviderApplicationCommandHandler
             input.ContactEmail, input.ContactPhone, input.Categories, input.GovernorateIds,
             input.Experience, input.CompanyName, input.LicenseNumber, request.TermsAccepted, now);
         application.CreatedByUserId = request.ActorUserId;
+        if (input.HeadquartersGovernorateId is { } headquarters)
+            application.DeclareHeadquarters(headquarters);
 
         await _applications.AddAsync(application, ct);
         var submitted = ServiceProviderEvent.Record(

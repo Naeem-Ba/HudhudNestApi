@@ -29,7 +29,7 @@ public sealed class UnitOfWork : IUnitOfWork
     /// genuine database error still surfaces unchanged (rethrown below), exactly as before
     /// this constant existed.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> UniqueViolationConflictMessages =
+    private static readonly IReadOnlyDictionary<string, string> ConstraintConflictMessages =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             // ValuationOfficeResponseConfiguration: at most one response per invitation, ever.
@@ -68,6 +68,10 @@ public sealed class UnitOfWork : IUnitOfWork
             // Same race on a member rating (UserRatings), which used to answer 500.
             ["IX_UserRatings_RatedUserId_RaterId"] =
                 "تم حفظ تقييمك لهذا المستخدم للتو. أعد تحميل الصفحة لتعديله.",
+
+            // Raised by a trigger: the office was suspended while one of its listings was being published.
+            ["CK_Listings_OfficeNotSuspended"] =
+                "علّقت الإدارة هذا المكتب. لا يمكن تنفيذ هذا الإجراء حتى تنهي الإدارة التعليق.",
         };
 
     private readonly AppDbContext _db;
@@ -81,31 +85,31 @@ public sealed class UnitOfWork : IUnitOfWork
         {
             return await _db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (TryGetKnownUniqueViolationMessage(ex, out var message))
+        catch (DbUpdateException ex) when (TryGetKnownConstraintMessage(ex, out var message))
         {
             throw new ConflictException(message);
         }
     }
 
     /// <summary>
-    /// True only when <paramref name="ex"/> wraps a Postgres unique-violation (SQLSTATE 23505)
-    /// against one of the specific, named constraints in <see cref="UniqueViolationConflictMessages"/>.
+    /// True only when <paramref name="ex"/> wraps a Postgres unique-violation (SQLSTATE 23505) or check-violation (23514)
+    /// against one of the specific, named constraints in <see cref="ConstraintConflictMessages"/>.
     /// Any other cause (a different constraint, a different SQLSTATE, a connection failure, a
     /// plain timeout) returns false and the original exception is rethrown untouched by the
     /// caller — those must never become a 409.
     /// </summary>
-    private static bool TryGetKnownUniqueViolationMessage(DbUpdateException ex, out string message)
+    private static bool TryGetKnownConstraintMessage(DbUpdateException ex, out string message)
     {
         message = string.Empty;
 
         if (ex.InnerException is not PostgresException pg
-            || pg.SqlState != PostgresErrorCodes.UniqueViolation
+            || pg.SqlState is not (PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.CheckViolation)
             || pg.ConstraintName is null)
         {
             return false;
         }
 
-        return UniqueViolationConflictMessages.TryGetValue(pg.ConstraintName, out message!);
+        return ConstraintConflictMessages.TryGetValue(pg.ConstraintName, out message!);
     }
 
     public async Task<bool> TrySaveChangesAsync(CancellationToken ct = default)

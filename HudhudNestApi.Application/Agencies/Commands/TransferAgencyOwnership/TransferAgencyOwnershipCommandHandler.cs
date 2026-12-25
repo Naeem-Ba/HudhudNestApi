@@ -5,6 +5,7 @@ using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
 using HudhudNestApi.Application.Agencies.Services;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Common.Exceptions;
@@ -22,14 +23,17 @@ public sealed class TransferAgencyOwnershipCommandHandler
     private readonly IAdminIdentityService _identity;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TransferAgencyOwnershipCommandHandler> _logger;
+    private readonly IAgencyStandingPolicy? _standing;
 
     public TransferAgencyOwnershipCommandHandler(
         IAgencyRepository agencies,
         IAgencyEligibilityPolicy eligibility,
         IAdminIdentityService identity,
         IUnitOfWork unitOfWork,
-        ILogger<TransferAgencyOwnershipCommandHandler> logger)
+        ILogger<TransferAgencyOwnershipCommandHandler> logger,
+        IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _eligibility = eligibility;
         _identity = identity;
@@ -50,6 +54,9 @@ public sealed class TransferAgencyOwnershipCommandHandler
         // every other owner-only Agency handler makes.
         if (agency.OwnerUserId != request.RequestingUserId)
             throw new ForbiddenException("Only the agency owner can transfer ownership.");
+
+        if (_standing is not null)
+            await _standing.EnsureNotSuspendedAsync(agency.Id, cancellationToken);
 
         var newOwner = await _agencies.GetUserAccountAsync(
             request.NewOwnerUserId, cancellationToken);

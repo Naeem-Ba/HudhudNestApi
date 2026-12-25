@@ -70,4 +70,7 @@ public interface ISecurityAlertService
         string userEmail,
         string userName,
         CancellationToken ct = default);
+
+    /// <summary>Tells a provincial administrator that access was suspended for a recovery, or that a new second factor works.</summary>
+    Task SendAdminAccessAlertAsync(string userEmail, string userName, bool restored, CancellationToken ct = default);
 }

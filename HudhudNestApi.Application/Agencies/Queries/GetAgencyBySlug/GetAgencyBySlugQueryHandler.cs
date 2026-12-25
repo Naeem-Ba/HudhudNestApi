@@ -3,6 +3,7 @@ using HudhudNestApi.Application.Agencies.Directory;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Common.Exceptions;
@@ -22,9 +23,11 @@ public sealed class GetAgencyBySlugQueryHandler
 {
     private readonly IAgencyRepository _agencies;
     private readonly IAgencyDirectoryReader _directory;
+    private readonly IAgencyStandingPolicy? _standing;
 
-    public GetAgencyBySlugQueryHandler(IAgencyRepository agencies, IAgencyDirectoryReader directory)
+    public GetAgencyBySlugQueryHandler(IAgencyRepository agencies, IAgencyDirectoryReader directory, IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _directory = directory;
     }
@@ -52,6 +55,10 @@ public sealed class GetAgencyBySlugQueryHandler
         }
 
         if (agency is null || agency.IsDeleted || !agency.IsActive)
+            throw new NotFoundException("Agency was not found.");
+
+        // The same answer while administration has not approved the office, or has suspended it.
+        if (_standing is not null && !await _standing.IsPubliclyVisibleAsync(agency.Id, cancellationToken))
             throw new NotFoundException("Agency was not found.");
 
         var members = await _agencies.GetMembersAsync(agency.Id, cancellationToken);

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Services.DTOs;
@@ -46,12 +48,19 @@ public sealed class ResolveServiceReviewReportCommandHandler : IRequestHandler<R
 {
     private readonly IServiceReviewReportRepository _reports;
     private readonly IServiceReviewRepository _reviews;
+    private readonly IServiceProviderRepository _providers;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
 
     public ResolveServiceReviewReportCommandHandler(
-        IServiceReviewReportRepository reports, IServiceReviewRepository reviews, IUnitOfWork uow, IAuditLogService audit)
+        IServiceReviewReportRepository reports, IServiceReviewRepository reviews, IServiceProviderRepository providers,
+        IUnitOfWork uow, IAuditLogService audit, IAdministrativeDecisionRecorder decisions, IAdministrativeDecisionEngine engine)
     {
+        _providers = providers;
+        _decisions = decisions;
+        _engine = engine;
         _reports = reports;
         _reviews = reviews;
         _uow = uow;
@@ -62,6 +71,8 @@ public sealed class ResolveServiceReviewReportCommandHandler : IRequestHandler<R
     {
         var report = await _reports.GetByIdAsync(request.ReportId, ct)
             ?? throw new NotFoundException("البلاغ غير موجود.");
+        // Dismissing the report is a decision about the review as much as hiding it.
+        await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ServiceReview, report.ServiceReviewId, "reviews.hide", request.AdminUserId, ct);
         var review = await _reviews.GetByIdAsync(report.ServiceReviewId, ct)
             ?? throw new NotFoundException("التقييم غير موجود.");
 
@@ -69,6 +80,9 @@ public sealed class ResolveServiceReviewReportCommandHandler : IRequestHandler<R
         var wasHidden = review.IsHidden;
         if (request.HideReview && !review.IsHidden)
             review.Hide(request.Note!, now);
+        if (review.IsHidden != wasHidden)
+            ServiceReviewDecisions.Record(_decisions, await _providers.GetByIdAsync(review.ServiceProviderId, ct), review, wasHidden,
+                request.Note, request.AdminUserId);
 
         report.Resolve(
             request.HideReview ? ServiceReviewReportStatus.ReviewHidden : ServiceReviewReportStatus.Dismissed,

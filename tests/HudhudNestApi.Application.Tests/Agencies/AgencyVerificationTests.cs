@@ -96,7 +96,7 @@ public sealed class AgencyVerificationTests
         var uow = new Mock<IUnitOfWork>();
         var audit = new Mock<IAuditLogService>();
 
-        var handler = new SetAgencyVerificationCommandHandler(repo.Object, reader.Object, uow.Object, audit.Object);
+        var handler = new SetAgencyVerificationCommandHandler(repo.Object, reader.Object, Mock.Of<HudhudNestApi.Application.Administration.IAdministrativeDecisionEngine>(), uow.Object, audit.Object);
         var result = await handler.Handle(
             new SetAgencyVerificationCommand(agency.Id, AgencyVerificationStatus.Verified, "تحقق من السجل", admin, "10.0.0.1"),
             CancellationToken.None);
@@ -115,7 +115,8 @@ public sealed class AgencyVerificationTests
     {
         var repo = new Mock<IAgencyRepository>();
         var handler = new SetAgencyVerificationCommandHandler(
-            repo.Object, Mock.Of<IAgencyDirectoryReader>(), Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
+            repo.Object, Mock.Of<IAgencyDirectoryReader>(), Mock.Of<HudhudNestApi.Application.Administration.IAdministrativeDecisionEngine>(),
+            Mock.Of<IUnitOfWork>(), Mock.Of<IAuditLogService>());
 
         await Assert.ThrowsAsync<NotFoundException>(() => handler.Handle(
             new SetAgencyVerificationCommand(Guid.NewGuid(), AgencyVerificationStatus.Verified, "x", Guid.NewGuid(), null),

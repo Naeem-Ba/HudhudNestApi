@@ -1,6 +1,7 @@
 using MediatR;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Ratings.DTOs;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Users.Interfaces;
 
@@ -12,12 +13,15 @@ public sealed class GetAgencyRatingEligibilityQueryHandler
     private readonly IAgencyRepository _agencies;
     private readonly IAgencyRatingRepository _ratings;
     private readonly IUserAccountRepository _accounts;
+    private readonly IAgencyStandingPolicy? _standing;
 
     public GetAgencyRatingEligibilityQueryHandler(
         IAgencyRepository agencies,
         IAgencyRatingRepository ratings,
-        IUserAccountRepository accounts)
+        IUserAccountRepository accounts,
+        IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _ratings = ratings;
         _accounts = accounts;
@@ -26,7 +30,8 @@ public sealed class GetAgencyRatingEligibilityQueryHandler
     public async Task<AgencyRatingEligibilityDto> Handle(GetAgencyRatingEligibilityQuery request, CancellationToken ct)
     {
         var agency = await _agencies.GetByIdAsync(request.AgencyId, ct);
-        if (agency is null || !agency.IsActive)
+        if (agency is null || !agency.IsActive
+            || (_standing is not null && !await _standing.IsPubliclyVisibleAsync(agency.Id, ct)))
             throw new NotFoundException("المكتب العقاري غير موجود.");
 
         var rater = await _accounts.GetByIdAsync(request.RaterId, ct)

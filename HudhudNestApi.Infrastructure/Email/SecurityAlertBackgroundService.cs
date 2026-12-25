@@ -137,6 +137,12 @@ public sealed class SecurityAlertBackgroundService : BackgroundService, ISecurit
                         ct);
                     break;
 
+                case SecurityAlertKind.AdminAccessSuspended:
+                case SecurityAlertKind.AdminAccessRestored:
+                    await alerts.SendAdminAccessAlertAsync(
+                        alert.UserEmail, alert.UserName, alert.Kind == SecurityAlertKind.AdminAccessRestored, ct);
+                    break;
+
                 default:
                     _logger.LogError("Unhandled security alert kind {AlertKind}.", alert.Kind);
                     break;

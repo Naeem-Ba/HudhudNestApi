@@ -1,12 +1,15 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Users.Constants;
 
 namespace HudhudNestApi.Application.Agencies.Commands.CreateAgency;
@@ -27,14 +30,17 @@ public sealed class CreateAgencyCommandHandler
     private readonly IAgencyEligibilityPolicy _eligibility;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CreateAgencyCommandHandler> _logger;
+    private readonly bool _approvalRequired;
 
     public CreateAgencyCommandHandler(
         IAgencyRepository agencies,
         IAdminIdentityService identity,
         IAgencyEligibilityPolicy eligibility,
         IUnitOfWork unitOfWork,
-        ILogger<CreateAgencyCommandHandler> logger)
+        ILogger<CreateAgencyCommandHandler> logger,
+        IOptionsSnapshot<RegionalAdministrationOptions>? regional = null)
     {
+        _approvalRequired = regional?.Value.OfficeApprovalRequired ?? false;
         _agencies = agencies;
         _identity = identity;
         _eligibility = eligibility;
@@ -83,6 +89,9 @@ public sealed class CreateAgencyCommandHandler
                 $"المعرّف المختصر '{slug}' مستخدم من مكتب آخر. اختر معرّفاً مختلفاً.");
         }
 
+        if (_approvalRequired && request.GovernorateId is null)
+            throw new DomainException("اختر محافظة المكتب، فإدارتها هي التي تراجع طلبه.");
+
         var now = DateTime.UtcNow;
 
         var agency = Agency.Create(
@@ -109,6 +118,10 @@ public sealed class CreateAgencyCommandHandler
         agency.GovernorateId = request.GovernorateId;
         agency.DistrictId = request.DistrictId;
         agency.NeighborhoodId = request.NeighborhoodId;
+
+        // The office works at once; until it is approved it is not in the directory (decision D-3).
+        if (_approvalRequired)
+            agency.RequireApproval();
 
         agency.CreatedByUserId = request.RequestingUserId;
 

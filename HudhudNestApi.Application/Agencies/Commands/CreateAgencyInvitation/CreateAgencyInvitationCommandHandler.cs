@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Agencies.DTOs;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Mapping;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Notifications.Interfaces;
@@ -24,6 +25,7 @@ public sealed class CreateAgencyInvitationCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly INotificationService _notifications;
     private readonly ILogger<CreateAgencyInvitationCommandHandler> _logger;
+    private readonly IAgencyStandingPolicy? _standing;
 
     public CreateAgencyInvitationCommandHandler(
         IAgencyRepository agencies,
@@ -31,8 +33,10 @@ public sealed class CreateAgencyInvitationCommandHandler
         IAgencyEligibilityPolicy eligibility,
         IUnitOfWork unitOfWork,
         INotificationService notifications,
-        ILogger<CreateAgencyInvitationCommandHandler> logger)
+        ILogger<CreateAgencyInvitationCommandHandler> logger,
+        IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _invitations = invitations;
         _eligibility = eligibility;
@@ -60,6 +64,10 @@ public sealed class CreateAgencyInvitationCommandHandler
             throw new ConflictException(
                 "المكتب غير مفعّل حالياً ولا يمكن دعوة أعضاء إليه.");
         }
+
+        // A rejected or suspended office may not grow; the people already in it stay.
+        if (_standing is not null)
+            await _standing.EnsureMayPublishAsync(agency.Id, cancellationToken);
 
         // Growing the office is the one owner action gated on the plan, because it is what
         // the plan sells: seats. An owner whose plan lapsed (or who predates this rule on the

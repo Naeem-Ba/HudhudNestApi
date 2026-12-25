@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
@@ -94,23 +96,27 @@ public sealed class SetAgencyVerificationCommandHandler
 {
     private readonly IAgencyRepository _agencies;
     private readonly IAgencyDirectoryReader _reader;
+    private readonly IAdministrativeDecisionEngine _decisions;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
 
     public SetAgencyVerificationCommandHandler(
         IAgencyRepository agencies,
         IAgencyDirectoryReader reader,
+        IAdministrativeDecisionEngine decisions,
         IUnitOfWork uow,
         IAuditLogService audit)
     {
         _agencies = agencies;
         _reader = reader;
+        _decisions = decisions;
         _uow = uow;
         _audit = audit;
     }
 
     public async Task<AdminAgencySummaryDto> Handle(SetAgencyVerificationCommand request, CancellationToken ct)
     {
+        await _decisions.EnsureNoConflictAsync(AdministrativeResourceType.Agency, request.AgencyId, "offices.verify", request.AdminUserId, ct);
         var agency = await _agencies.GetByIdAsync(request.AgencyId, ct)
             ?? throw new NotFoundException("Agency was not found.");
 
