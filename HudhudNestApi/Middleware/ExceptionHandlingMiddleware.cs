@@ -108,7 +108,8 @@ public sealed class ExceptionHandlingMiddleware
             {
                 title = "Not Found",
                 status = StatusCodes.Status404NotFound,
-                message = ex.Message
+                message = ex.Message,
+                code = ex.Code
             });
         }
         catch (ConflictException ex)

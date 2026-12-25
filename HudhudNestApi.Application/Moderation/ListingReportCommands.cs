@@ -3,7 +3,9 @@ using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Moderation;
 using HudhudNestApi.Domain.Moderation.Entities;
@@ -90,14 +92,17 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
     private readonly ListingReportNotifier _notifier;
     private readonly ListingReportOptions _options;
     private readonly ILogger<SubmitListingReportCommandHandler> _logger;
+    private readonly IModerationCaseService? _cases;
 
     public SubmitListingReportCommandHandler(
         IListingReportRepository reports,
         IUnitOfWork uow,
         ListingReportNotifier notifier,
         IOptions<ListingReportOptions> options,
-        ILogger<SubmitListingReportCommandHandler> logger)
+        ILogger<SubmitListingReportCommandHandler> logger,
+        IModerationCaseService? cases = null)
     {
+        _cases = cases;
         _reports = reports;
         _uow = uow;
         _notifier = notifier;
@@ -181,6 +186,11 @@ public sealed class SubmitListingReportCommandHandler : IRequestHandler<SubmitLi
         _logger.LogInformation(
             "Listing report submitted. ReportId={ReportId}, ListingKind={ListingKind}, ListingId={ListingId}, Reason={Reason}, Priority={Priority}",
             report.Id, report.ListingKind, report.ListingId, report.Reason, report.Priority);
+
+        if (_cases is not null)
+            await _cases.EvaluateAsync(new(
+                report.ListingKind == ListingKind.ShortStay ? AdministrativeResourceType.ShortStay : AdministrativeResourceType.Property,
+                report.ListingId), "REPORTED", ct);
 
         // Tell the admins about the first open report on a listing and about every high-priority one;
         // further routine reports on a listing already in the queue only update the queue.

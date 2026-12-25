@@ -32,7 +32,8 @@ public sealed record ServiceProviderApplicationDto(
     Guid? ServiceProviderId,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    IReadOnlyList<ServiceProviderEventDto> Timeline);
+    IReadOnlyList<ServiceProviderEventDto> Timeline,
+    int? HeadquartersGovernorateId = null);
 
 public sealed record AdminServiceProviderApplicationSummaryDto(
     Guid Id,

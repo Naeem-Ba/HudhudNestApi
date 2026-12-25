@@ -315,6 +315,24 @@ public static partial class NotificationCatalog
             "The approval of '{name}' as a HudhudNest service provider was revoked. Reason: {reason}",
             "Die Zulassung von '{name}' als HudhudNest-Dienstleister wurde widerrufen. Grund: {reason}"),
 
+        // ---- administrative decisions on an office ----
+        ["msg.agency_approved"] = new(
+            "وافقت الإدارة على مكتب '{name}'، ويمكن أن يظهر الآن في دليل المكاتب.",
+            "Your office '{name}' was approved and can now appear in the office directory.",
+            "Ihr Büro '{name}' wurde freigegeben und kann jetzt im Büroverzeichnis erscheinen."),
+        ["msg.agency_rejected"] = new(
+            "لم توافق الإدارة على مكتب '{name}'. السبب: {reason}",
+            "Your office '{name}' was not approved. Reason: {reason}",
+            "Ihr Büro '{name}' wurde nicht freigegeben. Grund: {reason}"),
+        ["msg.agency_suspended"] = new(
+            "علّقت الإدارة مكتب '{name}'، ولن يظهر المكتب ولا إعلاناته المرتبطة به للعامة. السبب: {reason}",
+            "Your office '{name}' was suspended. The office and its linked listings are hidden from the public. Reason: {reason}",
+            "Ihr Büro '{name}' wurde ausgesetzt. Das Büro und die verknüpften Anzeigen sind nicht öffentlich sichtbar. Grund: {reason}"),
+        ["msg.agency_reactivated"] = new(
+            "أنهت الإدارة تعليق مكتب '{name}'. لا تُنشر إعلاناته تلقائياً: راجعها وأعد نشر المناسب منها.",
+            "The suspension of your office '{name}' has ended. Its listings are not published automatically: review them and publish again.",
+            "Die Aussetzung Ihres Büros '{name}' wurde aufgehoben. Die Anzeigen werden nicht automatisch veröffentlicht: Prüfen und veröffentlichen Sie sie erneut."),
+
         // ---- investment discovery ----
         // The admin notice never names the person; the project's interest list does.
         ["msg.investment_interest_received"] = new(

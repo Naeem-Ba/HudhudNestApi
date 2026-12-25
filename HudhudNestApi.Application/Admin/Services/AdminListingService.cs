@@ -1,19 +1,19 @@
 using System.Text.Json;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Admin.DTOs;
+using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Events;
 using HudhudNestApi.Application.Listings.Interfaces;
-using HudhudNestApi.Application.Notifications.Interfaces;
-using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Listings;
 using HudhudNestApi.Domain.Listings.Entities;
-using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Application.Common.Paging;
 
 namespace HudhudNestApi.Application.Admin.Services;
@@ -33,7 +33,7 @@ public sealed class AdminListingService : IAdminListingService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuditLogService _auditLogs;
     private readonly IPublisher _publisher;
-    private readonly INotificationService _notifications;
+    private readonly IAdministrativeDecisionEngine _decisions;
     private readonly ILogger<AdminListingService> _logger;
 
     public AdminListingService(
@@ -41,14 +41,14 @@ public sealed class AdminListingService : IAdminListingService
         IUnitOfWork unitOfWork,
         IAuditLogService auditLogs,
         IPublisher publisher,
-        INotificationService notifications,
+        IAdministrativeDecisionEngine decisions,
         ILogger<AdminListingService> logger)
     {
         _properties = properties;
         _unitOfWork = unitOfWork;
         _auditLogs = auditLogs;
         _publisher = publisher;
-        _notifications = notifications;
+        _decisions = decisions;
         _logger = logger;
     }
 
@@ -257,6 +257,7 @@ public sealed class AdminListingService : IAdminListingService
         string? reason,
         Guid performedByUserId,
         string? ipAddress,
+        Guid? reportId = null,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -267,100 +268,57 @@ public sealed class AdminListingService : IAdminListingService
             return AdminOperationResult.BadRequest(
                 $"The reason must be at most {Property.MaxTakeDownReasonLength} characters.");
 
-        var property = await _properties.GetByIdAsync(propertyId, ct);
-        if (property is null)
-            return AdminOperationResult.NotFoundResult("Listing not found.");
-
-        if (property.IsTakenDown)
-            return AdminOperationResult.ConflictResult("Listing is already taken down.");
-
-        var oldSnapshot = SnapshotListing(property);
-
-        await _unitOfWork.BeginTransactionAsync(ct);
-        try
-        {
-            property.TakeDown(performedByUserId, reason);
-
-            _properties.Update(property);
-            await _unitOfWork.SaveChangesAsync(ct);
-            await _unitOfWork.CommitTransactionAsync(ct);
-        }
-        catch
-        {
-            await _unitOfWork.RollbackTransactionAsync(ct);
-            throw;
-        }
-
-        await LogAsync(
-            AuditActions.ListingTakenDownByAdmin,
-            performedByUserId, ipAddress, property.OwnerId, propertyId, reason,
-            oldSnapshot, SnapshotListing(property), ct);
-
-        _logger.LogInformation(
-            "Listing taken down by admin. PropertyId={PropertyId}, By={By}", propertyId, performedByUserId);
-
-        // The take-down is committed; telling the owner is best-effort.
-        await TryNotifyOwnerAsync(property, NotificationType.ListingTakenDown, NotificationText.FromLiteral(reason), ct);
-
-        return AdminOperationResult.Ok("Listing taken down.");
+        return await DecideAsync(
+            AdministrativeAction.HideListing, AuditActions.ListingTakenDownByAdmin, "Listing taken down.",
+            propertyId, reason, performedByUserId, ipAddress, reportId, ct);
     }
 
-    public async Task<AdminOperationResult> RestoreListingAsync(
+    public Task<AdminOperationResult> RestoreListingAsync(
         Guid propertyId,
         string? reason,
         Guid performedByUserId,
         string? ipAddress,
+        Guid? reportId = null,
         CancellationToken ct = default)
+        => DecideAsync(
+            AdministrativeAction.RestoreListing, AuditActions.ListingRestoredByAdmin, "Listing restored.",
+            propertyId, reason, performedByUserId, ipAddress, reportId, ct);
+
+    /// <summary>
+    /// The decision engine changes the listing, stores the decision and tells the owner; it is shared with the regional
+    /// surfaces. This method keeps the older endpoint's messages and its own audit row.
+    /// </summary>
+    private async Task<AdminOperationResult> DecideAsync(
+        AdministrativeAction action, string auditAction, string doneMessage,
+        Guid propertyId, string? reason, Guid performedByUserId, string? ipAddress, Guid? reportId, CancellationToken ct)
     {
         var property = await _properties.GetByIdAsync(propertyId, ct);
         if (property is null)
             return AdminOperationResult.NotFoundResult("Listing not found.");
 
-        if (!property.IsTakenDown)
-            return AdminOperationResult.ConflictResult("Listing is not taken down.");
-
         var oldSnapshot = SnapshotListing(property);
-
-        await _unitOfWork.BeginTransactionAsync(ct);
+        var trimmed = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         try
         {
-            property.RestoreFromTakeDown();
-
-            _properties.Update(property);
-            await _unitOfWork.SaveChangesAsync(ct);
-            await _unitOfWork.CommitTransactionAsync(ct);
+            await _decisions.ExecuteAsync(
+                new ResourceCommand(action, AdministrativeResourceType.Property, propertyId, ExpectedVersion: null,
+                    trimmed is null ? DecisionReasonCodes.NotProvided : DecisionReasonCodes.AdminAction, trimmed, ReportId: reportId),
+                new AdminScope.Central(performedByUserId), DecisionContext.CentralCommand, ct);
         }
-        catch
+        catch (ConflictException ex) when (ex.Code == AdministrationErrorCodes.AlreadyRestricted)
         {
-            await _unitOfWork.RollbackTransactionAsync(ct);
-            throw;
+            return AdminOperationResult.ConflictResult("Listing is already taken down.", ex.Code);
+        }
+        catch (ConflictException ex) when (ex.Code == AdministrationErrorCodes.NotRestricted)
+        {
+            return AdminOperationResult.ConflictResult("Listing is not taken down.", ex.Code);
         }
 
         await LogAsync(
-            AuditActions.ListingRestoredByAdmin,
-            performedByUserId, ipAddress, property.OwnerId, propertyId, reason,
+            auditAction, performedByUserId, ipAddress, property.OwnerId, propertyId, reason,
             oldSnapshot, SnapshotListing(property), ct);
 
-        _logger.LogInformation(
-            "Listing restored by admin. PropertyId={PropertyId}, By={By}", propertyId, performedByUserId);
-
-        await TryNotifyOwnerAsync(property, NotificationType.ListingRestored, NotificationText.Empty, ct);
-
-        return AdminOperationResult.Ok("Listing restored.");
-    }
-
-    private async Task TryNotifyOwnerAsync(
-        Property property, NotificationType type, NotificationText detail, CancellationToken ct)
-    {
-        try
-        {
-            await _notifications.NotifyPropertyUpdateAsync(
-                property.OwnerId, property.Id, property.Title, type, detail, relatedEntityId: null, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Failed to notify the owner about an admin listing action. PropertyId={PropertyId}", property.Id);
-        }
+        return AdminOperationResult.Ok(doneMessage);
     }
 
     private static bool IsValidDuration(int days, out string error)

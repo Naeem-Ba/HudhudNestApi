@@ -2,12 +2,14 @@ using System.Text.Json;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Application.Services.Interfaces;
 using HudhudNestApi.Application.Users.Interfaces;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Domain.Services;
@@ -149,6 +151,8 @@ public sealed class RequestServiceProviderApplicationInfoCommandHandler
     private readonly IServiceProviderRepository _providers;
     private readonly IUserAccountRepository _users;
     private readonly IUnitOfWork _uow;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly IAuditLogService _audit;
     private readonly INotificationService _notifications;
     private readonly ILogger<RequestServiceProviderApplicationInfoCommandHandler> _logger;
@@ -159,6 +163,8 @@ public sealed class RequestServiceProviderApplicationInfoCommandHandler
         IServiceProviderRepository providers,
         IUserAccountRepository users,
         IUnitOfWork uow,
+        IAdministrativeDecisionRecorder decisions,
+        IAdministrativeDecisionEngine engine,
         IAuditLogService audit,
         INotificationService notifications,
         ILogger<RequestServiceProviderApplicationInfoCommandHandler> logger)
@@ -168,6 +174,8 @@ public sealed class RequestServiceProviderApplicationInfoCommandHandler
         _providers = providers;
         _users = users;
         _uow = uow;
+        _decisions = decisions;
+        _engine = engine;
         _audit = audit;
         _notifications = notifications;
         _logger = logger;
@@ -176,6 +184,7 @@ public sealed class RequestServiceProviderApplicationInfoCommandHandler
     public async Task<AdminServiceProviderApplicationDetailDto> Handle(
         RequestServiceProviderApplicationInfoCommand request, CancellationToken ct)
     {
+        await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ProviderApplication, request.ApplicationId, "providers.request_info", request.AdminUserId, ct);
         var application = await _applications.GetByIdAsync(request.ApplicationId, ct)
             ?? throw new NotFoundException("طلب الانضمام غير موجود.");
 
@@ -186,6 +195,7 @@ public sealed class RequestServiceProviderApplicationInfoCommandHandler
         await _events.AddAsync(ServiceProviderEvent.Record(
             application.Id, null, request.AdminUserId, ServiceProviderEventType.InfoRequested,
             request.Message, isInternal: false, now), ct);
+        _decisions.Add(ProviderAdminAudit.ApplicationDecision(application, before, "providers.request_info", request.Message), request.AdminUserId);
         await _uow.SaveChangesAsync(ct);
 
         await _audit.LogAsync(
@@ -246,7 +256,9 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
     private readonly IServiceProviderEventRepository _events;
     private readonly IServiceProviderRepository _providers;
     private readonly IUserAccountRepository _users;
-    private readonly IGovernorateLookup _governorates;
+    private readonly ServiceProviderApproval _approval;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
     private readonly INotificationService _notifications;
@@ -257,7 +269,9 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
         IServiceProviderEventRepository events,
         IServiceProviderRepository providers,
         IUserAccountRepository users,
-        IGovernorateLookup governorates,
+        ServiceProviderApproval approval,
+        IAdministrativeDecisionRecorder decisions,
+        IAdministrativeDecisionEngine engine,
         IUnitOfWork uow,
         IAuditLogService audit,
         INotificationService notifications,
@@ -267,7 +281,9 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
         _events = events;
         _providers = providers;
         _users = users;
-        _governorates = governorates;
+        _approval = approval;
+        _decisions = decisions;
+        _engine = engine;
         _uow = uow;
         _audit = audit;
         _notifications = notifications;
@@ -277,6 +293,7 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
     public async Task<AdminServiceProviderApplicationDetailDto> Handle(
         ApproveServiceProviderApplicationCommand request, CancellationToken ct)
     {
+        await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ProviderApplication, request.ApplicationId, "providers.approve", request.AdminUserId, ct);
         ServiceProviderApplication application;
         bool approvedNow;
 
@@ -322,63 +339,13 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
     private async Task ApproveAsync(
         ServiceProviderApplication application, ApproveServiceProviderApplicationCommand request, CancellationToken ct)
     {
-        if (!application.IsOpen)
-            throw new ConflictException($"لا يمكن اعتماد طلب حالته {application.Status}.");
+        var previous = application.Status;
+        var approval = await _approval.ApplyAsync(application, new(
+            request.AdminUserId, request.ApprovedCategories, request.ApprovedGovernorateIds,
+            request.DisplayName, request.VerificationLevel, request.Note), DateTime.UtcNow, ct);
+        var (provider, created, previousStatus) = approval;
 
-        var requestedCategories = ServiceCategorySet.FromNames(application.RequestedCategories);
-        var outsideCategories = request.ApprovedCategories.Distinct().Except(requestedCategories).ToList();
-        if (outsideCategories.Count > 0)
-            throw new ConflictException(
-                "يمكن اعتماد الفئات التي طلبها مقدّم الطلب فقط. أضف فئات أخرى لاحقًا من ملف المزوّد.");
-
-        var outsideGovernorates = request.ApprovedGovernorateIds.Distinct().Except(application.RequestedGovernorateIds).ToList();
-        if (outsideGovernorates.Count > 0)
-            throw new ConflictException(
-                "يمكن اعتماد المحافظات التي طلبها مقدّم الطلب فقط. وسّع التغطية لاحقًا من ملف المزوّد.");
-
-        await ProviderOnboardingRules.EnsureKnownGovernoratesAsync(_governorates, request.ApprovedGovernorateIds.ToArray(), ct);
-
-        var account = await _users.GetByIdAsync(application.ApplicantUserId, ct);
-        if (account is null || account.IsDeleted || account.DeletionRequestedAt is not null)
-            throw new ConflictException("حساب مقدّم الطلب محذوف أو قيد الحذف، فلا يمكن ربط ملف مزوّد به.");
-
-        var now = DateTime.UtcNow;
-        var displayName = string.IsNullOrWhiteSpace(request.DisplayName) ? application.DisplayName : request.DisplayName.Trim();
-
-        var provider = await _providers.GetByUserIdAsync(application.ApplicantUserId, ct);
-        var created = provider is null;
-        if (provider is null)
-        {
-            provider = ServiceProvider.Create(
-                application.ApplicantUserId, agencyId: null, displayName, bio: null,
-                application.ContactEmail, application.ContactPhone, now);
-            provider.CreatedByUserId = request.AdminUserId;
-            await _providers.AddAsync(provider, ct);
-        }
-        else if (provider.Status == ServiceProviderStatus.Active)
-        {
-            throw new ConflictException("لمقدّم الطلب ملف مزوّد نشط بالفعل. عدّل فئاته ومناطقه من ملف المزوّد.");
-        }
-
-        var previousStatus = provider.Status;
-        provider.SetApprovedScope(request.ApprovedCategories, request.ApprovedGovernorateIds, now);
-        provider.ActivateByApproval(now);
-        if (request.VerificationLevel is { } level)
-            provider.SetVerificationLevel(level, now);
-        provider.UpdatedByUserId = request.AdminUserId;
-
-        application.Approve(provider.Id, request.AdminUserId, now);
-        application.UpdatedByUserId = request.AdminUserId;
-
-        var scope = ProviderAdminAudit.DescribeScope(request.ApprovedCategories, request.ApprovedGovernorateIds);
-        await _events.AddAsync(ServiceProviderEvent.Record(
-            application.Id, provider.Id, request.AdminUserId, ServiceProviderEventType.ApplicationApproved,
-            request.Note, isInternal: false, now), ct);
-        await _events.AddAsync(ServiceProviderEvent.Record(
-            application.Id, provider.Id, request.AdminUserId,
-            created ? ServiceProviderEventType.ProviderCreated : ServiceProviderEventType.ProviderLinked,
-            scope, isInternal: true, now), ct);
-
+        _decisions.Add(ProviderAdminAudit.ApplicationDecision(application, previous, "providers.approve", request.Note), request.AdminUserId);
         await _uow.SaveChangesAsync(ct);
 
         await _audit.LogAsync(
@@ -387,7 +354,7 @@ public sealed class ApproveServiceProviderApplicationCommandHandler
             {
                 applicationId = application.Id,
                 providerId = created ? (Guid?)null : provider.Id,
-                providerStatus = created ? null : previousStatus.ToString(),
+                providerStatus = previousStatus?.ToString(),
             }),
             ProviderAdminAudit.Json(new
             {
@@ -426,6 +393,8 @@ public sealed class RejectServiceProviderApplicationCommandHandler
     private readonly IServiceProviderRepository _providers;
     private readonly IUserAccountRepository _users;
     private readonly IUnitOfWork _uow;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly IAuditLogService _audit;
     private readonly INotificationService _notifications;
     private readonly ILogger<RejectServiceProviderApplicationCommandHandler> _logger;
@@ -436,6 +405,8 @@ public sealed class RejectServiceProviderApplicationCommandHandler
         IServiceProviderRepository providers,
         IUserAccountRepository users,
         IUnitOfWork uow,
+        IAdministrativeDecisionRecorder decisions,
+        IAdministrativeDecisionEngine engine,
         IAuditLogService audit,
         INotificationService notifications,
         ILogger<RejectServiceProviderApplicationCommandHandler> logger)
@@ -445,6 +416,8 @@ public sealed class RejectServiceProviderApplicationCommandHandler
         _providers = providers;
         _users = users;
         _uow = uow;
+        _decisions = decisions;
+        _engine = engine;
         _audit = audit;
         _notifications = notifications;
         _logger = logger;
@@ -453,6 +426,7 @@ public sealed class RejectServiceProviderApplicationCommandHandler
     public async Task<AdminServiceProviderApplicationDetailDto> Handle(
         RejectServiceProviderApplicationCommand request, CancellationToken ct)
     {
+        await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ProviderApplication, request.ApplicationId, "providers.reject", request.AdminUserId, ct);
         var application = await _applications.GetByIdAsync(request.ApplicationId, ct)
             ?? throw new NotFoundException("طلب الانضمام غير موجود.");
 
@@ -463,6 +437,7 @@ public sealed class RejectServiceProviderApplicationCommandHandler
         await _events.AddAsync(ServiceProviderEvent.Record(
             application.Id, null, request.AdminUserId, ServiceProviderEventType.ApplicationRejected,
             request.Reason, isInternal: false, now), ct);
+        _decisions.Add(ProviderAdminAudit.ApplicationDecision(application, before, "providers.reject", request.Reason), request.AdminUserId);
         await _uow.SaveChangesAsync(ct);
 
         await _audit.LogAsync(
@@ -499,6 +474,12 @@ internal static class ProviderAdminAudit
 
     /// <summary>Audit snapshots carry ids, statuses and scope only, never contact details.</summary>
     public static string Json(object value) => JsonSerializer.Serialize(value, Options);
+
+    public static DecisionEntry ApplicationDecision(
+        ServiceProviderApplication application, ServiceProviderApplicationStatus before, string action, string? reason) => new(
+            action, AdministrativeResourceType.ProviderApplication, application.Id, application.HeadquartersGovernorateId,
+            new { status = before.ToString() }, new { status = application.Status.ToString(), providerId = application.ServiceProviderId },
+            DecisionReasonCodes.AdminAction, reason);
 
     /// <summary>Stable advisory-lock key for one application (pg_advisory_xact_lock takes a bigint).</summary>
     public static long LockKey(Guid id) => BitConverter.ToInt64(id.ToByteArray(), 0) ^ 0x5350_4150_5052_4F56;

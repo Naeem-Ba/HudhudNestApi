@@ -1,5 +1,7 @@
 using MediatR;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.ShortStay.Interfaces;
 
@@ -11,9 +13,11 @@ public sealed class PublishShortStayListingCommandHandler : IRequestHandler<Publ
 {
     private readonly IShortStayListingRepository _listings;
     private readonly IUnitOfWork _uow;
+    private readonly IModerationCaseService? _cases;
 
-    public PublishShortStayListingCommandHandler(IShortStayListingRepository listings, IUnitOfWork uow)
+    public PublishShortStayListingCommandHandler(IShortStayListingRepository listings, IUnitOfWork uow, IModerationCaseService? cases = null)
     {
+        _cases = cases;
         _listings = listings;
         _uow = uow;
     }
@@ -29,6 +33,8 @@ public sealed class PublishShortStayListingCommandHandler : IRequestHandler<Publ
         listing.Publish();
         _listings.Update(listing);
         await _uow.SaveChangesAsync(ct);
+        if (_cases is not null)
+            await _cases.EvaluateAsync(new(AdministrativeResourceType.ShortStay, listing.Id), "PUBLISHED", ct);
         return true;
     }
 }
@@ -39,9 +45,12 @@ public sealed class UnpublishShortStayListingCommandHandler : IRequestHandler<Un
 {
     private readonly IShortStayListingRepository _listings;
     private readonly IUnitOfWork _uow;
+    private readonly IAdministrativeRestrictionService? _restrictions;
 
-    public UnpublishShortStayListingCommandHandler(IShortStayListingRepository listings, IUnitOfWork uow)
+    public UnpublishShortStayListingCommandHandler(
+        IShortStayListingRepository listings, IUnitOfWork uow, IAdministrativeRestrictionService? restrictions = null)
     {
+        _restrictions = restrictions;
         _listings = listings;
         _uow = uow;
     }
@@ -54,6 +63,9 @@ public sealed class UnpublishShortStayListingCommandHandler : IRequestHandler<Un
         if (listing.OwnerId != request.OwnerId)
             throw new ForbiddenException("Only the listing owner can unpublish it.");
 
+        // See UnpublishPropertyCommandHandler: remembered, so lifting a restriction does not publish it again.
+        if (listing.IsTakenDown && _restrictions is not null)
+            await _restrictions.OwnerHidAsync(new(AdministrativeResourceType.ShortStay, listing.Id), ct);
         listing.Unpublish();
         _listings.Update(listing);
         await _uow.SaveChangesAsync(ct);

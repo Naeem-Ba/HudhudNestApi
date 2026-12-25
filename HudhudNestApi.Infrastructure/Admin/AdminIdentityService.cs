@@ -2,12 +2,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Domain.Audit.Constants;
-using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Users.Constants;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Infrastructure.Identity.Entities;
 
@@ -21,6 +22,8 @@ public sealed class AdminIdentityService : IAdminIdentityService
     private readonly ILogger<AdminIdentityService> _logger;
     private readonly IUserSecurityStampCacheInvalidator _stampCache;
     private readonly IAdminActionNotifier? _notifier;
+    private readonly AdministrativeRestrictionService _restrictions;
+    private readonly IAdministrativeAssignmentService _assignments;
 
     /// <summary>Serialises every change that can lower the number of active administrators (phase 14, D01).</summary>
     private const long AdminRoleLockKey = 0x4C41_5354_4144_4D31;
@@ -31,8 +34,12 @@ public sealed class AdminIdentityService : IAdminIdentityService
         IAuditLogService auditLogs,
         ILogger<AdminIdentityService> logger,
         IUserSecurityStampCacheInvalidator stampCache,
+        AdministrativeRestrictionService restrictions,
+        IAdministrativeAssignmentService assignments,
         IAdminActionNotifier? notifier = null)
     {
+        _restrictions = restrictions;
+        _assignments = assignments;
         _notifier = notifier;
         _userManager = userManager;
         _db = db;
@@ -53,6 +60,11 @@ public sealed class AdminIdentityService : IAdminIdentityService
             return AdminOperationResult.UserNotFound();
 
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        if (await RegionalRefusalAsync(userId, role, replacesAllRoles: true, ct) is { } refusal)
+        {
+            await transaction.RollbackAsync(ct);
+            return refusal;
+        }
 
         var currentRoles = await _userManager.GetRolesAsync(user);
 
@@ -117,6 +129,9 @@ public sealed class AdminIdentityService : IAdminIdentityService
         if (user is null)
             return AdminOperationResult.UserNotFound();
 
+        if (await RegionalRefusalAsync(userId, role, replacesAllRoles: false, ct) is { } refusal)
+            return refusal;
+
         var currentRoles = await _userManager.GetRolesAsync(user);
         if (currentRoles.Any(currentRole => string.Equals(currentRole, role, StringComparison.OrdinalIgnoreCase)))
             return AdminOperationResult.Ok($"Role '{role}' already assigned.");
@@ -160,6 +175,12 @@ public sealed class AdminIdentityService : IAdminIdentityService
             return AdminOperationResult.UserNotFound();
 
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
+        if (await RegionalRefusalAsync(userId, role, replacesAllRoles: false, ct) is { } refusal)
+        {
+            await transaction.RollbackAsync(ct);
+            return refusal;
+        }
 
         var currentRoles = await _userManager.GetRolesAsync(user);
         if (!HasRole(currentRoles, role))
@@ -245,6 +266,14 @@ public sealed class AdminIdentityService : IAdminIdentityService
 
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
+        // A governorate must never lose its administrator silently: the assignment is ended first, on its own page.
+        await LockPersonAsync(userId, ct);
+        if (await _assignments.HasOpenAssignmentAsync(userId, ct))
+        {
+            await transaction.RollbackAsync(ct);
+            return HasOpenAssignment();
+        }
+
         // Phase 14, D01: two admins disabling each other in parallel must not leave none.
         var roles = await _userManager.GetRolesAsync(user);
         if (HasRole(roles, RoleNames.Admin))
@@ -272,7 +301,7 @@ public sealed class AdminIdentityService : IAdminIdentityService
 
         // Phase 14, D02: a disabled owner's listings leave the site (reversible take-down that
         // EnableUserAsync lifts again). Only published listings are touched, so a draft stays a draft.
-        var hidden = await HideListingsOfDisabledUserAsync(userId, performedByUserId, ct);
+        var hidden = await HideListingsOfDisabledUserAsync(userId, ct);
 
         await _auditLogs.LogAsync(
             userId: performedByUserId,
@@ -359,43 +388,59 @@ public sealed class AdminIdentityService : IAdminIdentityService
     }
 
     private async Task<(int Properties, int ShortStay)> HideListingsOfDisabledUserAsync(
-        Guid ownerId, Guid administratorId, CancellationToken ct)
+        Guid ownerId, CancellationToken ct)
     {
+        // A listing another authority already holds gets the system's own restriction too. Otherwise lifting that
+        // authority's decision would republish a listing whose owner is disabled.
         var properties = await _db.Properties
-            .Where(p => p.OwnerId == ownerId && p.IsPublished && p.TakenDownAt == null)
-            .ToListAsync(ct);
-        foreach (var property in properties)
-            property.TakeDown(administratorId, Property.AccountDisabledTakeDownReason);
-
+            .Where(p => p.OwnerId == ownerId && (p.IsPublished || p.TakenDownAt != null)).ToListAsync(ct);
         var shortStay = await _db.ShortStayListings
-            .Where(l => l.OwnerId == ownerId && l.IsPublished && l.TakenDownAt == null)
-            .ToListAsync(ct);
-        foreach (var listing in shortStay)
-            listing.TakeDown(administratorId, Property.AccountDisabledTakeDownReason);
+            .Where(l => l.OwnerId == ownerId && (l.IsPublished || l.TakenDownAt != null)).ToListAsync(ct);
+        var hidden = (properties.Count(p => p.TakenDownAt is null), shortStay.Count(l => l.TakenDownAt is null));
+
+        foreach (var listing in properties.Select(ListingHandle.For).Concat(shortStay.Select(ListingHandle.For)))
+            await _restrictions.ImposeSystemAsync(listing, DecisionReasonCodes.AccountDisabled, ct);
 
         await _db.SaveChangesAsync(ct);
-        return (properties.Count, shortStay.Count);
+        return hidden;
     }
 
     private async Task<(int Properties, int ShortStay)> RestoreListingsOfEnabledUserAsync(
         Guid ownerId, CancellationToken ct)
     {
-        // Only what the disable itself took down; a listing an admin took down for another reason stays down.
-        var properties = await _db.Properties
-            .Where(p => p.OwnerId == ownerId && p.TakenDownReason == Property.AccountDisabledTakeDownReason)
-            .ToListAsync(ct);
-        foreach (var property in properties)
-            property.RestoreFromTakeDown();
+        // Only what the disable itself added; a listing someone else still holds stays down.
+        var properties = await _db.Properties.Where(p => p.OwnerId == ownerId && p.TakenDownAt != null).ToListAsync(ct);
+        var shortStay = await _db.ShortStayListings.Where(l => l.OwnerId == ownerId && l.TakenDownAt != null).ToListAsync(ct);
 
-        var shortStay = await _db.ShortStayListings
-            .Where(l => l.OwnerId == ownerId && l.TakenDownReason == Property.AccountDisabledTakeDownReason)
-            .ToListAsync(ct);
-        foreach (var listing in shortStay)
-            listing.RestoreFromTakeDown();
+        foreach (var listing in properties.Select(ListingHandle.For).Concat(shortStay.Select(ListingHandle.For)))
+            await _restrictions.LiftSystemAsync(listing, DecisionReasonCodes.AccountDisabled, ct);
 
         await _db.SaveChangesAsync(ct);
-        return (properties.Count, shortStay.Count);
+        return (properties.Count(p => p.TakenDownAt is null), shortStay.Count(l => l.TakenDownAt is null));
     }
+
+    /// <summary>
+    /// The province administrator role follows an assignment, so the general role endpoints may neither give nor take it,
+    /// and may not turn an assigned person into a central administrator or strip all their roles.
+    /// </summary>
+    private async Task<AdminOperationResult?> RegionalRefusalAsync(Guid userId, string role, bool replacesAllRoles, CancellationToken ct)
+    {
+        if (string.Equals(role, RoleNames.ProvinceAdmin, StringComparison.OrdinalIgnoreCase))
+            return AdminOperationResult.ConflictResult(
+                "Use the regional assignments page to change this role.", AdministrationErrorCodes.UseRegionalAssignment);
+        if (!replacesAllRoles && !string.Equals(role, RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (_db.Database.CurrentTransaction is not null) await LockPersonAsync(userId, ct);
+        return await _assignments.HasOpenAssignmentAsync(userId, ct) ? HasOpenAssignment() : null;
+    }
+
+    private static AdminOperationResult HasOpenAssignment() => AdminOperationResult.ConflictResult(
+        "This person has an open regional assignment. End it first.", AdministrationErrorCodes.UserHasOpenAssignment);
+
+    /// <summary>The same lock the assignment service takes, so an assignment cannot appear between the check and the change.</summary>
+    private Task LockPersonAsync(Guid userId, CancellationToken ct) => _db.Database.IsNpgsql() // As in the check below.
+        ? _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AdministrativeLocks.ForPerson(userId)})", ct)
+        : Task.CompletedTask;
 
     /// <summary>
     /// Phase 14, D01. Called inside the caller's transaction before an administrator loses the Admin

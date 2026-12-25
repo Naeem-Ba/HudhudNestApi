@@ -436,6 +436,15 @@ public sealed class LocationAdminService : ILocationAdminService
         var ids = LocationMapping.PathIds(target.Path).ToList();
         var chain = (await _db.Locations.AsNoTracking().Where(l => ids.Contains(l.Id)).ToListAsync(ct)).OrderBy(l => l.Depth).ToList();
         var legacy = LocationMapping.LegacyOf(chain.Select(l => new LocationNodeDto(l.Id, l.Type.ToString(), l.NameAr, l.NameEn, l.NameDe, l.LegacyGovernorateId, l.LegacyDistrictId, l.LegacyNeighborhoodId)));
+        // A merge moves listings in bulk, past the change tracker, so their jurisdiction history is written here.
+        var now = DateTime.UtcNow;
+        await _db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "JurisdictionChanges"
+                ("Id", "PropertyId", "FromGovernorateId", "ToGovernorateId", "ChangedByUserId", "ActorKind", "ReasonCode", "OccurredAt")
+            SELECT gen_random_uuid(), p."Id", p."GovernorateId", {legacy.GovernorateId}::integer, {adminId}, 'Central', 'LOCATION_MERGE', {now}
+            FROM "Properties" p
+            WHERE p."LocationId" = {source.Id} AND NOT p."IsDeleted" AND p."GovernorateId" IS DISTINCT FROM {legacy.GovernorateId}::integer
+            """, ct);
         var movedListings = await _db.Properties.Where(p => p.LocationId == source.Id).ExecuteUpdateAsync(s => s
             .SetProperty(p => p.LocationId, target.Id)
             .SetProperty(p => p.GovernorateId, legacy.GovernorateId)

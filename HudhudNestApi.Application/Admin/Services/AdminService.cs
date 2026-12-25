@@ -48,7 +48,7 @@ public sealed class AdminService : IAdminService
         => _users.GetUserDetailAsync(userId, ct);
 
     public IReadOnlyList<string> GetRoles()
-        => RoleNames.All;
+        => RoleNames.Assignable;
 
     public Task<AdminOperationResult> SetUserRoleAsync(
         Guid userId,
@@ -59,7 +59,7 @@ public sealed class AdminService : IAdminService
     {
         var normalizedRole = NormalizeRole(role);
         if (normalizedRole is null)
-            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.All));
+            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.Assignable));
 
         return _identity.SetSingleRoleAsync(
             userId,
@@ -78,7 +78,7 @@ public sealed class AdminService : IAdminService
     {
         var normalizedRole = NormalizeRole(role);
         if (normalizedRole is null)
-            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.All));
+            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.Assignable));
 
         return _identity.AssignRoleAsync(
             userId,
@@ -97,7 +97,7 @@ public sealed class AdminService : IAdminService
     {
         var normalizedRole = NormalizeRole(role);
         if (normalizedRole is null)
-            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.All));
+            return Task.FromResult(AdminOperationResult.InvalidRole(RoleNames.Assignable));
 
         return _identity.RemoveRoleAsync(
             userId,

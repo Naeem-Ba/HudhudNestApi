@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using HudhudNestApi.Application.Admin.DTOs;
 using HudhudNestApi.Application.Admin.Interfaces;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.ShortStay.Admin;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Common.Exceptions;
 using HudhudNestApi.Domain.Listings.Entities;
@@ -167,6 +169,9 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
     private readonly IAuditLogService _audit;
     private readonly ListingReportNotifier _notifier;
     private readonly ListingReportAdminDetailBuilder _detail;
+    private readonly ListingReportTransitions _transitions;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly ILogger<ListingReportAdminCommandHandler> _logger;
 
     public ListingReportAdminCommandHandler(
@@ -175,6 +180,9 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
         IAuditLogService audit,
         ListingReportNotifier notifier,
         ListingReportAdminDetailBuilder detail,
+        ListingReportTransitions transitions,
+        IAdministrativeDecisionRecorder decisions,
+        IAdministrativeDecisionEngine engine,
         ILogger<ListingReportAdminCommandHandler> logger)
     {
         _reports = reports;
@@ -182,11 +190,21 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
         _audit = audit;
         _notifier = notifier;
         _detail = detail;
+        _transitions = transitions;
+        _decisions = decisions;
+        _engine = engine;
         _logger = logger;
     }
 
     public async Task<AdminListingReportDetailDto> Handle(ListingReportAdminCommand request, CancellationToken ct)
     {
+        // Assigning, prioritising and noting organise the queue; the rest decide something about the report.
+        var decides = request.Action is not (ListingReportAdminAction.Assign or ListingReportAdminAction.ChangePriority
+            or ListingReportAdminAction.AddNote);
+        if (decides)
+            await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ListingReport, request.ReportId,
+                ListingReportTransitions.ActionName(Transition(request.Action)), request.AdminUserId, ct);
+
         var now = DateTime.UtcNow;
         ListingReport report;
         object before;
@@ -204,6 +222,15 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
             recorded = await ApplyAsync(report, request, now, ct);
             if (recorded is not null)
                 await _reports.AddEventAsync(recorded, ct);
+
+            if (decides)
+            {
+                var transition = Transition(request.Action);
+                var listing = await _reports.GetListingGovernorateAsync(report.ListingKind, report.ListingId, ct);
+                _decisions.Add(new(
+                    ListingReportTransitions.ActionName(transition), AdministrativeResourceType.ListingReport, report.Id, listing,
+                    before, ListingReportAdminViews.AuditSnapshot(report), DecisionReasonCodes.AdminAction, request.Text), request.AdminUserId);
+            }
 
             await _uow.SaveChangesAsync(ct);
             await _uow.CommitTransactionAsync(ct);
@@ -239,20 +266,9 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
         ListingReport report, ListingReportAdminCommand request, DateTime now, CancellationToken ct)
     {
         var admin = request.AdminUserId;
-        var fromStatus = report.Status.ToString();
 
         switch (request.Action)
         {
-            case ListingReportAdminAction.StartReview:
-                {
-                    report.StartReview(now);
-                    // Taking a report into review without an owner makes the reviewer its owner.
-                    if (report.AssignedAdminId is null)
-                        report.Assign(admin, now);
-                    return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.StatusChanged, isInternal: true, now,
-                        note: request.Text, fromValue: fromStatus, toValue: report.Status.ToString());
-                }
-
             case ListingReportAdminAction.Assign:
                 {
                     var target = request.AssigneeId is { } id && id != Guid.Empty ? id : (Guid?)null;
@@ -289,44 +305,21 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
                 return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.NoteAdded, isInternal: true, now,
                     note: request.Text);
 
-            case ListingReportAdminAction.RequestInfo:
-                report.RequestInfo(request.Text!, now);
-                // Not internal: this question is what the reporter is asked to answer.
-                return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.InfoRequested, isInternal: false, now,
-                    note: request.Text, fromValue: fromStatus, toValue: report.Status.ToString());
-
-            case ListingReportAdminAction.MarkActionRequired:
-                report.MarkActionRequired(now);
-                return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.StatusChanged, isInternal: true, now,
-                    note: request.Text, fromValue: fromStatus, toValue: report.Status.ToString());
-
-            case ListingReportAdminAction.Close:
-                {
-                    var outcome = request.Outcome!.Value;
-                    if (outcome == ListingReportOutcome.ListingTakenDown)
-                    {
-                        // "Taken down" must be true, not just typed: the listing has to be off the site.
-                        var listing = await _reports.GetListingSnapshotAsync(report.ListingKind, report.ListingId, now, ct);
-                        if (listing is not null && !listing.IsTakenDown && !listing.IsDeleted)
-                            throw new ConflictException(
-                                "الإعلان ما زال منشورًا. أوقف الإعلان أولًا ثم أغلق البلاغ بهذه النتيجة.",
-                                ListingReportErrorCodes.ListingNotTakenDown);
-                    }
-
-                    report.Close(outcome, request.Text!, admin, now);
-                    return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.Closed, isInternal: true, now,
-                        note: request.Text, fromValue: fromStatus, toValue: $"{report.Status}:{outcome}");
-                }
-
-            case ListingReportAdminAction.Reopen:
-                report.Reopen(now);
-                return ListingReportEvent.Record(report.Id, admin, ListingReportEventType.Reopened, isInternal: true, now,
-                    note: request.Text, fromValue: fromStatus, toValue: report.Status.ToString());
-
             default:
-                throw new DomainException("إجراء غير معروف.");
+                return await _transitions.ApplyAsync(
+                    report, new(Transition(request.Action), request.Text, request.Outcome), admin, now, ct);
         }
     }
+
+    private static ListingReportTransition Transition(ListingReportAdminAction action) => action switch
+    {
+        ListingReportAdminAction.StartReview => ListingReportTransition.StartReview,
+        ListingReportAdminAction.RequestInfo => ListingReportTransition.RequestInfo,
+        ListingReportAdminAction.MarkActionRequired => ListingReportTransition.MarkActionRequired,
+        ListingReportAdminAction.Close => ListingReportTransition.Close,
+        ListingReportAdminAction.Reopen => ListingReportTransition.Reopen,
+        _ => throw new DomainException("إجراء غير معروف."),
+    };
 
     private static string? AuditActionFor(ListingReportAdminAction action) => action switch
     {
@@ -347,7 +340,7 @@ public sealed class ListingReportAdminCommandHandler : IRequestHandler<ListingRe
 /// <summary>
 /// Takes the reported listing down, or restores it, through the existing admin listing service
 /// (which writes its own audit row and tells the owner the reason, without any reporter in it),
-/// then records the action on the report's timeline. The report's status does not change by
+/// and records the action on the report's timeline in the same transaction. The report's status does not change by
 /// itself: closing the report is a separate decision with its own outcome and note.
 /// </summary>
 public sealed record ListingReportListingActionCommand(
@@ -372,20 +365,17 @@ public sealed class ListingReportListingActionCommandHandler
     private readonly IListingReportRepository _reports;
     private readonly IAdminListingService _listings;
     private readonly ISender _sender;
-    private readonly IUnitOfWork _uow;
     private readonly ListingReportAdminDetailBuilder _detail;
 
     public ListingReportListingActionCommandHandler(
         IListingReportRepository reports,
         IAdminListingService listings,
         ISender sender,
-        IUnitOfWork uow,
         ListingReportAdminDetailBuilder detail)
     {
         _reports = reports;
         _listings = listings;
         _sender = sender;
-        _uow = uow;
         _detail = detail;
     }
 
@@ -397,29 +387,20 @@ public sealed class ListingReportListingActionCommandHandler
         if (report.ListingKind == ListingKind.ShortStay)
         {
             // A short stay is taken down by its own administrative command (same take-down rules, audit and
-            // owner notification as the admin short-stay page); the report only records that it happened.
+            // owner notification as the admin short-stay page).
             // A missing listing answers 404 and a take-down/restore in the wrong state a conflict from the domain.
             var shortStayId = report.ShortStayListingId!.Value;
             _ = request.TakeDown
-                ? await _sender.Send(new TakeDownShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress), ct)
-                : await _sender.Send(new RestoreShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress), ct);
+                ? await _sender.Send(new TakeDownShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress, report.Id), ct)
+                : await _sender.Send(new RestoreShortStayListingCommand(request.AdminUserId, shortStayId, request.Reason, request.IpAddress, report.Id), ct);
         }
         else
         {
             var result = request.TakeDown
-                ? await _listings.TakeDownListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, ct)
-                : await _listings.RestoreListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, ct);
+                ? await _listings.TakeDownListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, report.Id, ct)
+                : await _listings.RestoreListingAsync(report.PropertyId!.Value, request.Reason, request.AdminUserId, request.IpAddress, report.Id, ct);
             ThrowIfFailed(result);
         }
-
-        var now = DateTime.UtcNow;
-        report.MarkReviewed(now);
-        report.UpdatedAt = now;
-        await _reports.AddEventAsync(ListingReportEvent.Record(
-            report.Id, request.AdminUserId,
-            request.TakeDown ? ListingReportEventType.ListingTakenDown : ListingReportEventType.ListingRestored,
-            isInternal: true, now, note: request.Reason), ct);
-        await _uow.SaveChangesAsync(ct);
 
         return await _detail.BuildAsync(report.Id, ct);
     }

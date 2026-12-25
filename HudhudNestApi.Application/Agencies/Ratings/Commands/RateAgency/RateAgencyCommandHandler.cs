@@ -2,6 +2,7 @@ using MediatR;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Agencies.Ratings;
 using HudhudNestApi.Application.Agencies.Ratings.DTOs;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Users.Interfaces;
@@ -15,13 +16,16 @@ public sealed class RateAgencyCommandHandler : IRequestHandler<RateAgencyCommand
     private readonly IAgencyRatingRepository _ratings;
     private readonly IUserAccountRepository _accounts;
     private readonly IUnitOfWork _uow;
+    private readonly IAgencyStandingPolicy? _standing;
 
     public RateAgencyCommandHandler(
         IAgencyRepository agencies,
         IAgencyRatingRepository ratings,
         IUserAccountRepository accounts,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _ratings = ratings;
         _accounts = accounts;
@@ -32,7 +36,8 @@ public sealed class RateAgencyCommandHandler : IRequestHandler<RateAgencyCommand
     {
         // A deactivated office has no public page, so it has nothing to rate (same 404 as GetAgencyBySlug).
         var agency = await _agencies.GetByIdAsync(request.AgencyId, ct);
-        if (agency is null || !agency.IsActive)
+        if (agency is null || !agency.IsActive
+            || (_standing is not null && !await _standing.IsPubliclyVisibleAsync(agency.Id, ct)))
             throw new NotFoundException("المكتب العقاري غير موجود.");
 
         var rater = await _accounts.GetByIdAsync(request.RaterId, ct)

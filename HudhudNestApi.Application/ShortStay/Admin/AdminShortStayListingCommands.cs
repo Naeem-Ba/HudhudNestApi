@@ -1,15 +1,13 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
-using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
-using HudhudNestApi.Application.Notifications.Interfaces;
-using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Application.Properties.DTOs;
 using HudhudNestApi.Application.ShortStay.Interfaces;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Audit.Constants;
-using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Domain.ShortStay.Entities;
 
 namespace HudhudNestApi.Application.ShortStay.Admin;
@@ -64,7 +62,8 @@ public sealed class SearchAdminShortStayListingsQueryHandler
     }
 }
 
-public sealed record TakeDownShortStayListingCommand(Guid AdminId, Guid ListingId, string? Reason, string? IpAddress)
+public sealed record TakeDownShortStayListingCommand(
+    Guid AdminId, Guid ListingId, string? Reason, string? IpAddress, Guid? ReportId = null)
     : IRequest<AdminShortStayListingDto>;
 
 public sealed class TakeDownShortStayListingCommandValidator : AbstractValidator<TakeDownShortStayListingCommand>
@@ -78,7 +77,8 @@ public sealed class TakeDownShortStayListingCommandValidator : AbstractValidator
     }
 }
 
-public sealed record RestoreShortStayListingCommand(Guid AdminId, Guid ListingId, string? Reason, string? IpAddress)
+public sealed record RestoreShortStayListingCommand(
+    Guid AdminId, Guid ListingId, string? Reason, string? IpAddress, Guid? ReportId = null)
     : IRequest<AdminShortStayListingDto>;
 
 public sealed class RestoreShortStayListingCommandValidator : AbstractValidator<RestoreShortStayListingCommand>
@@ -96,72 +96,45 @@ public sealed class AdminShortStayListingCommandHandler
       IRequestHandler<RestoreShortStayListingCommand, AdminShortStayListingDto>
 {
     private readonly IShortStayListingRepository _listings;
-    private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
-    private readonly INotificationService _notifications;
-    private readonly ILogger<AdminShortStayListingCommandHandler> _logger;
+    private readonly IAdministrativeDecisionEngine _decisions;
 
     public AdminShortStayListingCommandHandler(
-        IShortStayListingRepository listings, IUnitOfWork uow, IAuditLogService audit,
-        INotificationService notifications, ILogger<AdminShortStayListingCommandHandler> logger)
+        IShortStayListingRepository listings, IAuditLogService audit, IAdministrativeDecisionEngine decisions)
     {
         _listings = listings;
-        _uow = uow;
         _audit = audit;
-        _notifications = notifications;
-        _logger = logger;
+        _decisions = decisions;
     }
 
-    public async Task<AdminShortStayListingDto> Handle(TakeDownShortStayListingCommand request, CancellationToken ct)
+    public Task<AdminShortStayListingDto> Handle(TakeDownShortStayListingCommand request, CancellationToken ct) =>
+        DecideAsync(AdministrativeAction.HideListing, AuditActions.ShortStayListingTakenDownByAdmin,
+            request.AdminId, request.ListingId, request.Reason, request.IpAddress, request.ReportId, ct);
+
+    public Task<AdminShortStayListingDto> Handle(RestoreShortStayListingCommand request, CancellationToken ct) =>
+        DecideAsync(AdministrativeAction.RestoreListing, AuditActions.ShortStayListingRestoredByAdmin,
+            request.AdminId, request.ListingId, request.Reason, request.IpAddress, request.ReportId, ct);
+
+    // The decision engine changes the listing, stores the decision and tells the owner; this keeps the older endpoint's
+    // answer and its own audit row.
+    private async Task<AdminShortStayListingDto> DecideAsync(
+        AdministrativeAction action, string auditAction, Guid adminId, Guid listingId, string? reason, string? ipAddress,
+        Guid? reportId, CancellationToken ct)
     {
-        var listing = await _listings.GetByIdWithDetailsAsync(request.ListingId, ct)
+        var listing = await _listings.GetByIdWithDetailsAsync(listingId, ct)
             ?? throw new NotFoundException("Listing not found.");
 
         var before = Snapshot(listing);
-        listing.TakeDown(request.AdminId, request.Reason!);
-        _listings.Update(listing);
-        await _uow.SaveChangesAsync(ct);
+        var trimmed = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        await _decisions.ExecuteAsync(
+            new ResourceCommand(action, AdministrativeResourceType.ShortStay, listingId, ExpectedVersion: null,
+                trimmed is null ? DecisionReasonCodes.NotProvided : DecisionReasonCodes.AdminAction, trimmed, ReportId: reportId),
+            new AdminScope.Central(adminId), DecisionContext.CentralCommand, ct);
 
-        await _audit.LogAsync(request.AdminId, AuditActions.ShortStayListingTakenDownByAdmin, request.IpAddress,
-            before, JsonSerializer.Serialize(new { snapshot = Snapshot(listing), reason = listing.TakenDownReason }), ct);
-
-        await TryNotifyAsync(listing, NotificationType.ListingTakenDown,
-            NotificationText.FromLiteral(listing.TakenDownReason), ct);
-
-        return ToDto(listing);
-    }
-
-    public async Task<AdminShortStayListingDto> Handle(RestoreShortStayListingCommand request, CancellationToken ct)
-    {
-        var listing = await _listings.GetByIdWithDetailsAsync(request.ListingId, ct)
-            ?? throw new NotFoundException("Listing not found.");
-
-        var before = Snapshot(listing);
-        listing.RestoreFromTakeDown();
-        _listings.Update(listing);
-        await _uow.SaveChangesAsync(ct);
-
-        await _audit.LogAsync(request.AdminId, AuditActions.ShortStayListingRestoredByAdmin, request.IpAddress,
-            before, JsonSerializer.Serialize(new { snapshot = Snapshot(listing), reason = request.Reason }), ct);
-
-        await TryNotifyAsync(listing, NotificationType.ListingRestored,
-            NotificationText.Of(NotificationKeys.ShortStayListingRestoredDetail, ("title", listing.Title)), ct);
+        await _audit.LogAsync(adminId, auditAction, ipAddress,
+            before, JsonSerializer.Serialize(new { snapshot = Snapshot(listing), reason = trimmed }), ct);
 
         return ToDto(listing);
-    }
-
-    // The take-down is committed; telling the owner is best-effort. The listing id travels as the related
-    // entity id (a short-stay listing is not a Property).
-    private async Task TryNotifyAsync(ShortStayListing listing, NotificationType type, NotificationText detail, CancellationToken ct)
-    {
-        try
-        {
-            await _notifications.NotifyShortStayBookingUpdateAsync(listing.OwnerId, listing.Id, listing.Title, type, detail, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Failed to notify the owner about an admin short-stay listing action. ListingId={ListingId}", listing.Id);
-        }
     }
 
     private static string Snapshot(ShortStayListing l)

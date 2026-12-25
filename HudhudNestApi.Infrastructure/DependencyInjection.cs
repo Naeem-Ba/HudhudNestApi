@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Ai;
 using HudhudNestApi.Infrastructure.Auth;
 using HudhudNestApi.Infrastructure.Caching;
@@ -34,6 +35,7 @@ public static class DependencyInjection
         services.AddRepositoryInfrastructure(configuration);
         services.AddLookupInfrastructure();
         services.AddUserContextInfrastructure();
+        services.AddRegionalAdministration(configuration);
         services.AddMediaInfrastructure(configuration, environment);
         services.AddCacheInfrastructure(configuration, environment);
         services.AddSocialDistributionInfrastructure(configuration);

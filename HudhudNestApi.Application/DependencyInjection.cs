@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<RefreshTokenReuseHandler>();
         services.AddScoped<Services.ProviderOnboarding.ProviderAdminDetailBuilder>();
+        services.AddScoped<Services.ProviderOnboarding.ServiceProviderApproval>();
         // Listing reports (moderation): the notifier and the admin detail view are shared by several handlers.
         services.AddScoped<Moderation.ListingReportNotifier>();
         services.AddScoped<Investments.Services.InvestmentInterestNotifier>();
@@ -71,6 +72,7 @@ public static class DependencyInjection
         services.AddScoped<Listings.ExtraListing.ExtraListingService>();
         services.AddScoped<Admin.Services.AdminExtraListingService>();
         services.AddScoped<Moderation.ListingReportAdminDetailBuilder>();
+        services.AddScoped<Moderation.ListingReportTransitions>();
 
         // Electronic payments. Switched OFF by default (Payments:Enabled=false); providers are registered by Infrastructure.
         services.AddScoped<Payments.Services.PaymentAuditWriter>();

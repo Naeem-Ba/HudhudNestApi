@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using HudhudNestApi.Application.Auth.Interfaces;
 using HudhudNestApi.Domain.Users.Constants;
@@ -12,7 +13,7 @@ namespace HudhudNestApi.Controllers;
 [ApiController]
 [Route("api/auth/mfa")]
 [Produces("application/json")]
-[Authorize(Roles = RoleNames.Admin)]
+[Authorize(Roles = RoleNames.Admin + "," + RoleNames.ProvinceAdmin)]
 [AllowWithoutAdminMfa]
 public sealed class AdminMfaController : ControllerBase
 {
@@ -20,7 +21,8 @@ public sealed class AdminMfaController : ControllerBase
 
     public AdminMfaController(IAdminMfaService mfa) => _mfa = mfa;
 
-    public sealed record CodeRequest(string? Code);
+    public sealed record CodeRequest(string? Code, string? Permit = null);
+    public sealed record SetupRequest(string? Permit);
 
     [HttpGet("status")]
     [EnableRateLimiting("auth-login")]
@@ -30,15 +32,15 @@ public sealed class AdminMfaController : ControllerBase
         var status = await _mfa.GetStatusAsync(id, ct);
         return status is null
             ? Forbid()
-            : Ok(new { enrolled = status.Enrolled, verified = User.HasClaim(Application.Common.Security.CustomClaimTypes.MfaVerified, "1") });
+            : Ok(new { enrolled = status.Enrolled, permitRequired = status.PermitRequired, verified = User.HasClaim(Application.Common.Security.CustomClaimTypes.MfaVerified, "1") });
     }
 
     [HttpPost("setup")]
     [EnableRateLimiting("auth-login")]
-    public async Task<IActionResult> Setup(CancellationToken ct)
+    public async Task<IActionResult> Setup([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SetupRequest? request, CancellationToken ct)
     {
         if (!TryUserId(out var id)) return Unauthorized();
-        var setup = await _mfa.BeginSetupAsync(id, ct);
+        var setup = await _mfa.BeginSetupAsync(id, request?.Permit, ct);
         return setup is null
             ? Conflict(new { code = "MFA_ALREADY_ENROLLED" })
             : Ok(new { secret = setup.Secret, otpAuthUri = setup.OtpAuthUri });
@@ -49,7 +51,7 @@ public sealed class AdminMfaController : ControllerBase
     public async Task<IActionResult> Confirm([FromBody] CodeRequest request, CancellationToken ct)
     {
         if (!TryUserId(out var id)) return Unauthorized();
-        var codes = await _mfa.ConfirmSetupAsync(id, request.Code ?? string.Empty, ct);
+        var codes = await _mfa.ConfirmSetupAsync(id, request.Code ?? string.Empty, request.Permit, ct);
         return codes is null
             ? BadRequest(new { code = "MFA_CODE_INVALID" })
             : Ok(new { recoveryCodes = codes });

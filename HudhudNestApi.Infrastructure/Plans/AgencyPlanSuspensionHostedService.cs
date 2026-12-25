@@ -2,8 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Listings.Entities;
 using HudhudNestApi.Domain.Users.Enums;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Plans;
@@ -12,7 +15,8 @@ namespace HudhudNestApi.Infrastructure.Plans;
 /// Product decision 2026-11-07: an office whose owner's paid plan has been expired for longer than the 30-day grace period
 /// disappears from the public, reversibly. Its listings (those of the office and of its members) are taken down with the
 /// fixed reason <see cref="Property.AgencyPlanExpiredTakeDownReason"/>; when the owner renews, exactly those take-downs are
-/// lifted. A listing an administrator took down for another reason is never touched, and nothing is deleted.
+/// lifted. A listing an administrator took down for another reason stays down when the plan is renewed, and stays hidden by the
+/// plan when that administrator restores it: each cause is its own restriction. Nothing is deleted.
 ///
 /// During the grace period itself nothing is hidden: the office cannot add listings (ListingQuotaPolicy) but keeps receiving
 /// messages, enquiries and appointments. The hiding sweep runs once every 24 hours (idempotent, advisory lock). A renewal does not
@@ -67,6 +71,7 @@ public sealed class AgencyPlanSuspensionHostedService : BackgroundService
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var restrictions = new AdministrativeRestrictionService(db, TimeProvider.System);
 
         await db.Database.OpenConnectionAsync(ct);
         try
@@ -80,6 +85,7 @@ public sealed class AgencyPlanSuspensionHostedService : BackgroundService
                 {
                     var cutoff = DateTime.UtcNow - GracePeriod;
                     var reason = Property.AgencyPlanExpiredTakeDownReason;
+                    const string code = DecisionReasonCodes.PlanExpired;
 
                     // Agencies whose owner's plan (stored Active, end date passed — i.e. Expired) ended before the cutoff.
                     var suspendedAgencyIds = await (
@@ -103,40 +109,54 @@ public sealed class AgencyPlanSuspensionHostedService : BackgroundService
                     if (suspendedAgencyIds.Count > 0)
                     {
                         var properties = await db.Properties
-                            .Where(p => p.IsPublished && p.TakenDownAt == null
+                            .Where(p => ((p.IsPublished && p.TakenDownAt == null)
+                                            || (p.TakenDownAt != null && p.TakenDownReason != reason
+                                                && !db.AdministrativeRestrictions.Any(r => r.PropertyId == p.Id && r.LiftedAt == null
+                                                    && r.Authority == RestrictionAuthority.System && r.ReasonCode == code)))
                                         && ((p.AgencyId != null && suspendedAgencyIds.Contains(p.AgencyId.Value))
                                             || suspendedMemberIds.Contains(p.OwnerId)))
                             .Take(MaxListingsPerPhase)
                             .ToListAsync(ct);
                         foreach (var property in properties)
-                            property.TakeDown(property.OwnerId, reason);
+                            await restrictions.ImposeSystemAsync(ListingHandle.For(property), code, ct);
 
                         var shortStay = await db.ShortStayListings
-                            .Where(l => l.IsPublished && l.TakenDownAt == null && suspendedMemberIds.Contains(l.OwnerId))
+                            .Where(l => ((l.IsPublished && l.TakenDownAt == null)
+                                            || (l.TakenDownAt != null && l.TakenDownReason != reason
+                                                && !db.AdministrativeRestrictions.Any(r => r.ShortStayListingId == l.Id && r.LiftedAt == null
+                                                    && r.Authority == RestrictionAuthority.System && r.ReasonCode == code)))
+                                        && suspendedMemberIds.Contains(l.OwnerId))
                             .Take(MaxListingsPerPhase)
                             .ToListAsync(ct);
                         foreach (var listing in shortStay)
-                            listing.TakeDown(listing.OwnerId, reason);
+                            await restrictions.ImposeSystemAsync(ListingHandle.For(listing), code, ct);
 
                         hidden = properties.Count + shortStay.Count;
                     }
 
                     // Renewed (or the owner changed): lift only what this sweep took down.
                     var restoredProperties = await db.Properties
-                        .Where(p => p.TakenDownReason == reason
+                        .Where(p => p.TakenDownAt != null
+                                    && (p.TakenDownReason == reason
+                                        || db.AdministrativeRestrictions.Any(r => r.PropertyId == p.Id && r.LiftedAt == null
+                                            && r.Authority == RestrictionAuthority.System && r.ReasonCode == code))
                                     && !(p.AgencyId != null && suspendedAgencyIds.Contains(p.AgencyId.Value))
                                     && !suspendedMemberIds.Contains(p.OwnerId))
                         .Take(MaxListingsPerPhase)
                         .ToListAsync(ct);
                     foreach (var property in restoredProperties)
-                        property.RestoreFromTakeDown();
+                        await restrictions.LiftSystemAsync(ListingHandle.For(property), code, ct);
 
                     var restoredShortStay = await db.ShortStayListings
-                        .Where(l => l.TakenDownReason == reason && !suspendedMemberIds.Contains(l.OwnerId))
+                        .Where(l => l.TakenDownAt != null
+                                    && (l.TakenDownReason == reason
+                                        || db.AdministrativeRestrictions.Any(r => r.ShortStayListingId == l.Id && r.LiftedAt == null
+                                            && r.Authority == RestrictionAuthority.System && r.ReasonCode == code))
+                                    && !suspendedMemberIds.Contains(l.OwnerId))
                         .Take(MaxListingsPerPhase)
                         .ToListAsync(ct);
                     foreach (var listing in restoredShortStay)
-                        listing.RestoreFromTakeDown();
+                        await restrictions.LiftSystemAsync(ListingHandle.For(listing), code, ct);
 
                     await db.SaveChangesAsync(ct);
 

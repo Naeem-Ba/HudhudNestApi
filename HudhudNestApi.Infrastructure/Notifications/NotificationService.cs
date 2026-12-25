@@ -448,8 +448,9 @@ public sealed class NotificationService : INotificationService
         RequireId(recipientId, "Recipient id is required.", nameof(recipientId));
         RequireId(agencyId, "Agency id is required.", nameof(agencyId));
 
-        if (type is not (NotificationType.FoundingOfficeGranted or NotificationType.FoundingOfficeRevoked))
-            throw new ArgumentOutOfRangeException(nameof(type), type, "Not a founding office notification type.");
+        if (type is not (NotificationType.FoundingOfficeGranted or NotificationType.FoundingOfficeRevoked
+            or NotificationType.AgencyAdministrationDecision))
+            throw new ArgumentOutOfRangeException(nameof(type), type, "Not an administrative office notification type.");
 
         var lang = await LanguageOfAsync(recipientId, ct);
 

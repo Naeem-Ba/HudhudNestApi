@@ -6,6 +6,7 @@ using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Users.Enums;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Persistence;
 using HudhudNestApi.Infrastructure.Plans;
 
@@ -344,7 +345,8 @@ public sealed class AgencyDirectoryReader : IAgencyDirectoryReader
     }
 
     public Task<AgencyListingBadgeDto?> GetListingBadgeAsync(Guid agencyId, CancellationToken ct = default)
-        => WithStats(_db.Agencies.AsNoTracking().Where(a => a.Id == agencyId && a.IsActive), DateTime.UtcNow)
+        => WithStats(
+                AgencyStandingPolicy.PubliclyVisible(_db, _db.Agencies.AsNoTracking()).Where(a => a.Id == agencyId && a.IsActive), DateTime.UtcNow)
             .Select(r => new AgencyListingBadgeDto(
                 r.Agency.Name,
                 r.Agency.Slug,

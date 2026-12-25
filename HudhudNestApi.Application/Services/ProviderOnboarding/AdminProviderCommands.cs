@@ -1,12 +1,14 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Notifications.Interfaces;
 using HudhudNestApi.Application.Notifications.Localization;
 using HudhudNestApi.Application.Services.Interfaces;
 using HudhudNestApi.Application.Services.Mapping;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Domain.Audit.Constants;
 using HudhudNestApi.Domain.Notifications.Enums;
 using HudhudNestApi.Domain.Services;
@@ -95,6 +97,7 @@ public sealed class UpdateServiceProviderByAdminCommandHandler
     private readonly IServiceOfferingRepository _offerings;
     private readonly IServiceProviderEventRepository _events;
     private readonly IGovernorateLookup _governorates;
+    private readonly IAdministrativeDecisionEngine _decisions;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
     private readonly ProviderAdminDetailBuilder _builder;
@@ -104,6 +107,7 @@ public sealed class UpdateServiceProviderByAdminCommandHandler
         IServiceOfferingRepository offerings,
         IServiceProviderEventRepository events,
         IGovernorateLookup governorates,
+        IAdministrativeDecisionEngine decisions,
         IUnitOfWork uow,
         IAuditLogService audit,
         ProviderAdminDetailBuilder builder)
@@ -112,6 +116,7 @@ public sealed class UpdateServiceProviderByAdminCommandHandler
         _offerings = offerings;
         _events = events;
         _governorates = governorates;
+        _decisions = decisions;
         _uow = uow;
         _audit = audit;
         _builder = builder;
@@ -119,6 +124,7 @@ public sealed class UpdateServiceProviderByAdminCommandHandler
 
     public async Task<AdminServiceProviderDetailDto> Handle(UpdateServiceProviderByAdminCommand request, CancellationToken ct)
     {
+        await _decisions.EnsureNoConflictAsync(AdministrativeResourceType.ServiceProvider, request.ServiceProviderId, "providers.update", request.AdminUserId, ct);
         var provider = await _providers.GetByIdAsync(request.ServiceProviderId, ct)
             ?? throw new NotFoundException("مزوّد الخدمة غير موجود.");
 
@@ -206,28 +212,17 @@ public sealed class ChangeServiceProviderStatusCommandHandler
     : IRequestHandler<ChangeServiceProviderStatusCommand, AdminServiceProviderDetailDto>
 {
     private readonly IServiceProviderRepository _providers;
-    private readonly IServiceProviderEventRepository _events;
-    private readonly IUnitOfWork _uow;
+    private readonly IAdministrativeDecisionEngine _decisions;
     private readonly IAuditLogService _audit;
-    private readonly INotificationService _notifications;
-    private readonly ILogger<ChangeServiceProviderStatusCommandHandler> _logger;
     private readonly ProviderAdminDetailBuilder _builder;
 
     public ChangeServiceProviderStatusCommandHandler(
-        IServiceProviderRepository providers,
-        IServiceProviderEventRepository events,
-        IUnitOfWork uow,
-        IAuditLogService audit,
-        INotificationService notifications,
-        ILogger<ChangeServiceProviderStatusCommandHandler> logger,
+        IServiceProviderRepository providers, IAdministrativeDecisionEngine decisions, IAuditLogService audit,
         ProviderAdminDetailBuilder builder)
     {
         _providers = providers;
-        _events = events;
-        _uow = uow;
+        _decisions = decisions;
         _audit = audit;
-        _notifications = notifications;
-        _logger = logger;
         _builder = builder;
     }
 
@@ -236,45 +231,26 @@ public sealed class ChangeServiceProviderStatusCommandHandler
         var provider = await _providers.GetByIdAsync(request.ServiceProviderId, ct)
             ?? throw new NotFoundException("مزوّد الخدمة غير موجود.");
 
-        var now = DateTime.UtcNow;
         var before = provider.Status;
-        var reason = request.Reason?.Trim() ?? string.Empty;
-
-        var (eventType, auditAction, messageKey) = request.Action switch
+        var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+        var (action, auditAction) = request.Action switch
         {
-            ServiceProviderStatusAction.Suspend => (ServiceProviderEventType.ProviderSuspended,
-                AuditActions.ServiceProviderSuspendedByAdmin, NotificationKeys.ProviderSuspended),
-            ServiceProviderStatusAction.Reactivate => (ServiceProviderEventType.ProviderReactivated,
-                AuditActions.ServiceProviderReactivatedByAdmin, NotificationKeys.ProviderReactivated),
-            _ => (ServiceProviderEventType.ProviderRevoked,
-                AuditActions.ServiceProviderRevokedByAdmin, NotificationKeys.ProviderRevoked),
+            ServiceProviderStatusAction.Suspend => (AdministrativeAction.SuspendProvider, AuditActions.ServiceProviderSuspendedByAdmin),
+            ServiceProviderStatusAction.Reactivate => (AdministrativeAction.ReactivateProvider, AuditActions.ServiceProviderReactivatedByAdmin),
+            _ => (AdministrativeAction.RevokeProvider, AuditActions.ServiceProviderRevokedByAdmin),
         };
 
-        switch (request.Action)
-        {
-            case ServiceProviderStatusAction.Suspend: provider.Suspend(reason, now); break;
-            case ServiceProviderStatusAction.Reactivate: provider.Reactivate(now); break;
-            default: provider.Revoke(reason, now); break;
-        }
-
-        provider.UpdatedByUserId = request.AdminUserId;
-        await _events.AddAsync(ServiceProviderEvent.Record(
-            null, provider.Id, request.AdminUserId, eventType,
-            string.IsNullOrWhiteSpace(reason) ? null : reason, isInternal: false, now), ct);
-        await _uow.SaveChangesAsync(ct);
+        // Changes the status, writes the timeline event and the decision in one transaction, and tells the provider.
+        await _decisions.ExecuteAsync(
+            new ResourceCommand(action, AdministrativeResourceType.ServiceProvider, provider.Id, ExpectedVersion: null,
+                reason is null ? DecisionReasonCodes.NotProvided : DecisionReasonCodes.AdminAction, reason),
+            new AdminScope.Central(request.AdminUserId), DecisionContext.CentralCommand, ct);
 
         await _audit.LogAsync(
             request.AdminUserId, auditAction, request.IpAddress,
             ProviderAdminAudit.Json(new { providerId = provider.Id, status = before.ToString() }),
             ProviderAdminAudit.Json(new { providerId = provider.Id, status = provider.Status.ToString() }),
             ct);
-
-        await ProviderOnboardingNotifier.TryNotifyAsync(
-            _notifications, _logger, provider.UserId, NotificationType.ServiceProviderStatusChanged,
-            NotificationText.Of(messageKey,
-                ("name", NotificationText.FromLiteral(provider.DisplayName)),
-                ("reason", NotificationText.FromLiteral(reason))),
-            provider.Id, ct);
 
         return await _builder.BuildAsync(provider.Id, ct);
     }

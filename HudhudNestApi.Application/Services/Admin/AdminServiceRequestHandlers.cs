@@ -2,6 +2,8 @@ using System.Text.Json;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Notifications.Interfaces;
@@ -289,13 +291,20 @@ public sealed class AdminSetServiceReviewVisibilityCommandHandler
     : IRequestHandler<AdminSetServiceReviewVisibilityCommand, AdminServiceReviewDto>
 {
     private readonly IServiceReviewRepository _reviews;
+    private readonly IServiceProviderRepository _providers;
+    private readonly IAdministrativeDecisionRecorder _decisions;
+    private readonly IAdministrativeDecisionEngine _engine;
     private readonly IUserAccountRepository _users;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
 
     public AdminSetServiceReviewVisibilityCommandHandler(
-        IServiceReviewRepository reviews, IUserAccountRepository users, IUnitOfWork uow, IAuditLogService audit)
+        IServiceReviewRepository reviews, IServiceProviderRepository providers, IUserAccountRepository users, IUnitOfWork uow,
+        IAuditLogService audit, IAdministrativeDecisionRecorder decisions, IAdministrativeDecisionEngine engine)
     {
+        _providers = providers;
+        _decisions = decisions;
+        _engine = engine;
         _reviews = reviews;
         _users = users;
         _uow = uow;
@@ -305,6 +314,8 @@ public sealed class AdminSetServiceReviewVisibilityCommandHandler
     public async Task<AdminServiceReviewDto> Handle(
         AdminSetServiceReviewVisibilityCommand request, CancellationToken ct)
     {
+        await _engine.EnsureNoConflictAsync(AdministrativeResourceType.ServiceReview, request.ReviewId,
+            request.Hidden ? "reviews.hide" : "reviews.show", request.AdminUserId, ct);
         var review = await _reviews.GetByIdAsync(request.ReviewId, ct)
             ?? throw new NotFoundException("التقييم غير موجود.");
 
@@ -316,6 +327,8 @@ public sealed class AdminSetServiceReviewVisibilityCommandHandler
         else
             review.Unhide(now);
 
+        ServiceReviewDecisions.Record(_decisions, await _providers.GetByIdAsync(review.ServiceProviderId, ct), review, wasHidden,
+            request.Reason, request.AdminUserId);
         await _uow.SaveChangesAsync(ct);
 
         await _audit.LogAsync(

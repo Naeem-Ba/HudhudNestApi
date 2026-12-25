@@ -70,7 +70,7 @@ public sealed class ServiceProvidersController : ControllerBase
     public async Task<IActionResult> SetVerification(
         Guid id, [FromBody] SetServiceProviderVerifiedRequest dto, CancellationToken ct)
     {
-        Guid? adminId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : null;
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var adminId)) return Unauthorized();
         var result = await _mediator.Send(
             new SetServiceProviderVerifiedCommand(id, dto.Level, adminId, HttpContext.Connection.RemoteIpAddress?.ToString()), ct);
         return Ok(result);

@@ -25,7 +25,13 @@ public enum SecurityAlertKind
     FailedLoginAttempt,
     AccountLocked,
     PasswordChangeRequest,
-    PasswordChangedConfirmation
+    PasswordChangedConfirmation,
+
+    /// <summary>A recovery of the second factor was opened: administrative access is suspended.</summary>
+    AdminAccessSuspended,
+
+    /// <summary>A new second factor was registered for administrative access.</summary>
+    AdminAccessRestored
 }
 
 /// <summary>

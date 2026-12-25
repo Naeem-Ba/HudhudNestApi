@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
 using HudhudNestApi.Application.Agencies.Interfaces;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 
@@ -11,12 +12,15 @@ public sealed class ReactivateAgencyCommandHandler : IRequestHandler<ReactivateA
     private readonly IAgencyRepository _agencies;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<ReactivateAgencyCommandHandler> _logger;
+    private readonly IAgencyStandingPolicy? _standing;
 
     public ReactivateAgencyCommandHandler(
         IAgencyRepository agencies,
         IUnitOfWork unitOfWork,
-        ILogger<ReactivateAgencyCommandHandler> logger)
+        ILogger<ReactivateAgencyCommandHandler> logger,
+        IAgencyStandingPolicy? standing = null)
     {
+        _standing = standing;
         _agencies = agencies;
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -33,6 +37,10 @@ public sealed class ReactivateAgencyCommandHandler : IRequestHandler<ReactivateA
         // agency, only OwnerUserId says it is *this* one.
         if (agency.OwnerUserId != request.RequestingUserId)
             throw new ForbiddenException("Only the agency owner can reactivate the agency.");
+
+        // The owner's switch never ends an administrative suspension. Saying so beats a success that changes nothing.
+        if (_standing is not null)
+            await _standing.EnsureNotSuspendedAsync(agency.Id, cancellationToken);
 
         if (agency.IsActive)
             return Unit.Value;

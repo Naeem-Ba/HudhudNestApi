@@ -43,6 +43,9 @@ public interface IListingReportRepository
     /// <summary>The listing if a visitor can see it right now (the same rule as the public detail page), else null.</summary>
     Task<ReportableListing?> GetReportableListingAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default);
 
+    /// <summary>The listing's governorate now, for the decision record; null when it is unclassified or gone.</summary>
+    Task<int?> GetListingGovernorateAsync(ListingKind kind, Guid listingId, CancellationToken ct = default);
+
     /// <summary>The listing as it is now for the admin, including when it was deleted or taken down. Null only if the row is gone.</summary>
     Task<ListingSnapshot?> GetListingSnapshotAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default);
 

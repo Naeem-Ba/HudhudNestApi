@@ -4,6 +4,7 @@ using HudhudNestApi.Domain.Agencies.Entities;
 using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Enums;
 using HudhudNestApi.Domain.Users.Entities;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Persistence;
 
 namespace HudhudNestApi.Infrastructure.Repositories;
@@ -172,7 +173,7 @@ public sealed class AgencyRepository : IAgencyRepository
         IReadOnlyCollection<Guid> excludeAgencyIds,
         CancellationToken ct = default)
         => await OrderForValuation(ApplyActiveLocationFilter(
-                _db.Agencies.AsNoTracking(),
+                AgencyStandingPolicy.PubliclyVisible(_db, _db.Agencies.AsNoTracking()),
                 neighborhoodId,
                 districtId,
                 governorateIds,
@@ -205,7 +206,7 @@ public sealed class AgencyRepository : IAgencyRepository
         IReadOnlyCollection<int>? governorateIds,
         IReadOnlyCollection<Guid> excludeAgencyIds)
     {
-        query = query.Where(a => a.IsActive);
+        query = query.Where(a => a.IsActive && a.ApprovalStatus == AgencyApprovalStatus.Approved);
 
         if (excludeAgencyIds.Count > 0)
             query = query.Where(a => !excludeAgencyIds.Contains(a.Id));

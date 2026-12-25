@@ -83,7 +83,8 @@ public record ServiceProviderApplicationRequestBase(
     IReadOnlyList<int>? GovernorateIds,
     string Experience,
     string? CompanyName,
-    string? LicenseNumber)
+    string? LicenseNumber,
+    int? HeadquartersGovernorateId = null)
 {
     public ServiceProviderApplicationInput ToInput() => new(
         ApplicantType,
@@ -95,7 +96,8 @@ public record ServiceProviderApplicationRequestBase(
         GovernorateIds ?? [],
         Experience ?? string.Empty,
         CompanyName,
-        LicenseNumber);
+        LicenseNumber,
+        HeadquartersGovernorateId);
 }
 
 public sealed record SubmitServiceProviderApplicationRequest(
@@ -109,10 +111,11 @@ public sealed record SubmitServiceProviderApplicationRequest(
     string Experience,
     string? CompanyName,
     string? LicenseNumber,
-    bool TermsAccepted)
+    bool TermsAccepted,
+    int? HeadquartersGovernorateId = null)
     : ServiceProviderApplicationRequestBase(
         ApplicantType, DisplayName, ContactName, ContactEmail, ContactPhone,
-        Categories, GovernorateIds, Experience, CompanyName, LicenseNumber);
+        Categories, GovernorateIds, Experience, CompanyName, LicenseNumber, HeadquartersGovernorateId);
 
 public sealed record RespondServiceProviderApplicationRequest(
     ServiceProviderApplicantType ApplicantType,

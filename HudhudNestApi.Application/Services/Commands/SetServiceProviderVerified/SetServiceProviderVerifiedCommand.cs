@@ -1,3 +1,5 @@
+using HudhudNestApi.Application.Administration;
+using HudhudNestApi.Domain.Administration.Enums;
 using FluentValidation;
 using MediatR;
 using HudhudNestApi.Application.Common.Exceptions;
@@ -14,7 +16,7 @@ namespace HudhudNestApi.Application.Services.Commands.SetServiceProviderVerified
 public sealed record SetServiceProviderVerifiedCommand(
     Guid ServiceProviderId,
     ServiceProviderVerificationLevel Level,
-    Guid? AdminUserId = null,
+    Guid AdminUserId,
     string? IpAddress = null) : IRequest<ServiceProviderDto>;
 
 public sealed class SetServiceProviderVerifiedCommandValidator : AbstractValidator<SetServiceProviderVerifiedCommand>
@@ -31,6 +33,7 @@ public sealed class SetServiceProviderVerifiedCommandHandler
 {
     private readonly IServiceProviderRepository _providers;
     private readonly IServiceReviewRepository _reviews;
+    private readonly IAdministrativeDecisionEngine _decisions;
     private readonly IUnitOfWork _uow;
     private readonly IServiceProviderEventRepository _events;
     private readonly IAuditLogService _audit;
@@ -38,12 +41,14 @@ public sealed class SetServiceProviderVerifiedCommandHandler
     public SetServiceProviderVerifiedCommandHandler(
         IServiceProviderRepository providers,
         IServiceReviewRepository reviews,
+        IAdministrativeDecisionEngine decisions,
         IUnitOfWork uow,
         IServiceProviderEventRepository events,
         IAuditLogService audit)
     {
         _providers = providers;
         _reviews = reviews;
+        _decisions = decisions;
         _uow = uow;
         _events = events;
         _audit = audit;
@@ -51,6 +56,7 @@ public sealed class SetServiceProviderVerifiedCommandHandler
 
     public async Task<ServiceProviderDto> Handle(SetServiceProviderVerifiedCommand request, CancellationToken ct)
     {
+        await _decisions.EnsureNoConflictAsync(AdministrativeResourceType.ServiceProvider, request.ServiceProviderId, "providers.verify", request.AdminUserId, ct);
         var provider = await _providers.GetByIdAsync(request.ServiceProviderId, ct)
             ?? throw new NotFoundException("مزوّد الخدمة غير موجود.");
 

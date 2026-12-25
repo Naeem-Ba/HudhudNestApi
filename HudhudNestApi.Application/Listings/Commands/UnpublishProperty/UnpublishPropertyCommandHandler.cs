@@ -1,4 +1,6 @@
+using HudhudNestApi.Domain.Administration.Enums;
 using MediatR;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
 using HudhudNestApi.Application.Listings.Interfaces;
@@ -10,11 +12,14 @@ public sealed class UnpublishPropertyCommandHandler
 {
     private readonly IPropertyRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAdministrativeRestrictionService? _restrictions;
 
     public UnpublishPropertyCommandHandler(
         IPropertyRepository repository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAdministrativeRestrictionService? restrictions = null)
     {
+        _restrictions = restrictions;
         _repository = repository;
         _unitOfWork = unitOfWork;
     }
@@ -33,7 +38,16 @@ public sealed class UnpublishPropertyCommandHandler
         if (!request.IsAdmin && property.OwnerId != request.RequestingUserId)
             throw new ForbiddenException("Only the property owner or an administrator can hide this property.");
 
-        // Idempotent: hiding what is already hidden (or taken down, or expired) changes nothing.
+        // Hiding a listing that administration holds back is remembered, so that lifting the restriction does not publish
+        // something its owner no longer wants public.
+        if (property.IsTakenDown && !request.IsAdmin && _restrictions is not null)
+        {
+            await _restrictions.OwnerHidAsync(new(AdministrativeResourceType.Property, property.Id), cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        // Idempotent: hiding what is already hidden (or expired) changes nothing.
         if (!property.IsPublished)
             return;
 

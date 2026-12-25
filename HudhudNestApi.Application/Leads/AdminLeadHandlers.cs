@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentValidation;
 using MediatR;
+using HudhudNestApi.Application.Administration;
 using HudhudNestApi.Application.Agencies.Interfaces;
 using HudhudNestApi.Application.Common.Exceptions;
 using HudhudNestApi.Application.Common.Interfaces;
@@ -82,11 +83,13 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
     private readonly LeadNotificationDispatcher _notifier;
     private readonly IUnitOfWork _uow;
     private readonly IAuditLogService _audit;
+    private readonly IAgencyStandingPolicy _standing;
 
     public RedistributeLeadCommandHandler(
         ILeadRepository leads, IAgencyRepository agencies, ILeadOfficeMatcher matcher, LeadDistributionService distribution,
-        LeadNotificationDispatcher notifier, IUnitOfWork uow, IAuditLogService audit)
+        LeadNotificationDispatcher notifier, IUnitOfWork uow, IAuditLogService audit, IAgencyStandingPolicy standing)
     {
+        _standing = standing;
         _leads = leads; _agencies = agencies; _matcher = matcher; _distribution = distribution; _notifier = notifier; _uow = uow; _audit = audit;
     }
 
@@ -120,7 +123,7 @@ public sealed class RedistributeLeadCommandHandler : IRequestHandler<Redistribut
                 {
                     if (assigned.Contains(agencyId)) continue;
                     var agency = await _agencies.GetByIdAsync(agencyId, ct) ?? throw new NotFoundException("مكتب غير موجود.");
-                    if (!agency.IsActive || agency.LeadsBlocked)
+                    if (!agency.IsActive || agency.LeadsBlocked || !await _standing.IsPubliclyVisibleAsync(agency.Id, ct))
                         throw new ConflictException("لا يمكن إرسال الطلب إلى مكتب غير نشط أو موقوف الاستقبال.", "OFFICE_NOT_ELIGIBLE");
                     await _leads.AddAssignmentAsync(LeadAssignment.Create(lead.Id, agencyId, LeadMatchLevel.Manual, rank++, round, request.AdminUserId, now), ct);
                     added++;

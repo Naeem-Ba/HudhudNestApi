@@ -181,6 +181,13 @@ public sealed class ListingReportRepository : IListingReportRepository
             .FirstOrDefaultAsync(ct);
     }
 
+    public Task<int?> GetListingGovernorateAsync(ListingKind kind, Guid listingId, CancellationToken ct = default) =>
+        kind == ListingKind.ShortStay
+            ? _db.ShortStayListings.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.Id == listingId).Select(l => (int?)l.GovernorateId).SingleOrDefaultAsync(ct)
+            : _db.Properties.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.Id == listingId).Select(p => (int?)p.GovernorateId).SingleOrDefaultAsync(ct);
+
     public async Task<ListingSnapshot?> GetListingSnapshotAsync(ListingKind kind, Guid listingId, DateTime utcNow, CancellationToken ct = default)
     {
         if (kind == ListingKind.ShortStay)

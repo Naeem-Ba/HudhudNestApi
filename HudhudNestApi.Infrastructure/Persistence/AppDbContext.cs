@@ -24,6 +24,7 @@ using HudhudNestApi.Domain.Transactions.Entities;
 using HudhudNestApi.Domain.Payments.Entities;
 using HudhudNestApi.Domain.Search.Entities;
 using HudhudNestApi.Domain.Services.Entities;
+using HudhudNestApi.Infrastructure.Administration;
 using HudhudNestApi.Infrastructure.Identity.Entities;
 using HudhudNestApi.Infrastructure.Security.DataProtection;
 using HudhudNestApi.Domain.ShortStay.Entities;
@@ -48,6 +49,9 @@ public sealed class AppDbContext
 {
     private readonly IDataProtectionProvider _dataProtectionProvider;
     private readonly IOutputCacheStore? _outputCacheStore;
+
+    /// <summary>Set by administrative code around a save that changes a governorate; see <see cref="JurisdictionGuard"/>.</summary>
+    internal JurisdictionContext? Jurisdiction { get; set; }
 
     public AppDbContext(
         DbContextOptions<AppDbContext> options,
@@ -491,6 +495,8 @@ public sealed class AppDbContext
             if (entry.Entity is PropertyVideo && entry.State is not EntityState.Unchanged and not EntityState.Detached)
                 propertyCacheDirty = true;
         }
+
+        await JurisdictionGuard.ApplyAsync(this, ChangeTracker.Entries().ToList(), now, cancellationToken);
 
         var result = await base.SaveChangesAsync(cancellationToken);
 

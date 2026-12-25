@@ -611,6 +611,33 @@ This is an automated security alert - do not reply to this email.
 
     // ------------------------------------------------------------------ password changed
 
+    /// <summary>Second factor of a provincial administrator: access suspended for a recovery, or a new device registered.</summary>
+    public static (string Subject, string Body) AdminAccess(string lang, string userName, bool restored, DateTime nowUtc)
+    {
+        lang = Resolve(lang);
+        var at = Stamp(nowUtc, lang);
+        const string support = "support@hudhudnest.com";
+        return (lang, restored) switch
+        {
+            (SupportedPreferences.Arabic, false) => ("⚠️ إيقاف مؤقت لصلاحيتك الإدارية",
+                $"مرحبًا {userName}،\n\nفُتح في {at} UTC طلب لاستعادة التحقق بخطوتين لحسابك الإداري. أُوقفت صلاحيتك الإدارية وأُنهيت جلساتك كلها حتى يكتمل الطلب بموافقة مسؤولَين مركزيين.\n\nإن لم تطلب ذلك فتواصل معنا فورًا: {support}\n\nلن نطلب منك كلمة المرور أو أي رمز بالبريد. هذا إشعار آلي."),
+            (SupportedPreferences.Arabic, true) => ("✅ سُجّل جهاز جديد لحسابك الإداري",
+                $"مرحبًا {userName}،\n\nسُجّل في {at} UTC جهاز جديد للتحقق بخطوتين في حسابك الإداري، وأُنهيت الجلسات السابقة كلها.\n\nإن لم تكن أنت من فعل ذلك فتواصل معنا فورًا: {support}\n\nهذا إشعار آلي."),
+            (SupportedPreferences.German, false) => ("⚠️ Ihr Administratorzugang ist vorübergehend gesperrt",
+                $"Hallo {userName},\n\nam {at} UTC wurde beantragt, die Zwei-Faktor-Anmeldung Ihres Administratorkontos wiederherzustellen. Ihr Administratorzugang ist gesperrt und alle Sitzungen sind beendet, bis zwei zentrale Administratoren zugestimmt haben.\n\nFalls Sie das nicht beantragt haben, melden Sie sich sofort: {support}\n\nWir fragen nie per E-Mail nach Ihrem Passwort oder einem Code. Dies ist eine automatische Nachricht."),
+            (SupportedPreferences.German, true) => ("✅ Neues Gerät für Ihr Administratorkonto registriert",
+                $"Hallo {userName},\n\nam {at} UTC wurde ein neues Gerät für die Zwei-Faktor-Anmeldung Ihres Administratorkontos registriert. Alle früheren Sitzungen sind beendet.\n\nFalls Sie das nicht waren, melden Sie sich sofort: {support}\n\nDies ist eine automatische Nachricht."),
+            (SupportedPreferences.Turkish, false) => ("⚠️ Yönetici erişiminiz geçici olarak durduruldu",
+                $"Merhaba {userName},\n\n{at} UTC tarihinde yönetici hesabınızın iki adımlı doğrulamasını yenileme talebi açıldı. İki merkezi yönetici onaylayana kadar yönetici erişiminiz durduruldu ve tüm oturumlarınız kapatıldı.\n\nBunu siz istemediyseniz hemen bize ulaşın: {support}\n\nE-postayla asla parola veya kod istemeyiz. Bu otomatik bir bildirimdir."),
+            (SupportedPreferences.Turkish, true) => ("✅ Yönetici hesabınıza yeni cihaz kaydedildi",
+                $"Merhaba {userName},\n\n{at} UTC tarihinde yönetici hesabınızın iki adımlı doğrulaması için yeni bir cihaz kaydedildi. Önceki tüm oturumlar kapatıldı.\n\nBunu siz yapmadıysanız hemen bize ulaşın: {support}\n\nBu otomatik bir bildirimdir."),
+            (_, false) => ("⚠️ Your administrator access is suspended",
+                $"Hello {userName},\n\nOn {at} UTC a request was opened to recover the two-factor sign-in of your administrator account. Your administrator access is suspended and every session has ended until two central administrators have approved.\n\nIf you did not ask for this, contact us at once: {support}\n\nWe never ask for your password or a code by e-mail. This is an automatic notice."),
+            (_, true) => ("✅ A new device was registered for your administrator account",
+                $"Hello {userName},\n\nOn {at} UTC a new device was registered for the two-factor sign-in of your administrator account. Every earlier session has ended.\n\nIf this was not you, contact us at once: {support}\n\nThis is an automatic notice."),
+        };
+    }
+
     public static (string Subject, string Body) PasswordChanged(string lang, string userName, DateTime nowUtc)
     {
         lang = Resolve(lang);
