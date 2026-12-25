@@ -53,6 +53,21 @@ public sealed class ServiceProviderApplication : AuditableEntity
     /// <summary>Governorate ids the applicant says they cover.</summary>
     public int[] RequestedGovernorateIds { get; private set; } = [];
 
+    /// <summary>
+    /// The one governorate whose administration is responsible for this application. Null means "not known": central
+    /// administration decides. Never derived from the service area, which can name several governorates or none.
+    /// </summary>
+    public int? HeadquartersGovernorateId { get; private set; }
+
+    /// <summary>The applicant's own statement, accepted only before a review touched the application.</summary>
+    public void DeclareHeadquarters(int governorateId)
+    {
+        if (governorateId <= 0) throw new DomainException("المحافظة غير صالحة.");
+        if (ReviewedAt is not null || Status != ServiceProviderApplicationStatus.Pending)
+            throw new InvalidStateTransitionException("بدأت مراجعة الطلب، فلا يمكن تغيير محافظة المقر.", "HEADQUARTERS_LOCKED");
+        HeadquartersGovernorateId = governorateId;
+    }
+
     public string Experience { get; private set; } = string.Empty;
 
     public string? CompanyName { get; private set; }

@@ -71,6 +71,20 @@ public sealed class ServiceProvider : AuditableEntity
     /// </summary>
     public int[] CoverageGovernorateIds { get; private set; } = [];
 
+    /// <summary>
+    /// The one governorate whose administration is responsible for this provider. Null means "not known": central
+    /// administration decides. Never derived from the service area, which can name several governorates or none.
+    /// </summary>
+    public int? HeadquartersGovernorateId { get; private set; }
+
+    /// <summary>Set from the approved application, or by a central jurisdiction decision.</summary>
+    public void SetHeadquarters(int governorateId, DateTime utcNow)
+    {
+        if (governorateId <= 0) throw new DomainException("المحافظة غير صالحة.");
+        HeadquartersGovernorateId = governorateId;
+        UpdatedAt = utcNow;
+    }
+
     public bool IsApprovedFor(ServiceCategory category) =>
         ApprovedCategories.Contains(category.ToString());
 

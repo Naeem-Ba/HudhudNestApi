@@ -365,4 +365,7 @@ public enum NotificationType
 
     /// <summary>The provider started a ServiceRequest (InProgress). Sent to the requester; RelatedEntityId is the ServiceRequest id.</summary>
     ServiceRequestStarted = 99,
+
+    /// <summary>Administration approved, rejected, suspended or reactivated the office. Sent to its owner; RelatedEntityId is the Agency id.</summary>
+    AgencyAdministrationDecision = 100,
 }

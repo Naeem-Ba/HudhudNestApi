@@ -192,6 +192,40 @@ public sealed class Agency : AuditableEntity
 
     public bool IsVerified => VerificationStatus == AgencyVerificationStatus.Verified;
 
+    // ── Administrative approval (regional administration P1) ──
+    public AgencyApprovalStatus ApprovalStatus { get; private set; } = AgencyApprovalStatus.Approved;
+
+    /// <summary>Null for an office that existed before approvals, or that nobody has decided on yet.</summary>
+    public DateTime? ApprovalDecidedAt { get; private set; }
+
+    public bool IsApproved => ApprovalStatus == AgencyApprovalStatus.Approved;
+
+    /// <summary>A new office waits for a decision. Only valid before any decision was taken.</summary>
+    public void RequireApproval()
+    {
+        if (ApprovalDecidedAt is not null)
+            throw new InvalidStateTransitionException("صدر قرار في هذا المكتب مسبقاً.", "AGENCY_APPROVAL_STATE");
+        ApprovalStatus = AgencyApprovalStatus.Pending;
+    }
+
+    public void DecideApproval(bool approve, DateTime utcNow)
+    {
+        if (ApprovalStatus != AgencyApprovalStatus.Pending)
+            throw new InvalidStateTransitionException("المكتب ليس بانتظار القبول.", "AGENCY_APPROVAL_STATE");
+        ApprovalStatus = approve ? AgencyApprovalStatus.Approved : AgencyApprovalStatus.Rejected;
+        ApprovalDecidedAt = utcNow;
+        UpdatedAt = utcNow;
+    }
+
+    /// <summary>Central administration reversed the decision: the office waits again. The seat stays locked.</summary>
+    public void ReopenApproval(DateTime utcNow)
+    {
+        if (ApprovalStatus == AgencyApprovalStatus.Pending || ApprovalDecidedAt is null)
+            throw new InvalidStateTransitionException("لا يوجد قرار قبول لإلغائه.", "AGENCY_APPROVAL_STATE");
+        ApprovalStatus = AgencyApprovalStatus.Pending;
+        UpdatedAt = utcNow;
+    }
+
     // ── QR code (offices directory P3, 2026-11-16) ──
     //
     // A short permanent code for the printed QR (/o/{code}). It never changes with the name or the slug,

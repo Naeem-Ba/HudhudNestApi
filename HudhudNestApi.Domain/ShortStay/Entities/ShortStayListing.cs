@@ -383,7 +383,11 @@ public sealed class ShortStayListing : AuditableEntity
     }
 
     /// <summary>Lifts a take-down and publishes the listing again.</summary>
-    public void RestoreFromTakeDown()
+    /// <param name="republish">
+    /// False when the listing was not public before it was taken down (a draft, or hidden by its owner): lifting a
+    /// restriction must not publish what its owner had not published.
+    /// </param>
+    public void RestoreFromTakeDown(bool republish = true)
     {
         if (!IsTakenDown)
             throw new InvalidStateTransitionException("هذا الإعلان غير موقوف من الإدارة.");
@@ -391,8 +395,28 @@ public sealed class ShortStayListing : AuditableEntity
         TakenDownAt = null;
         TakenDownByUserId = null;
         TakenDownReason = null;
-        IsPublished = true;
-        PublishedAt ??= DateTime.UtcNow;
+        if (republish)
+        {
+            IsPublished = true;
+            PublishedAt ??= DateTime.UtcNow;
+        }
+
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// The listing stays taken down, but for another reason: one of several restrictions was added or lifted. Keeps the
+    /// reason the owner reads in step with the restriction that still holds.
+    /// </summary>
+    public void ReassignTakeDown(Guid actorId, string reason)
+    {
+        if (!IsTakenDown)
+            throw new InvalidStateTransitionException("هذا الإعلان غير موقوف من الإدارة.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > MaxTakeDownReasonLength)
+            throw new DomainException($"A reason of at most {MaxTakeDownReasonLength} characters is required.");
+
+        TakenDownByUserId = actorId;
+        TakenDownReason = reason;
         UpdatedAt = DateTime.UtcNow;
     }
 

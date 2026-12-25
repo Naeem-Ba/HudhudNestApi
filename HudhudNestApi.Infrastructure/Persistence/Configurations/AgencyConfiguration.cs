@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using HudhudNestApi.Domain.Agencies.Entities;
+using HudhudNestApi.Domain.Agencies.Enums;
 using HudhudNestApi.Domain.Leads;
 using HudhudNestApi.Domain.Users.Entities;
 
@@ -13,6 +14,19 @@ public sealed class AgencyConfiguration : IEntityTypeConfiguration<Agency>
         builder.ToTable("Agencies");
 
         builder.HasKey(a => a.Id);
+
+        // The Postgres system column, no DDL: two people deciding on one office at once get a 409, not a lost update.
+        builder.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsRowVersion();
+
+        // The default keeps every existing office, and every office an older API version creates, exactly as it was.
+        builder.Property(a => a.ApprovalStatus)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .HasDefaultValueSql("'Approved'")
+            .HasSentinel((AgencyApprovalStatus)0)
+            .IsRequired();
+        builder.Ignore(a => a.IsApproved);
+        builder.HasIndex(a => new { a.GovernorateId, a.ApprovalStatus }).HasDatabaseName("IX_Agencies_Governorate_Approval");
 
         builder.Property(a => a.Name)
             .HasMaxLength(200)

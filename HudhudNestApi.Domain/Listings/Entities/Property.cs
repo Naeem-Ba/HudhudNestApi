@@ -178,6 +178,13 @@ public class Property : AuditableEntity
     public const string AgencyPlanExpiredTakeDownReason =
         "انتهت الخطة المدفوعة لمالك المكتب وانقضت مهلة التجديد؛ تعود الإعلانات للظهور فور تجديد الخطة.";
 
+    /// <summary>
+    /// The fixed take-down reason of every listing linked to an office while administration suspends it. Ending the
+    /// suspension lifts it and leaves the listing unpublished.
+    /// </summary>
+    public const string AgencySuspendedTakeDownReason =
+        "علّقت الإدارة المكتب المرتبط بهذا الإعلان؛ يبقى الإعلان محفوظاً، ويمكن نشره من جديد بعد انتهاء التعليق.";
+
     public bool IsTakenDown => TakenDownAt is not null;
 
     /// <summary>
@@ -729,7 +736,11 @@ public class Property : AuditableEntity
     /// Lifts an administrative take-down and publishes the listing again. If its publication window has
     /// meanwhile elapsed the next expiry sweep handles it as usual; an administrator can extend it.
     /// </summary>
-    public void RestoreFromTakeDown()
+    /// <param name="republish">
+    /// False when the listing was not public before it was taken down (a draft, or hidden by its owner): lifting a
+    /// restriction must not publish what its owner had not published.
+    /// </param>
+    public void RestoreFromTakeDown(bool republish = true)
     {
         if (!IsTakenDown)
             throw new InvalidStateTransitionException("هذا الإعلان غير موقوف من الإدارة.");
@@ -737,8 +748,28 @@ public class Property : AuditableEntity
         TakenDownAt = null;
         TakenDownByUserId = null;
         TakenDownReason = null;
-        IsPublished = true;
-        PublishedAt ??= DateTime.UtcNow;
+        if (republish)
+        {
+            IsPublished = true;
+            PublishedAt ??= DateTime.UtcNow;
+        }
+
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// The listing stays taken down, but for another reason: one of several restrictions was added or lifted. Keeps the
+    /// reason the owner reads in step with the restriction that still holds.
+    /// </summary>
+    public void ReassignTakeDown(Guid actorId, string reason)
+    {
+        if (!IsTakenDown)
+            throw new InvalidStateTransitionException("هذا الإعلان غير موقوف من الإدارة.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > MaxTakeDownReasonLength)
+            throw new DomainException($"A reason of at most {MaxTakeDownReasonLength} characters is required.");
+
+        TakenDownByUserId = actorId;
+        TakenDownReason = reason;
         UpdatedAt = DateTime.UtcNow;
     }
 

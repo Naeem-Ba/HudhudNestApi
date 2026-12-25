@@ -24,7 +24,14 @@ public static class RoleNames
     /// </summary>
     public const string AgencyAgent = "AgencyAgent";
 
-    public static readonly string[] All =
+    /// <summary>
+    /// Administers exactly one governorate, named by an active AdministrativeAssignment row. The role alone grants
+    /// nothing. It is given and taken only by the assignment lifecycle, never by the general role endpoints.
+    /// </summary>
+    public const string ProvinceAdmin = "ProvinceAdmin";
+
+    /// <summary>Roles the general role endpoints may give or take.</summary>
+    public static readonly string[] Assignable =
     [
         User,
         Agent,
@@ -32,4 +39,7 @@ public static class RoleNames
         AgencyOwner,
         AgencyAgent
     ];
+
+    /// <summary>Every role that can exist, for filters and lookups.</summary>
+    public static readonly string[] All = [.. Assignable, ProvinceAdmin];
 }

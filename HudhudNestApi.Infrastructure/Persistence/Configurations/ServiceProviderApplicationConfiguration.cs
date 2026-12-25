@@ -14,6 +14,9 @@ public sealed class ServiceProviderApplicationConfiguration : IEntityTypeConfigu
         builder.ToTable("ServiceProviderApplications");
         builder.HasKey(a => a.Id);
 
+        builder.HasOne<HudhudNestApi.Domain.Lookups.Entities.Governorate>().WithMany()
+            .HasForeignKey(a => a.HeadquartersGovernorateId).OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(a => a.Number)
             .HasDefaultValueSql($"nextval('\"{NumberSequence}\"')")
             .ValueGeneratedOnAdd();

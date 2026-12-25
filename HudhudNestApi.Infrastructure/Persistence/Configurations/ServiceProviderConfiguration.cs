@@ -13,6 +13,9 @@ public sealed class ServiceProviderConfiguration : IEntityTypeConfiguration<Serv
         builder.ToTable("ServiceProviders");
         builder.HasKey(p => p.Id);
 
+        builder.HasOne<HudhudNestApi.Domain.Lookups.Entities.Governorate>().WithMany()
+            .HasForeignKey(p => p.HeadquartersGovernorateId).OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(p => p.DisplayName).IsRequired().HasMaxLength(150);
         builder.Property(p => p.Bio).HasMaxLength(2000);
         builder.Property(p => p.LogoUrl).HasMaxLength(2048);

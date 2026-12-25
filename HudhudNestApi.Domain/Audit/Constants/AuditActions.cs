@@ -47,6 +47,8 @@ public static class AuditActions
     public const string ListingFeaturedByAdmin = "ListingFeaturedByAdmin";
     public const string ListingUnfeaturedByAdmin = "ListingUnfeaturedByAdmin";
     public const string ListingExtendedByAdmin = "ListingExtendedByAdmin";
+    /// <summary>Points at a row in AdministrativeDecisions, which is the record; this one only adds the network address.</summary>
+    public const string AdministrativeDecisionRecorded = "AdministrativeDecisionRecorded";
     public const string ListingTakenDownByAdmin = "ListingTakenDownByAdmin";
     public const string ListingRestoredByAdmin = "ListingRestoredByAdmin";
 
