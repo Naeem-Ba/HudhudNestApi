@@ -21,4 +21,8 @@ regexes = [
   '''^0123456789abcdef0123$''',
   # Fixed dummy edge-proxy shared secret in EdgeClientIpMiddlewareTests.cs (launch audit A4-001).
   '''^0123456789abcdef0123456789abcdef-launch$''',
+  # Synthetic header values sent by deploy/tests/caddy-log-redaction.sh to prove that Caddy's logs redact them
+  # (X-Staging-Smoke-Secret and X-Api-Key probes; they are not credentials of any system).
+  '''^SMOKEVAL-4c1$''',
+  '''^APIKEYVAL-4c1$''',
 ]
